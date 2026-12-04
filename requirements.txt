@@ -1,4 +1,4 @@
 # 运行桌宠只需要这些。开发、测试、打包用到的在 requirements-dev.txt。
 # 版本锁定的是当前验证过的组合；升级 PySide6 后请跑一遍 make test 和 make preview。
 PySide6-Essentials==6.10.3
-shiboken6==6.10.3
+shiboken6==6.12.1
