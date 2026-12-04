@@ -9,7 +9,7 @@
 | 怎么打包、怎么发版、签名是怎么回事 | [打包与发布](BUILD.md) |
 | 它知道我什么、什么时候联网 | [隐私说明](PRIVACY.md) |
 | 它该是什么性格、什么该做什么不该做 | [设计理念](design/PRINCIPLES.md) |
-| 颜色、字体、圆角这些数值 | [DESIGN.md](../DESIGN.md) |
+| 颜色、字体、圆角这些数值 | [DESIGN.md](design/DESIGN.md) |
 
 图在 [assets/](assets/)：主图和动画对照图由 `make assets` 从代码生成，应用图标由 `make icons` 生成，
 演示 GIF 由 `make demo` 录制。

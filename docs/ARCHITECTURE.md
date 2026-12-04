@@ -10,7 +10,7 @@
 | 改它的行为、手感、作息 | `behavior/sim.py` |
 | 加一只宠物、换配色、改台词 | `characters/<角色>.py` |
 | 加一种动画或表情 | `render/poses.py`，再到角色的绘制函数里处理新的腿型 |
-| 改气泡、输入框的观感 | `render/speech.py`、`ui/fonts.py`，数值同步到根目录 `DESIGN.md` |
+| 改气泡、输入框的观感 | `render/speech.py`、`ui/fonts.py`，数值同步到 `docs/design/DESIGN.md` |
 | 设置窗口里加减东西 | `ui/settings.py`，配置项本身在 `core/config.py` |
 | 托盘菜单 | `ui/tray.py` |
 | 接入新的模型服务 | `ai/client.py`、`core/config.py` |

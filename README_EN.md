@@ -6,7 +6,7 @@
 
 <p align="center">A desktop pet that lives at the edge of your screen — a little soul that chats with you and slowly grows up.<br>You get on with your day; it keeps you company.</p>
 
-<p align="center"><a href="README.md">简体中文</a> · <a href="CONTRIBUTING.md">Contributing</a></p>
+<p align="center"><a href="README.md">简体中文</a> · <a href=".github/CONTRIBUTING.md">Contributing</a></p>
 
 > The docs, the interface, and the lines the pets say are in Chinese for now.
 > An English interface is planned, and translations of these docs are welcome.
@@ -150,7 +150,7 @@ The three easiest ways to help: add a few lines of dialogue and open a PR; file 
 breaks; or just say what it did today that made you smile, or made you roll your eyes. The last one is
 often the most useful.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. Writing code with AI is welcome here,
+Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) before opening a PR. Writing code with AI is welcome here,
 but you are responsible for every line you submit.
 
 Help especially wanted now:

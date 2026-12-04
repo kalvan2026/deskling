@@ -26,7 +26,7 @@
 |---|---|
 | 行为、手感、作息 | `behavior/sim.py` |
 | 加一只宠物、换配色、改台词 | `characters/<角色>.py` |
-| 气泡、输入框、设置窗口 | `ui/`，数值和根目录的 `DESIGN.md` 对齐 |
+| 气泡、输入框、设置窗口 | `ui/`，数值和 `docs/design/DESIGN.md` 对齐 |
 | 系统差异（窗口、叫声、开机自启） | `platform/<系统>.py` |
 | 配置项 | `core/config.py` |
 

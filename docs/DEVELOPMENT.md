@@ -100,7 +100,7 @@ make preview      # 渲染所有角色的所有帧到 build/preview.png
 ```
 
 对照着看：每个状态都有帧、朝向正确、趴着睡觉的造型没有出画。
-配色和尺寸的数值如果变了，同步改根目录的 `DESIGN.md`。
+配色和尺寸的数值如果变了，同步改 `docs/design/DESIGN.md`。
 
 ## 平台相关的改动
 

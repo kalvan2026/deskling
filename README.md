@@ -16,7 +16,7 @@
   <a href="README_EN.md">English</a> ·
   <a href="docs/CONFIGURATION.md">配置</a> ·
   <a href="docs/EXTENSION.md">扩展</a> ·
-  <a href="CONTRIBUTING.md">参与</a>
+  <a href=".github/CONTRIBUTING.md">参与</a>
 </p>
 
 ## 它能给你什么
@@ -161,7 +161,7 @@ Linux 有后端实现，但没有安装包，也还没在真实桌面上验证�
 最容易的三种贡献：**加几句台词**然后提个 PR；用的时候遇到问题**报个 issue**；
 或者只是说一句「它今天做了什么让我笑了，或者让我烦了」。后面这句往往最有用。
 
-开发环境、代码规范、提交流程见[贡献指南](CONTRIBUTING.md)和[开发规范](docs/DEVELOPMENT.md)。
+开发环境、代码规范、提交流程见[贡献指南](.github/CONTRIBUTING.md)和[开发规范](docs/DEVELOPMENT.md)。
 用 AI 写代码欢迎，但你要对每一行负责。
 
 现在特别需要人帮的：

@@ -18,17 +18,10 @@ htmlcov/
 # ---- 运行时产物 ----
 check-report.txt
 
+# ---- 私有计划仓库（嵌套的独立 git 仓库，含未公开产品计划，永远不进公开历史） ----
+deskling-plans/
+
 # ---- 编辑器 / 系统 ----
 .idea/
 .vscode/
 .DS_Store
-# ---- 维护者本地的资料，不进仓库 ----
-/ROADMAP.md
-/docs/roadmap/
-/docs/design/WORLD.md
-/docs/design/GROWTH.md
-/docs/design/PLANNED_EXTENSIONS.md
-/docs/design/PLAYBOOK.md
-/scripts/check_roadmap.py
-/.claude/skills/release-cycle/
-/CLAUDE.local.md
