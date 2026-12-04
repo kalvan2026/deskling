@@ -278,7 +278,11 @@ class PetApp:
         )
         self.sim.attach_sink(self.window)
         self.settings: Optional[object] = None
+        self._update_timer = None
+        self._update_worker = None
         self.tray = self._build_tray()
+        if config.update.auto_check:
+            self._sync_update_watch(True, False)
 
         screen = self.app.primaryScreen()
         rect = screen.availableGeometry() if screen is not None else QRect(0, 0, 800, 600)
@@ -356,6 +360,7 @@ class PetApp:
 
     def apply_settings(self, config: AppConfig, muted: bool) -> None:
         """设置窗口保存之后调用：让正在跑的这只立刻按新设置来，不用重启。"""
+        update_was_on = self.config.update.auto_check
         self.config = config
         lang = i18n.set_language(
             config.ui.language
@@ -367,6 +372,42 @@ class PetApp:
             self.set_muted(muted)
         self.conversation.config = config
         self.daily_lines.config = config
+        self._sync_update_watch(config.update.auto_check, update_was_on)
+
+    def _sync_update_watch(self, now: bool, was: bool) -> None:
+        """自动检查更新的开关变了：开了就挂上定时器（启动稍后查一次，之后每
+        24 小时一次）；关了就停。联网与否完全跟着设置走。"""
+        if now == was:
+            return
+        from PySide6.QtCore import QTimer
+
+        if now:
+            QTimer.singleShot(120_000, self._auto_update_check)
+            if self._update_timer is None:
+                timer = QTimer(self.app)
+                timer.setInterval(24 * 3600 * 1000)
+                timer.timeout.connect(self._auto_update_check)
+                timer.start()
+                self._update_timer = timer
+        elif self._update_timer is not None:
+            self._update_timer.stop()
+            self._update_timer = None
+
+    def _auto_update_check(self) -> None:
+        from deskling.ui.update import UpdateWorker
+
+        worker = UpdateWorker(self.app)
+        worker.done.connect(self._on_update_checked)
+        worker.start()
+        self._update_worker = worker  # 引用保住，线程才不会被回收
+
+    def _on_update_checked(self, result: object, ok: bool) -> None:
+        """自动检查很安静：有新版本才在托盘菜单里多一行，其余什么都不做。"""
+        if ok and result.has_update:
+            if self.tray is not None:
+                self.tray.set_update_available(result.latest, result.url)
+        elif not ok:
+            log.info("自动检查更新失败: %s", result)
 
     def run(self, smoke_ms: Optional[int] = None) -> int:
         self.sim.set_state("walk")  # 启动即开走(向左, 到头折返)

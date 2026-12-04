@@ -12,6 +12,12 @@ import re
 import sys
 from pathlib import Path
 
+# Windows 控制台默认 ANSI 代码页（cp1252/cp936），打不出 ✓ 和中文；CI 的
+# stdout 是管道时同样如此。切成 UTF-8，让核对结果能正常打印。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 

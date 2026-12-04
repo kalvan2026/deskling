@@ -47,6 +47,7 @@ KNOWN_KEYS = {
     "behavior": {"nap_chance", "random_call_interval"},
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "ui": {"language"},
+    "update": {"auto_check"},
 }
 # 0.1 之前的配置是平铺的，这些键现在归到 ai 段。
 LEGACY_FLAT_KEYS = {
@@ -149,11 +150,20 @@ class UIConfig:
 
 
 @dataclass(frozen=True)
+class UpdateConfig:
+    """检查更新。联网是隐私红线上的动作：默认不查，auto_check 打开才会在
+    后台定期向 GitHub 问一句最新版本号（每天最多一次）。"""
+
+    auto_check: bool = False
+
+
+@dataclass(frozen=True)
 class AppConfig:
     ai: AIConfig = field(default_factory=AIConfig)
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     sleep: SleepConfig = field(default_factory=SleepConfig)
     ui: UIConfig = field(default_factory=UIConfig)
+    update: UpdateConfig = field(default_factory=UpdateConfig)
     source: str = "<defaults>"  # 配置文件路径；没找到文件时是 <defaults>
     warnings: tuple = ()  # 加载时发现的问题
 
@@ -181,6 +191,9 @@ def settings_values(cfg: AppConfig) -> dict:
         },
         "ui": {
             "language": cfg.ui.language,
+        },
+        "update": {
+            "auto_check": cfg.update.auto_check,
         },
     }
 
@@ -217,6 +230,11 @@ def _ui_config(raw: Mapping) -> UIConfig:
     sec = _section(raw, "ui")
     language = str(sec.get("language") or "auto").strip().lower()
     return UIConfig(language=language or "auto")
+
+
+def _update_config(raw: Mapping) -> UpdateConfig:
+    sec = _section(raw, "update")
+    return UpdateConfig(auto_check=_bool(sec.get("auto_check"), False))
 
 
 def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
@@ -272,6 +290,9 @@ def config_from_values(**values) -> AppConfig:
             "ui": {
                 "language": values.get("language", "auto"),
             },
+            "update": {
+                "auto_check": values.get("update_auto_check", False),
+            },
         },
         env={},
     )
@@ -318,6 +339,7 @@ def config_from_dict(
         behavior=_behavior_config(raw),
         sleep=_sleep_config(raw),
         ui=_ui_config(raw),
+        update=_update_config(raw),
         source=source,
         warnings=warnings,
     )

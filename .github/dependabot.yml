@@ -6,6 +6,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Qt 的两个包必须严格同版本，且跨版本升级要人工验证渲染（见 requirements.txt
+    # 顶部的注释），不让 dependabot 自动提。
+    ignore:
+      - dependency-name: "shiboken6"
+      - dependency-name: "PySide6*"
     groups:
       dev-tools:
         dependency-type: development

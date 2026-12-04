@@ -52,7 +52,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from deskling import APP_NAME, platform
+from deskling import APP_NAME, VERSION, platform
 from deskling.ai.client import AIError, chat_completion
 from deskling.core import i18n, paths
 from deskling.core.config import (
@@ -64,6 +64,7 @@ from deskling.core.config import (
 )
 from deskling.ui import icons
 from deskling.ui.fonts import ui_font
+from deskling.ui.update import UpdateWorker
 
 log = logging.getLogger(__name__)
 
@@ -274,6 +275,7 @@ class SettingsDialog(QDialog):
         self._variant = variant
         self._key_edited = False
         self._ping: Optional[PingWorker] = None
+        self._update_worker: Optional[UpdateWorker] = None
         self._first_show = True
         # 文案登记表：每项是 (设文字的回调, 词条 key, 占位符参数)。换语言时重放一遍。
         self._tr: List[Tuple[Callable[[str], None], str, dict]] = []
@@ -664,6 +666,28 @@ class SettingsDialog(QDialog):
             files_row.addWidget(diagnose)
             self._put(diagnose.setText, "diagnose")
         self._rows(box, self._row("files", files_ctl))
+
+        self.update_auto = _Switch(config.update.auto_check)
+        self.update_auto.toggled.connect(lambda _on: self._queue_save())
+        self.update_result = QLabel()
+        self.update_result.setTextFormat(Qt.TextFormat.RichText)
+        self.update_result.setOpenExternalLinks(True)
+        self._put(self.update_result.setText, "update_current", version=VERSION)
+        self.update_btn = QPushButton()
+        self._put(self.update_btn.setText, "update_check")
+        self.update_btn.clicked.connect(self._on_update_check)
+        update_ctl = QWidget()
+        update_row = QHBoxLayout(update_ctl)
+        update_row.setContentsMargins(0, 0, 0, 0)
+        update_row.setSpacing(8)
+        update_row.addWidget(self.update_result, 1)
+        update_row.addWidget(self.update_btn)
+        self._sect(box, "sect_update")
+        self._rows(
+            box,
+            self._row("update_auto", self.update_auto, hint_key="update_auto_hint"),
+            self._row("update_status", update_ctl),
+        )
         box.addStretch(1)
         return page
 
@@ -895,6 +919,32 @@ class SettingsDialog(QDialog):
             return
         platform.open_file(target)
 
+    # ------------------------------------------------------------ 检查更新
+    def _on_update_check(self) -> None:
+        """手动查一次更新。这一步会真的联网，只在用户点按钮时发生。"""
+        if self._update_worker is not None and self._update_worker.isRunning():
+            return
+        self.update_btn.setEnabled(False)
+        self._put(self.update_result.setText, "update_checking")
+        self._update_worker = UpdateWorker(self)
+        self._update_worker.done.connect(self._on_update_done)
+        self._update_worker.start()
+
+    def _on_update_done(self, result: object, ok: bool) -> None:
+        self.update_btn.setEnabled(True)
+        if not ok:
+            self._put(self.update_result.setText, "update_failed", reason=str(result))
+            return
+        if result.has_update:
+            self._put(
+                self.update_result.setText,
+                "update_new",
+                version=result.latest,
+                url=result.url,
+            )
+        else:
+            self._put(self.update_result.setText, "update_uptodate", version=result.latest)
+
     def is_muted(self) -> bool:
         return not self.sound.isChecked()
 
@@ -913,6 +963,7 @@ class SettingsDialog(QDialog):
             nap_chance=self.nap_chance.value() / 100.0,
             random_call_interval=float(self.call_interval.value()),
             language=self.current_language(),
+            update_auto_check=self.update_auto.isChecked(),
         )
 
     # ------------------------------------------------------------ 测试连接

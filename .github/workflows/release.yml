@@ -10,6 +10,12 @@ on:
 permissions:
   contents: write
 
+# 统一用 bash 跑 run 步骤：Windows runner 默认是 pwsh，
+# "$GITHUB_REF_NAME" 这种引用在 pwsh 里不会被展开。
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     name: 打包 ${{ matrix.asset }}
@@ -53,13 +59,20 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
 
+      # build.py 把产物放在 dist/<版本>/ 下；上传前拉平到 dist 根，
+      # 这样发布 job 的汇总校验和和 Release 文件路径都是一层 glob。
+      - name: 产物拉平到 dist 根
+        run: |
+          mv dist/*/* dist/
+          rmdir dist/*/
+
       - name: 上传产物
         uses: actions/upload-artifact@v7
         with:
           name: Deskling-${{ matrix.asset }}
           path: |
-            dist/*/*
-            !dist/*/SHA256SUMS.txt
+            dist/*
+            !dist/SHA256SUMS.txt
           if-no-files-found: error
 
   release:

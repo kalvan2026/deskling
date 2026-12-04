@@ -87,6 +87,8 @@ quote-style = "double"
 
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
+# src 布局：不依赖可编辑安装，测试也能找到包（CI 只装 requirements-dev.txt）
+pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "-q -ra"
 qt_api = "pyside6"

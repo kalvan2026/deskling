@@ -29,6 +29,11 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+# Windows 控制台/管道默认 ANSI 代码页（cp1252/cp936），打不出 ✓ 和中文。
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 

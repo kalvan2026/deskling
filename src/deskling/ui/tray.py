@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, Optional
+from typing import Callable, Optional, Tuple
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCursor, QIcon, QPixmap
@@ -16,6 +16,7 @@ from deskling import APP_NAME
 from deskling.core import i18n
 from deskling.layout import ART_DY, SW
 from deskling.ui import icons
+from deskling.ui.update import open_release_page
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +81,7 @@ class TrayIcon(QSystemTrayIcon):
         self._open_settings = open_settings
         self._quit_app = quit_app
         self._awake = True
+        self._update: Optional[Tuple[str, str]] = None  # (版本号, Release 页地址)
 
         self._menu = QMenu()
         self._menu.aboutToShow.connect(self._rebuild_menu)
@@ -103,6 +105,10 @@ class TrayIcon(QSystemTrayIcon):
         if variant_id and variant_id != self._variant:
             self._variant = variant_id
             self.setIcon(self._current_icon())
+
+    def set_update_available(self, version: str, url: str) -> None:
+        """记下新版本。菜单是每次弹出时现搭的，下一次打开托盘菜单就会多这一行。"""
+        self._update = (version, url)
 
     def _current_icon(self) -> QIcon:
         return make_icon(self._awake, self._character, self._variant)
@@ -129,6 +135,11 @@ class TrayIcon(QSystemTrayIcon):
         menu.addAction(sound)
         if self._open_settings is not None:
             menu.addAction(icons.emoji_icon("⚙️"), i18n.tr("tray_settings"), self._open_settings)
+        if self._update is not None:
+            version, url = self._update
+            line = QAction(icons.emoji_icon("🆕"), i18n.tr("tray_update", version=version), menu)
+            line.triggered.connect(lambda: open_release_page(url))
+            menu.addAction(line)
         menu.addSeparator()
         menu.addAction(icons.emoji_icon("🚪"), i18n.tr("tray_quit"), self._quit_app)
 
