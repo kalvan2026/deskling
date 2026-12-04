@@ -1,0 +1,246 @@
+"""猫猫：橘猫弟弟（蓝项圈金铃铛） / 奶油猫妹妹（粉蝴蝶结 + 睫毛）。
+
+造型、配色、台词、人设都在这一个文件里。改完跑 ``make preview`` 看效果。
+"""
+
+import math
+
+from PySide6.QtCore import QLineF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainterPath
+
+from deskling.characters.base import Character, Variant, load_lines, register
+from deskling.layout import GROUND, WALK_AMP, WALK_LIFT
+from deskling.render.parts import BOW_PINK, blush, bow, collar, eye, lashes, limb
+from deskling.render.primitives import blob, ell, no_pen, outline_ell, pen
+
+CAT_PAL_M = {  # 公: 橘猫
+    "out": (94, 62, 46),  # 描边深棕
+    "body_top": (255, 202, 138),  # 身体渐变亮
+    "body_bot": (247, 155, 78),  # 身体渐变暗
+    "stripe": (232, 137, 66),  # 条纹
+    "belly": (255, 246, 232),  # 肚皮奶油
+    "pink": (255, 138, 164),  # 耳内/鼻
+    "blush": (255, 150, 170),  # 腮红
+    "eye": (47, 44, 66),  # 眼睛
+    "far": (223, 140, 72),  # 远侧腿
+}
+CAT_PAL_F = {  # 母: 奶油猫
+    "out": (133, 94, 82),  # 描边暖棕(浅, 配奶油色更柔和)
+    "body_top": (255, 240, 222),
+    "body_bot": (252, 214, 186),
+    "stripe": (245, 186, 168),  # 蜜桃条纹
+    "belly": (255, 251, 246),
+    "pink": (255, 158, 178),
+    "blush": (255, 138, 158),
+    "eye": (58, 50, 70),
+    "far": (243, 206, 182),
+}
+CAT_PALS = {"m": CAT_PAL_M, "f": CAT_PAL_F}
+
+# 每个形态戴什么：collar 项圈 / ear_bow 耳根蝴蝶结 / lashes 睫毛
+_DECOR = {"m": ("collar",), "f": ("ear_bow", "lashes")}
+
+CAT_HIPS = ((40, 80, 1), (72, 80, 1), (52, 84, 0), (84, 84, 0))
+# (hip_x, hip_y, far) 顺序: 远后 → 远前 → 近后 → 近前
+CAT_WALK_PH = (0.0, math.pi, math.pi, 0.0)  # 对角步态: 远后+近前同相
+
+
+def _ear(p, hx, hy, r, side, pal):
+    """圆润猫耳: 圆角三角, 粉色内耳不到尖。side=-1 左 / +1 右"""
+    path = QPainterPath()
+    path.moveTo(hx + side * r * 0.28, hy - r * 0.96)  # 耳根前(靠头顶中线)
+    path.quadTo(
+        hx + side * r * 0.40, hy - r * 1.36, hx + side * r * 0.60, hy - r * 1.36
+    )  # 前缘 → 圆耳尖
+    path.quadTo(hx + side * r * 0.88, hy - r * 1.24, hx + side * r * 0.94, hy - r * 0.52)  # 后缘
+    path.closeSubpath()
+    pen(p, pal["out"], 2.1)
+    p.setBrush(QColor(*pal["body_top"]))
+    p.drawPath(path)
+    inner = QPainterPath()
+    inner.moveTo(hx + side * r * 0.40, hy - r * 0.88)
+    inner.quadTo(
+        hx + side * r * 0.50, hy - r * 1.22, hx + side * r * 0.60, hy - r * 1.24
+    )  # 内耳尖(留出描边)
+    inner.quadTo(hx + side * r * 0.78, hy - r * 1.12, hx + side * r * 0.80, hy - r * 0.62)
+    inner.closeSubpath()
+    no_pen(p)
+    p.setBrush(QColor(*pal["pink"]))
+    p.drawPath(inner)
+
+
+def _legs(o):
+    """按姿态返回 [(hip_x, hip_y, far, foot_x, foot_y), ...]。
+    步态: sin>=0 支撑期(脚贴地从前扫到后), sin<0 摆动期(脚抬起从后摆到前)。"""
+    style = o["lstyle"]
+    ph = o["ph"] * math.tau
+    ground = GROUND - 2  # 脚掌中心贴地
+    out = []
+    for i, (hx, hy, far) in enumerate(CAT_HIPS):
+        front = i % 2 == 1
+        if style == "stand":
+            fx, fy = hx + (1 if front else -1), ground
+        elif style == "walk":
+            p2 = ph + CAT_WALK_PH[i]
+            fx = hx + WALK_AMP * math.cos(p2)
+            fy = ground - max(0.0, -math.sin(p2)) * WALK_LIFT
+        elif style == "dangle":
+            p2 = ph + i * 1.3
+            fx = hx + math.sin(p2) * 3.5
+            fy = hy + 16 + math.cos(p2) * 1.2
+        elif style == "splay":
+            fx, fy = hx + (9 if front else -9), ground - 3
+        elif style == "kick":
+            k = max(0.0, math.sin(ph + CAT_WALK_PH[i]))
+            fx, fy = hx + k * 13, ground - k * 5
+        else:
+            fx, fy = hx, ground
+        out.append((hx, hy, bool(far), fx, fy))
+    return out
+
+
+def draw_cat(p, o, variant):
+    pal = CAT_PALS[variant]
+    decor = _DECOR.get(variant, ())
+
+    if not o["lying"]:
+        # 尾巴: 贴纸双描边曲线 + 深色尾尖
+        wag = o["tail"]
+        tail_path = QPainterPath()
+        tail_path.moveTo(28, 64)
+        tail_path.quadTo(4, 56, 10, 26 - wag)
+        pen(p, pal["out"], 10.5)
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(tail_path)
+        pen(p, pal["body_bot"], 6.8)
+        p.drawPath(tail_path)
+        no_pen(p)
+        p.setBrush(QColor(*pal["stripe"]))
+        ell(p, 10, 26 - wag, 4.4, 4.4)
+
+        legs = _legs(o)
+        # 远侧腿
+        for hx, hy, far, fx, fy in legs:
+            if far:
+                limb(p, hx, hy, fx, fy, 8.2, pal["far"], pal["out"], 4.0, 2.8)
+
+        # 身体(豆形) + 肚皮 + 条纹
+        outline_ell(p, 58, 68, 34, 25, pal["body_top"], pal["body_bot"], pal["out"])
+        p.save()
+        clip = QPainterPath()
+        clip.addEllipse(QRectF(58 - 34, 68 - 25, 68, 50))
+        p.setClipPath(clip)
+        no_pen(p)
+        p.setBrush(QColor(*pal["belly"]))
+        ell(p, 60, 82, 24, 12)
+        pen(p, pal["stripe"], 6)
+        for x0, y0, x1, y1 in ((42, 49, 45, 59), (56, 45, 57, 55), (70, 49, 68, 59)):
+            p.drawLine(QLineF(x0, y0, x1, y1))
+        p.restore()
+
+        # 项圈(画在头之前, 只露出下巴下一段弧 + 铃铛), 再画头
+        if "collar" in decor:
+            collar(p, 86, 64, pal)
+        _head(p, pal, (90, 44), 30, o, variant)
+
+        # 近侧腿
+        for hx, hy, far, fx, fy in legs:
+            if not far:
+                limb(p, hx, hy, fx, fy, 9.0, pal["body_bot"], pal["out"])
+    else:
+        # 趴卧: 压扁身体 + 头贴地 + 尾巴卷身前
+        tail_path = QPainterPath()
+        tail_path.moveTo(26, 88)
+        tail_path.quadTo(44, 102, 66, 94)
+        pen(p, pal["out"], 10)
+        p.setBrush(Qt.NoBrush)
+        p.drawPath(tail_path)
+        pen(p, pal["body_bot"], 7)
+        p.drawPath(tail_path)
+        outline_ell(p, 58, 84, 40, 17, pal["body_top"], pal["body_bot"], pal["out"])
+        p.save()
+        clip = QPainterPath()
+        clip.addEllipse(QRectF(58 - 40, 84 - 17, 80, 34))
+        p.setClipPath(clip)
+        no_pen(p)
+        p.setBrush(QColor(*pal["belly"]))
+        ell(p, 60, 93, 26, 9)
+        pen(p, pal["stripe"], 5)
+        p.drawLine(QLineF(46, 70, 48, 78))
+        p.drawLine(QLineF(62, 68, 62, 76))
+        p.restore()
+        _head(p, pal, (94, 72), 24, o, variant, lying=True)
+
+
+def _head(p, pal, center, r, o, variant, lying=False):
+    hx, hy = center
+    decor = _DECOR.get(variant, ())
+    cute = "lashes" in decor
+    # 耳朵(先画, 压在头后面): 圆润小耳, 留出大额头
+    _ear(p, hx, hy, r, -1, pal)
+    _ear(p, hx, hy, r, 1, pal)
+    # 耳根粉色蝴蝶结(贴耳根, 不遮耳朵)
+    if "ear_bow" in decor:
+        bow(p, hx - r * 0.74, hy - r * 0.98, 7.0, BOW_PINK, pal["out"], ang=-24)
+
+    # 头(圆脸, 大额头)
+    outline_ell(p, hx, hy, r, r * 0.94, pal["body_top"], pal["body_bot"], pal["out"])
+    p.save()
+    clip = QPainterPath()
+    clip.addEllipse(QRectF(hx - r, hy - r * 0.94, r * 2, r * 2 * 0.94))
+    p.setClipPath(clip)
+    # 白色口鼻(居中宽扁, 垫在眼睛/鼻子下面)
+    no_pen(p)
+    p.setBrush(QColor(255, 252, 246))
+    ell(p, hx, hy + 13.2, 10.0, 5.4)
+    p.restore()
+
+    # 表情: 五官压在脸的最低处(chibi 可爱规则), 全部居中对齐双眼
+    ey = hy + (6.5 if not lying else 4)
+    eye(p, hx - 9.5, ey, o["eye"], pal, rx=6.0, ry=7.6)
+    eye(p, hx + 9.5, ey, o["eye"], pal, rx=6.0, ry=7.6)
+    if o["eye"] in ("open", "wide") and cute:
+        lashes(p, hx - 9.5, ey, pal, -1)  # 睫毛(睁眼才有)
+        lashes(p, hx + 9.5, ey, pal, 1)
+    blush(p, hx - 16.5, ey + 8.5, pal, a=120 if cute else 95)
+    blush(p, hx + 16.5, ey + 8.5, pal, a=120 if cute else 95)
+    # 鼻子(小圆三角, 任何表情都画)
+    no_pen(p)
+    blob(p, [(hx - 2.2, hy + 11.8), (hx + 2.2, hy + 11.8), (hx, hy + 14.4)], pal["pink"])
+    # 嘴
+    pen(p, pal["eye"], 1.5)
+    p.setBrush(Qt.NoBrush)
+    if o["mouth"] == "o" and o["eye"] in ("open", "wide"):
+        p.setBrush(QColor(*pal["eye"]))
+        ell(p, hx, hy + 18.5, 2.3, 3.0)
+    elif o["mouth"] == "smile":
+        p.drawArc(QRectF(hx - 5.5, hy + 12.2, 11, 8), 200 * 16, 140 * 16)
+    else:  # 小巧 ω
+        p.drawArc(QRectF(hx - 3.4, hy + 12.6, 3.4, 4.4), 190 * 16, 140 * 16)
+        p.drawArc(QRectF(hx, hy + 12.6, 3.4, 4.4), 210 * 16, 140 * 16)
+    # 胡须(短, 微翘)
+    pen(p, pal["eye"], 1.15)
+    wy = ey + 6.5
+    p.drawLine(QLineF(hx - r + 4, wy, hx - r - 3.5, wy - 2.8))
+    p.drawLine(QLineF(hx - r + 4, wy + 3, hx - r - 3.5, wy - 0.2))
+    p.drawLine(QLineF(hx + r - 4, wy, hx + r + 3.5, wy - 2.8))
+    p.drawLine(QLineF(hx + r - 4, wy + 3, hx + r + 3.5, wy - 0.2))
+
+
+CAT = register(
+    Character(
+        id="cat",
+        name="猫猫",
+        names={"en": "Kitty"},
+        emoji="🐱",
+        variants=(
+            Variant("m", "橘猫弟弟", CAT_PAL_M, {"en": "Ginger"}),
+            Variant("f", "奶油猫妹妹", CAT_PAL_F, {"en": "Cream"}),
+        ),
+        draw=draw_cat,
+        # 台词在 resources/lines/cat.json 的语言方案里（中英文对照），不写在代码里
+        lines=load_lines("cat"),
+        catchphrase="喵",
+        persona="贴纸风小猫，嘴上有点傲娇，心里黏人，爱吐槽改需求、加班和发版，句尾常带「喵」。",
+    )
+)

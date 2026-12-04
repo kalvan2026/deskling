@@ -1,0 +1,95 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "deskling"
+description = "养在屏幕边缘的桌宠伴侣：会陪你加班、会记事、会慢慢长大"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "kalvan" }]
+keywords = ["deskling", "companion", "pyside6", "qt", "llm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Utilities",
+]
+dependencies = [
+    "PySide6-Essentials>=6.5,<7",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-qt>=4.4",
+    "ruff>=0.6",
+    "pyinstaller>=6.6",
+    "pre-commit>=3",
+]
+
+[project.scripts]
+deskling = "deskling.app:main"
+
+[project.urls]
+Homepage = "https://github.com/kalvan2026/deskling"
+Repository = "https://github.com/kalvan2026/deskling"
+Issues = "https://github.com/kalvan2026/deskling/issues"
+Changelog = "https://github.com/kalvan2026/deskling/blob/main/CHANGELOG.md"
+
+# ---------------------------------------------------------------- 打包
+[tool.setuptools.dynamic]
+version = { attr = "deskling.VERSION" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+deskling = ["resources/**/*"]
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py39"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "W",    # pycodestyle 警告
+    "F",    # pyflakes：未使用的导入 / 变量、未定义名字
+    "I",    # import 排序
+    "B",    # bugbear：常见 bug 模式
+    "UP",   # pyupgrade（按 target-version 给建议）
+    "C4",   # 更好的推导式
+    "SIM",  # 可读性简化
+    "RSE",  # raise 时多余的括号
+]
+ignore = [
+    "E501",   # 行宽交给 ruff format，不手折长字符串和注释
+    "B008",   # 函数参数里的函数调用（Qt 风格的 signal.connect(lambda) 很常见）
+    "SIM117", # 嵌套 with 有时比合并后更清楚
+    "C408",   # dict(x) 比 {**x} 更能表达「复制一个映射」
+    # 项目要支持系统自带的 Python 3.9，下面三条是 3.10+ 的写法。最低版本升到 3.10 后再打开。
+    "UP006",  # List[str] -> list[str]
+    "UP035",  # 从 typing 导入 List / Mapping
+    "UP045",  # Optional[X] -> X | None
+]
+
+[tool.ruff.format]
+quote-style = "double"
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -ra"
+qt_api = "pyside6"
+filterwarnings = [
+    "ignore::DeprecationWarning:PySide6",
+]

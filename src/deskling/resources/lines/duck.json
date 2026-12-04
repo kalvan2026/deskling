@@ -1,0 +1,25 @@
+{
+  "_说明": "鸭鸭的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。改完保存后约 20 秒热加载，切换语言立刻生效。台词规矩见 docs/design/PRINCIPLES.md：一句一件事，不催不怪不卖惨。",
+  "zh": {
+    "greeting": "嘎~ 鸭鸭游来啦",
+    "idle": ["嘎~", "嘎嘎~", "呱呱呱…", "别停，继续摸！", "小鱼干拿来！", "铲屎的，干得不错", "今天也要加油鸭", "你在干嘛呀？", "摸鱼督察大队长就是我", "尾巴不是给你拽的！", "键盘好暖和", "需求又变啦？嘎？", "再改下去我要秃了", "摸鱼快乐~"],
+    "land": ["嘎嗷！", "扑通着陆~", "吓死鸭了！", "下次轻点放"],
+    "sleep": ["嘎…Zzz", "把头埋翅膀里睡会儿"],
+    "wake": ["嘎呜~睡饱了", "谁叫我？", "有别的事吗"],
+    "owner_back": ["嘎！主人回来啦！", "嘎嘎！是主人！", "咦，主人碰我了"],
+    "come": ["这就来~"],
+    "morph": ["嘎！变身鸭鸭~"],
+    "morph_variant": ["变身完成~"]
+  },
+  "en": {
+    "greeting": "Quack~ Duck is swimming in",
+    "idle": ["Quack~", "Quack quack!", "Quack quack quack…", "Don't stop, keep petting!", "Hand over the fish treats!", "Good work, human", "Gotta waddle on today!", "Whatcha doing?", "Chief Slacking Inspector, me", "The tail is not for tugging!", "This keyboard is so warm", "Req changed again? Quack?", "More edits and I'll go bald", "Happy slacking~"],
+    "land": ["Quack-ouch!", "Splash landing~", "That scared the quack out of me!", "Gently next time"],
+    "sleep": ["Quack… Zzz", "Tucking my head under a wing"],
+    "wake": ["Quack~ slept so well", "Who called me?", "Anything up?"],
+    "owner_back": ["Quack! You're back!", "Quack quack! It's you!", "Oh, you touched me"],
+    "come": ["Coming!"],
+    "morph": ["Quack! Duck mode!"],
+    "morph_variant": ["Morph complete~"]
+  }
+}

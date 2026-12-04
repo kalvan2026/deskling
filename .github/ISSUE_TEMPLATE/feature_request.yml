@@ -1,0 +1,49 @@
+name: 提建议
+description: 想要的新互动、新台词、新角色、新剧情
+title: "[Feat] "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        这个项目最想要的是「让人觉得被陪到了」的点子。
+        只是想加几句台词的话，改一个文本文件就行，欢迎直接提 PR。
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: 想要什么
+      description: 你希望它多会一样什么？在什么情况下发生？
+      placeholder: 加班到很晚的时候，它会走过来挨着任务栏坐下，什么都不说。
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: 为什么想要
+      description: 这个点子想照顾的是哪种心情或哪种时刻？
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: 大致属于
+      options:
+        - 互动或动作
+        - 台词
+        - 剧情或节日
+        - 角色 / 装扮
+        - AI 对话
+        - 和别的软件联动
+        - 设置或平台适配
+        - 其它
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: 补充
+      description: 参考图、别的作品里的类似做法、你自己写的台词。

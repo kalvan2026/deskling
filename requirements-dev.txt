@@ -1,0 +1,7 @@
+# 开发环境：测试、lint、打包。安装：make dev
+-r requirements.txt
+pytest>=8
+pytest-qt>=4.4
+ruff>=0.6
+pyinstaller>=6.6
+pre-commit>=3

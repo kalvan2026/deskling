@@ -1,0 +1,946 @@
+"""设置窗口：像 macOS 系统设置那样组织——左边分类导航（常规 / 作息 / AI 对话），
+右边一行一行「左标签、右控件」。没有保存按钮：任何一项改动立刻写进
+config.json 并应用（文本框在回车或失焦时落盘，数字框的连续点按会在半秒内
+聚成一次写）。保存的反馈放在窗口底部的状态条里，出错也在那里说清楚。
+
+观感是设计提案里的 B 方向（build/ui-proposals.html）：暖白侧栏、白内容区、
+细分隔的行、暖橘做唯一的动作色。开关和侧栏导航是自绘的（三个平台长得
+一致），数字框、下拉、按钮这些仍交给系统形态。
+
+按「Configure 面」的规矩做：低装饰、信息摆整齐、保存状态清楚。状态切换有
+连续过渡（docs/design/PRINCIPLES.md）：开关的圆点滑动 160 毫秒，随时可打断。
+"""
+
+from __future__ import annotations
+
+import logging
+import math
+from pathlib import Path
+from typing import Callable, List, Optional, Tuple
+
+from PySide6.QtCore import (
+    QAbstractAnimation,
+    QEasingCurve,
+    QPoint,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QThread,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
+from PySide6.QtGui import QAction, QColor, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QButtonGroup,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from deskling import APP_NAME, platform
+from deskling.ai.client import AIError, chat_completion
+from deskling.core import i18n, paths
+from deskling.core.config import (
+    AppConfig,
+    config_from_values,
+    load_config,
+    settings_values,
+    write_config,
+)
+from deskling.ui import icons
+from deskling.ui.fonts import ui_font
+
+log = logging.getLogger(__name__)
+
+# (新配置, 是否静音)。任何一项改动落盘之后调用，让正在运行的桌宠立刻按新设置来。
+OnSave = Callable[[AppConfig, bool], None]
+
+PAGE_WIDTH = 640
+SIDEBAR_WIDTH = 184
+# 侧栏自己的内容（小像 + 三个分类）需要的最小高度
+SIDEBAR_MIN = 260
+# 窗口高度跟当前页走，再矮也不低于这个值，免得换页时跳得太狠
+MIN_WINDOW_HEIGHT = 420
+
+# 配色与 DESIGN.md 对齐：暖白纸面 + 白内容区 + 橘色做唯一的动作色
+SURFACE = "#fbf6f0"  # 窗口/侧栏底色（colors.surface）
+SIDE_EDGE = "#efe6da"  # 侧栏右缘的细分隔
+CONTENT = "#ffffff"  # 内容区白底
+ROW_EDGE = "#f1ebe2"  # 行与行之间的细分隔
+FIELD_EDGE = "#e9d8c3"  # 输入框描边
+ACCENT = "#f5a35c"  # 橘色：开关、输入框聚焦、动作
+ACCENT_DEEP = "#e88a3c"  # 橘色的按下/描边，深一号
+INK = "#463a34"  # 正文文字（colors.secondary）
+HINT = "#9a9188"  # 说明文字的暖灰
+SECT = "#96897c"  # 小节标题的暖灰
+ERROR = "#b4433a"
+SWITCH_OFF = "#d8cfc4"  # 开关没开时的胶囊
+
+# 动效时长（毫秒）。PRINCIPLES.md：过渡在 120～240 毫秒之间。
+# 系统开「减弱动态效果」时，位移类动画取消，只保留 150ms 的淡入淡出。
+PAGE_FADE_MS = 150
+NAV_PILL_MS = 240
+PAGE_SLIDE_PX = 14  # 换页内容从侧栏同侧进入的位移
+OPEN_MS = 170
+SWITCH_MS = 160
+# 数字框连续点按的落盘防抖：停手半秒后才写，避免一口气写十次盘
+SAVE_DEBOUNCE_MS = 500
+# 「已保存」在状态条上停留多久，然后回到「改动即时生效」
+SAVED_FLASH_MS = 2500
+
+STYLE = f"""
+QDialog {{ background-color: {SURFACE}; }}
+QFrame#side {{
+    background-color: {SURFACE};
+    border-right: 1px solid {SIDE_EDGE};
+}}
+QFrame#statusbar {{
+    background-color: {SURFACE};
+    border-top: 1px solid {SIDE_EDGE};
+}}
+QStackedWidget {{ background-color: {CONTENT}; }}
+QLabel {{ color: {INK}; background: transparent; font-size: 13px; }}
+QLabel#hint {{ color: {HINT}; font-size: 12px; }}
+QLabel#sect {{
+    color: {SECT};
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+}}
+QLineEdit, QSpinBox, QComboBox {{
+    font-size: 13px;
+    background-color: #ffffff;
+    color: {INK};
+    border: 1px solid {FIELD_EDGE};
+    border-radius: 8px;
+    padding: 4px 8px;
+    min-height: 22px;
+    selection-background-color: #ffd9b0;
+}}
+QLineEdit:hover, QSpinBox:hover, QComboBox:hover {{ border-color: #e8c79a; }}
+QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
+QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox QAbstractItemView {{
+    background-color: #ffffff;
+    color: {INK};
+    border: 1px solid {FIELD_EDGE};
+    border-radius: 8px;
+    selection-background-color: #ffe8cb;
+    selection-color: {INK};
+    padding: 4px;
+}}
+QCheckBox {{ color: {INK}; background: transparent; spacing: 7px; }}
+QPushButton {{
+    font-size: 13px;
+    background-color: #ffffff;
+    color: {INK};
+    border: 1px solid {FIELD_EDGE};
+    border-radius: 8px;
+    padding: 5px 14px;
+    min-height: 20px;
+}}
+QPushButton:hover {{ background-color: #fff3e2; border-color: {ACCENT}; }}
+QPushButton:pressed {{ background-color: #ffe8cb; }}
+QPushButton:checked {{ background-color: #ffe8cb; border-color: {ACCENT}; }}
+QToolButton#nav {{
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 7px 10px;
+    text-align: left;
+    color: {INK};
+    font-size: 13px;
+}}
+QToolButton#nav:checked {{ font-weight: 600; }}
+QFrame#pill {{ background: #f0e4d2; border-radius: 8px; }}
+QFrame#row {{ border-bottom: 1px solid {ROW_EDGE}; }}
+QFrame#row:hover {{ background: #fbf7f1; }}
+"""
+
+
+class _Switch(QAbstractButton):
+    """自绘开关：40×24 的胶囊 + 会滑动的圆点，三个平台长得一样。
+
+    键盘可达：空格切换（QAbstractButton 自带），用键盘 Tab 到它时画一圈橘色焦点线。
+    圆点滑动 160 毫秒（OutCubic），随时可打断——动画只管好看，状态以 isChecked 为准。
+    """
+
+    KNOB = 20  # 圆点直径
+    W, H = 40, 24
+    PAD = 2  # 圆点离胶囊边缘的距离
+
+    def __init__(self, checked: bool = False, parent=None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.resize(self.W, self.H)
+        self._pos = 1.0 if checked else 0.0  # 圆点位置 0..1，动画只推这个数
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(SWITCH_MS)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.valueChanged.connect(self._on_step)
+        self.toggled.connect(self._slide)
+
+    def sizeHint(self) -> QSize:
+        return QSize(self.W, self.H)
+
+    def _slide(self, on: bool) -> None:
+        if platform.reduce_motion_enabled():  # 减弱动态：不位移，直接到位
+            self._on_step(1.0 if on else 0.0)
+            return
+        self._anim.stop()
+        self._anim.setStartValue(self._pos)
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+
+    def _on_step(self, value) -> None:
+        self._pos = float(value)
+        self.update()
+
+    def paintEvent(self, _event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        track = QRectF(0.5, 0.5, self.W - 1, self.H - 1)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(ACCENT if self.isChecked() else SWITCH_OFF))
+        p.drawRoundedRect(track, self.H / 2 - 0.5, self.H / 2 - 0.5)
+        x = self.PAD + self._pos * (self.W - self.KNOB - self.PAD * 2)
+        p.setBrush(QColor("#ffffff"))
+        p.drawEllipse(QRectF(x, self.PAD, self.KNOB, self.KNOB))
+        if self.hasFocus() and self.focusProxy() is None:
+            # 键盘焦点的橘色细圈；鼠标党看不到它
+            p.setPen(QPen(QColor(ACCENT), 1.4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(track.adjusted(-1, -1, 1, 1), self.H / 2, self.H / 2)
+        p.end()
+
+
+class PingWorker(QThread):
+    """「测试连接」：真的向模型发一句很短的话，看它答不答。"""
+
+    done = Signal(str, bool)  # 一句结果, 是否成功
+
+    def __init__(self, ai, parent=None) -> None:
+        super().__init__(parent)
+        self.ai = ai
+
+    def run(self) -> None:
+        try:
+            text = chat_completion(
+                self.ai, [{"role": "user", "content": "你好"}], max_tokens=8
+            ).strip()
+            shown = text[:24] or i18n.tr("ping_ok_empty")
+            self.done.emit(i18n.tr("ping_ok", text=shown), True)
+        except AIError as e:
+            self.done.emit(e.message, False)
+        except Exception as e:  # noqa: BLE001 - 任何失败都变成一句看得懂的提示
+            self.done.emit(i18n.tr("ping_error", detail=str(e))[:60], False)
+
+
+class SettingsDialog(QDialog):
+    def __init__(
+        self,
+        config: AppConfig,
+        *,
+        home: Path,
+        muted: bool,
+        on_save: OnSave,
+        diagnose: Optional[Callable[[], str]] = None,
+        character: Optional[str] = None,
+        variant: Optional[str] = None,
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self._home = Path(home)
+        self._original = config
+        self._on_save = on_save
+        self._diagnose = diagnose
+        self._character = character
+        self._variant = variant
+        self._key_edited = False
+        self._ping: Optional[PingWorker] = None
+        self._first_show = True
+        # 文案登记表：每项是 (设文字的回调, 词条 key, 占位符参数)。换语言时重放一遍。
+        self._tr: List[Tuple[Callable[[str], None], str, dict]] = []
+        self._saved_flash = QTimer(self)
+        self._saved_flash.setSingleShot(True)
+        self._saved_flash.timeout.connect(lambda: self._settle_status(fade=True))
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
+        self._save_timer.timeout.connect(self._apply)
+
+        self._put(self.setWindowTitle, "window_title", app=APP_NAME)
+        self.setMinimumWidth(PAGE_WIDTH)
+        self.setFont(ui_font(13))
+        self.setStyleSheet(STYLE)
+
+        content = QStackedWidget()
+        content.addWidget(self._general_page(config, muted))
+        content.addWidget(self._rhythm_page(config))
+        content.addWidget(self._ai_page(config))
+        self._content = content
+
+        side, nav_group = self._sidebar(character, variant)
+        nav_group.idClicked.connect(content.setCurrentIndex)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        body.addWidget(side)
+        body.addWidget(content, 1)
+        root.addLayout(body, 1)
+        root.addWidget(self._status_bar())
+        self._content.currentChanged.connect(self._on_page_switched)
+
+        self.setFixedWidth(PAGE_WIDTH)
+        self._fit_height()
+
+    # ------------------------------------------------------------ 窗口骨架
+    def _sidebar(
+        self, character: Optional[str], variant: Optional[str]
+    ) -> Tuple[QWidget, QButtonGroup]:
+        """左侧栏：桌宠的小像和名字，下面三个分类。选中态是一颗会滑过去的胶囊。"""
+        side = QFrame(objectName="side")
+        side.setFixedWidth(SIDEBAR_WIDTH)
+        box = QVBoxLayout(side)
+        box.setContentsMargins(12, 14, 12, 12)
+        box.setSpacing(4)
+
+        me = QHBoxLayout()
+        me.setContentsMargins(6, 0, 6, 12)
+        me.setSpacing(10)
+        avatar = self._avatar(self._character, self._variant)
+        if avatar is not None:
+            me.addWidget(avatar)
+        who = QVBoxLayout()
+        who.setSpacing(0)
+        name = QLabel(self._pet_name())
+        name.setObjectName("meName")
+        name.setStyleSheet("font-size: 13px; font-weight: 600;")
+        who.addWidget(name)
+        sub = QLabel(APP_NAME)
+        sub.setObjectName("meSub")
+        sub.setStyleSheet(f"color: {SECT}; font-size: 11px;")
+        who.addWidget(sub)
+        me.addLayout(who)
+        me.addStretch(1)
+        self._pet_name_label = name
+        box.addLayout(me)
+
+        # 滑动的选中胶囊：和 PRINCIPLES 里「标签的选中胶囊在页签之间滑动」同一种过渡
+        self._pill = QFrame(side, objectName="pill")
+        self._pill.hide()
+        self._nav_buttons: List[QToolButton] = []
+
+        group = QButtonGroup(self)
+        group.setExclusive(True)
+        for i, (key, emoji) in enumerate(
+            (("tab_general", "⚙️"), ("tab_rhythm", "⏱️"), ("tab_ai", "💬"))
+        ):
+            btn = QToolButton(objectName="nav")
+            btn.setIcon(icons.emoji_icon(emoji))
+            btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            btn.setCheckable(True)
+            btn.setChecked(i == 0)
+            btn.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            group.addButton(btn, i)
+            box.addWidget(btn)
+            self._put(btn.setText, key)
+            self._nav_buttons.append(btn)
+        box.addStretch(1)
+        group.idClicked.connect(lambda _id: self._slide_pill(animate=True))
+        return side, group
+
+    def _slide_pill(self, animate: bool = False) -> None:
+        """把选中胶囊挪到当前分类的位置；布局还没排好就先不动。
+
+        滑动走 motion-continuity 的 g 模式：前缘先走、后缘跟进（途中自然伸展）、
+        最长处高度压缩约 15%、到点恢复落位。系统开着「减弱动态效果」就直接落位。
+        动画永远从当前帧出发（中途再点一下是从现在的位置接管，不是从头重放）。
+        """
+        checked = next((b for b in self._nav_buttons if b.isChecked()), None)
+        if checked is None:
+            return
+        g = checked.geometry()
+        if g.width() <= 0:  # 布局没跑过（首次显示之前），量不出位置
+            return
+        target = QRect(g.x() - 4, g.y() - 2, g.width() + 8, g.height() + 4)
+        self._pill.show()
+        self._pill.lower()
+        start = self._pill.geometry()
+        movable = (
+            animate
+            and start != target
+            and start.height() > 0
+            and not platform.reduce_motion_enabled()
+        )
+        if not movable:
+            self._pill.setGeometry(target)
+            return
+
+        def ease(t: float) -> float:  # OutCubic：快起慢收
+            return 1 - (1 - t) ** 3
+
+        going_right = target.x() >= start.x()
+
+        def step(value) -> None:
+            t = min(1.0, float(value))
+            lead_t = min(1.0, t * 1.2)  # 前缘先走，后缘跟进
+            if going_right:
+                lead = start.right() + ease(lead_t) * (target.right() - start.right())
+                trail = start.left() + ease(t) * (target.left() - start.left())
+            else:
+                lead = start.left() + ease(lead_t) * (target.left() - start.left())
+                trail = start.right() + ease(t) * (target.right() - start.right())
+            # 胶囊左缘就是后缘（trail），x 由它决定，不需要单独插值
+            y = start.y() + ease(t) * (target.y() - start.y())
+            h = start.height() * (1 - 0.15 * math.sin(math.pi * t))
+            self._pill.setGeometry(QRect(int(trail), int(y), max(8, int(lead - trail)), int(h)))
+
+        anim = QVariantAnimation(self._pill)
+        anim.setDuration(NAV_PILL_MS)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.valueChanged.connect(step)
+        anim.finished.connect(lambda: self._pill.setGeometry(target))  # 末帧钉回真实落位
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def _status_bar(self) -> QFrame:
+        """窗口底部一条细状态条：改动即时生效；出错了把原因放在这里。"""
+        bar = QFrame(objectName="statusbar")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(16, 6, 16, 6)
+        self._status = QLabel("")
+        self._status.setStyleSheet(f"color: {HINT}; font-size: 12px;")
+        row.addWidget(self._status)
+        row.addStretch(1)
+        self._settle_status()
+        self._statusbar = bar
+        return bar
+
+    def _settle_status(self, fade: bool = False) -> None:
+        self._status.setText(i18n.tr("status_instant"))
+        self._status.setStyleSheet(f"color: {HINT}; font-size: 12px;")
+        if fade:  # 「已保存」闪完回到默认，也走一遍 150ms 淡入，不瞬跳
+            self._fade_in_status()
+
+    def _flash_saved(self) -> None:
+        self._status.setText(i18n.tr("status_saved"))
+        self._status.setStyleSheet("color: #3e6b46; font-size: 12px;")
+        self._fade_in_status()  # 快速淡入一下，让「已保存」被看见又不抢戏
+        self._saved_flash.start(SAVED_FLASH_MS)
+
+    def _fade_in_status(self) -> None:
+        effect = QGraphicsOpacityEffect(self._status)
+        effect.setOpacity(0.4)
+        self._status.setGraphicsEffect(effect)
+        anim = QVariantAnimation(self._status)
+        anim.setDuration(PAGE_FADE_MS)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.setStartValue(0.4)
+        anim.setEndValue(1.0)
+        anim.valueChanged.connect(effect.setOpacity)
+        anim.finished.connect(lambda: self._status.setGraphicsEffect(None))
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def _fail_status(self, message: str) -> None:
+        self._status.setText(message)
+        self._status.setStyleSheet(f"color: {ERROR}; font-size: 12px;")
+        self._saved_flash.stop()
+
+    # ------------------------------------------------------------ 页面骨架
+    @staticmethod
+    def _page() -> Tuple[QWidget, QVBoxLayout]:
+        page = QWidget()
+        box = QVBoxLayout(page)
+        box.setContentsMargins(24, 16, 24, 16)
+        box.setSpacing(0)
+        return page, box
+
+    def _sect(self, box: QVBoxLayout, key: str, *, first: bool = False) -> None:
+        """小节标题：真正的分组语义，不是装饰。非第一个节头前面留出呼吸空间。"""
+        if not first:
+            box.addSpacing(14)
+        label = QLabel()
+        label.setObjectName("sect")
+        box.addWidget(label)
+        self._put(label.setText, key)
+        box.addSpacing(4)
+
+    def _rows(self, box: QVBoxLayout, *rows: QWidget) -> None:
+        for row in rows:
+            box.addWidget(row)
+
+    def _row(self, label_key: str, ctl: QWidget, *, hint_key: Optional[str] = None) -> QFrame:
+        """一行：左标签（可带说明小字），右控件。控件右缘对齐到同一条线。"""
+        frame = QFrame(objectName="row")
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(0, 7, 0, 7)
+        row.setSpacing(16)
+        lab = QLabel()
+        if hint_key:
+            cell = QVBoxLayout()
+            cell.setSpacing(1)
+            cell.addWidget(lab)
+            hint = QLabel()
+            hint.setObjectName("hint")
+            hint.setWordWrap(True)
+            cell.addWidget(hint)
+            row.addLayout(cell, 1)
+            self._put(hint.setText, hint_key)
+        else:
+            row.addWidget(lab, 1)
+        row.addWidget(ctl, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._put(lab.setText, label_key)
+        return frame
+
+    def _row_block(self, label_key: str, ctl: QWidget, hint_key: str) -> QWidget:
+        """一行 + 行下方全宽的说明小字。说明长的时候用这种，不跟控件列抢宽度。"""
+        cell = QWidget()
+        box = QVBoxLayout(cell)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(2)
+        box.addWidget(self._row(label_key, ctl))
+        hint = QLabel()
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        box.addWidget(hint)
+        self._put(hint.setText, hint_key)
+        return cell
+
+    def _put(self, setter: Callable[[str], None], key: str, **kw) -> None:
+        """登记一句会随界面语言变化的文案，现在就设上。"""
+        setter(i18n.tr(key, **kw))
+        self._tr.append((setter, key, kw))
+
+    def _retranslate(self) -> None:
+        """界面语言变了：把登记过的文案全部重放一遍。"""
+        for setter, key, kw in self._tr:
+            setter(i18n.tr(key, **kw))
+        self._pet_name_label.setText(self._pet_name())
+        self._settle_status()
+
+    def _pet_name(self) -> str:
+        from deskling.characters import get
+
+        return get(self._character).display_name(i18n.language())
+
+    def _fade_page_in(self, index: int) -> None:
+        """换页：新页从侧栏同侧（左侧）平移 14px 进入，同时淡入（150 毫秒）。
+
+        从 0.35 起淡、末帧钉回真实位置：动画万一卡住，页面也还是看得见、摆得正的。
+        系统开着「减弱动态效果」时只淡入，不位移。
+        """
+        page = self._content.widget(index)
+        if page is None:
+            return
+        effect = QGraphicsOpacityEffect(page)
+        effect.setOpacity(0.35)
+        page.setGraphicsEffect(effect)
+        anim = QVariantAnimation(page)
+        anim.setDuration(PAGE_FADE_MS)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.setStartValue(0.35)
+        anim.setEndValue(1.0)
+        anim.valueChanged.connect(effect.setOpacity)
+        anim.finished.connect(lambda: page.setGraphicsEffect(None))
+        anim.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        if not platform.reduce_motion_enabled():
+            final = page.pos()
+            start = final - QPoint(PAGE_SLIDE_PX, 0)  # 从左侧进入，向右落位
+            page.move(start)
+            slide = QPropertyAnimation(page, b"pos", page)
+            slide.setDuration(PAGE_FADE_MS)
+            slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+            slide.setEndValue(final)
+            slide.finished.connect(lambda: page.move(final))
+            slide.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def _on_page_switched(self, index: int) -> None:
+        self._fade_page_in(index)
+        self._fit_height()
+
+    def _fit_height(self, _index: int = -1) -> None:
+        """窗口高度收紧到当前页需要的位置：设置窗口不该被拉出一大片空白。
+
+        QStackedLayout 的 sizeHint 和 QTabWidget 一样取「所有页的最大值」（为了
+        让窗口不跳），直接用会让矮页下面空一大块——所以手动算：当前页的高，
+        和侧栏、窗口下限取 max，再加上状态条。
+        """
+        page = self._content.currentWidget()
+        chrome = self._statusbar.sizeHint().height()
+        body = max(
+            page.sizeHint().height() if page is not None else 0,
+            SIDEBAR_MIN,
+            MIN_WINDOW_HEIGHT - chrome,
+        )
+        self.setFixedHeight(body + chrome)
+
+    def showEvent(self, e) -> None:
+        super().showEvent(e)
+        if not self._first_show:
+            return
+        self._first_show = False
+        self._fit_height()  # 字体和样式到此刻才真正定下来，高度再校一遍
+        self._slide_pill(animate=False)  # 选中胶囊就地落位
+        if self._nav_buttons:  # 焦点管理：打开后键盘直接可用，不用先点一下
+            self._nav_buttons[0].setFocus()
+        target = self.geometry()
+        fade = QVariantAnimation(self)
+        fade.setDuration(OPEN_MS)
+        fade.setEasingCurve(QEasingCurve.Type.OutCubic)
+        fade.valueChanged.connect(lambda v: self.setWindowOpacity(float(v)))
+        fade.finished.connect(lambda: self.setWindowOpacity(1.0))
+        rise = QPropertyAnimation(self, b"pos")
+        rise.setDuration(OPEN_MS)
+        rise.setEasingCurve(QEasingCurve.Type.OutCubic)
+        rise.setStartValue(target.topLeft() + QPoint(0, 8))
+        rise.setEndValue(target.topLeft())
+        self.setWindowOpacity(0.0)
+        fade.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+        rise.start(QAbstractAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    # ------------------------------------------------------------ 常规页
+    def _general_page(self, config: AppConfig, muted: bool) -> QWidget:
+        supported = platform.autostart_supported()
+        self.autostart = _Switch(supported and platform.autostart_enabled())
+        # 开机自启的状态以系统里的事实为准，不经过配置文件
+        self.autostart.setEnabled(supported)
+        self.autostart.toggled.connect(self._on_autostart)
+        self.sound = _Switch(not muted)
+        self.sound.toggled.connect(lambda _on: self._queue_save())
+
+        self.language = QComboBox()
+        for value, label in self._language_choices():
+            self.language.addItem(label, value)
+        index = self.language.findData(config.ui.language)
+        self.language.setCurrentIndex(index if index >= 0 else 0)
+        self.language.currentIndexChanged.connect(self._on_language)
+        # 「自动（跟随系统）」是文案要跟着语言换；语言名本身是母语名，不换
+        self._put(lambda text: self.language.setItemText(0, text), "language_auto")
+
+        page, box = self._page()
+        self._sect(box, "sect_language", first=True)
+        lang_ctl = QWidget()
+        lang_row = QHBoxLayout(lang_ctl)
+        lang_row.setContentsMargins(0, 0, 0, 0)
+        lang_row.addWidget(self.language)
+        self._rows(box, self._row("language", lang_ctl), self._row("sound", self.sound))
+        self._sect(box, "sect_launch")
+        self._rows(
+            box,
+            self._row("autostart", self.autostart, hint_key=self._autostart_hint_key(supported)),
+        )
+        files_ctl = QWidget()
+        files_row = QHBoxLayout(files_ctl)
+        files_row.setContentsMargins(0, 0, 0, 0)
+        files_row.setSpacing(8)
+        open_dir = QPushButton()
+        open_dir.clicked.connect(self._open_home)
+        files_row.addWidget(open_dir)
+        self._put(open_dir.setText, "open_home")
+        if self._diagnose is not None:
+            diagnose = QPushButton()
+            diagnose.clicked.connect(self._run_diagnose)
+            files_row.addWidget(diagnose)
+            self._put(diagnose.setText, "diagnose")
+        self._rows(box, self._row("files", files_ctl))
+        box.addStretch(1)
+        return page
+
+    @staticmethod
+    def _autostart_hint_key(supported: bool) -> str:
+        if not supported:
+            return "autostart_unsupported"
+        name = platform.platform_name()
+        return {
+            "macos": "autostart_hint_macos",
+            "windows": "autostart_hint_windows",
+        }.get(name, "autostart_hint_linux")
+
+    @staticmethod
+    def _language_choices() -> Tuple[Tuple[str, str], ...]:
+        from deskling.core.i18n import EN, ZH
+
+        return (("auto", i18n.tr("language_auto")), (ZH, "简体中文"), (EN, "English"))
+
+    def current_language(self) -> str:
+        return self.language.currentData()
+
+    # ------------------------------------------------------------ 作息页
+    def _rhythm_page(self, config: AppConfig) -> QWidget:
+        page, box = self._page()
+
+        self.nap_min = self._spin(3, 3600, config.sleep.auto_min, "unit_sec")
+        self.nap_max = self._spin(3, 3600, config.sleep.auto_max, "unit_sec")
+        self.idle_sleep = self._spin(0, 86400, config.sleep.idle_sleep_sec, "unit_sec")
+        self.nap_chance = self._spin(0, 100, round(config.behavior.nap_chance * 100))
+        self.nap_chance.setSuffix(" %")  # 百分号是符号，不随语言变
+        self.call_interval = self._spin(0, 86400, config.behavior.random_call_interval, "unit_sec")
+        for spin in (
+            self.nap_min,
+            self.nap_max,
+            self.idle_sleep,
+            self.nap_chance,
+            self.call_interval,
+        ):
+            spin.valueChanged.connect(lambda _v: self._queue_save())
+
+        pair = QWidget()
+        pair_row = QHBoxLayout(pair)
+        pair_row.setContentsMargins(0, 0, 0, 0)
+        pair_row.setSpacing(6)
+        pair_row.addWidget(self.nap_min)
+        dash = QLabel("–")
+        dash.setStyleSheet(f"color: {HINT};")
+        pair_row.addWidget(dash)
+        pair_row.addWidget(self.nap_max)
+
+        self._sect(box, "sect_naps", first=True)
+        self._rows(
+            box,
+            self._row("nap_duration", pair),
+            self._row("idle_sleep", self.idle_sleep, hint_key="idle_sleep_hint"),
+        )
+        self._sect(box, "sect_murmurs")
+        self._rows(
+            box,
+            self._row("nap_chance", self.nap_chance),
+            self._row("call_interval", self.call_interval, hint_key="call_interval_hint"),
+        )
+        box.addStretch(1)
+        return page
+
+    # ------------------------------------------------------------ AI 页
+    def _ai_page(self, config: AppConfig) -> QWidget:
+        page, box = self._page()
+
+        # 地址和模型不把存好的值摆出来：空着时沿用配置里的值（values 里回退），
+        # 框里只有灰色的提示词，想改再填
+        self.api_base = QLineEdit("")
+        self.api_base.setClearButtonEnabled(True)
+        self.api_base.setFixedWidth(280)
+        self.api_base.editingFinished.connect(self._queue_save)
+        self._put(self.api_base.setPlaceholderText, "api_base_hint")
+        self.model = QLineEdit("")
+        self.model.setFixedWidth(280)
+        self.model.editingFinished.connect(self._queue_save)
+        self._put(self.model.setPlaceholderText, "model_hint")
+        self.api_key = QLineEdit(config.ai.api_key)
+        self.api_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.api_key.setFixedWidth(280)  # 和接口地址、模型两个框右缘一条线
+        self.api_key.textEdited.connect(self._on_key_edited)
+        self.api_key.editingFinished.connect(self._queue_save)
+        # 显示/隐藏是一颗嵌在框内右端的眼睛按钮，不再占控件列的宽度
+        self._show_key_action = QAction(icons.emoji_icon("👁"), "", self.api_key)
+        self._show_key_action.setCheckable(True)
+        self._show_key_action.toggled.connect(self._on_show_key)
+        self.api_key.addAction(self._show_key_action, QLineEdit.ActionPosition.TrailingPosition)
+
+        self.daily_lines = _Switch(config.ai.daily_lines_enabled)
+        self.daily_count = self._spin(1, 100, config.ai.daily_lines_count, "unit_lines")
+        self.daily_lines.toggled.connect(self.daily_count.setEnabled)
+        self.daily_lines.toggled.connect(lambda _on: self._queue_save())
+        self.daily_count.setEnabled(config.ai.daily_lines_enabled)
+        daily_ctl = QWidget()
+        daily_row = QHBoxLayout(daily_ctl)
+        daily_row.setContentsMargins(0, 0, 0, 0)
+        daily_row.setSpacing(8)
+        daily_row.addWidget(self.daily_count)
+        daily_row.addWidget(self.daily_lines)
+
+        test = QPushButton()
+        test.clicked.connect(self._test_connection)
+        self._put(test.setText, "test_connection")
+        self.ping_status = QLabel("")
+        self.ping_status.setWordWrap(True)
+        self.ping_status.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        test_ctl = QWidget()
+        test_row = QHBoxLayout(test_ctl)
+        test_row.setContentsMargins(0, 0, 0, 0)
+        test_row.setSpacing(12)
+        test_row.addWidget(self.ping_status, 1)
+        test_row.addWidget(test)
+
+        self._sect(box, "sect_model", first=True)
+        self._rows(
+            box,
+            self._row("api_base", self.api_base),
+            self._row("model", self.model),
+            self._row_block("api_key", self.api_key, "ai_optional_hint"),
+            self._row("daily_lines", daily_ctl),
+            self._row_block("test_row", test_ctl, "key_privacy_hint"),
+        )
+        box.addStretch(1)
+        return page
+
+    # ------------------------------------------------------------ 小工具
+    def _spin(self, lo: int, hi: int, value: float, unit_key: str = "") -> QSpinBox:
+        """数字框：没有上下小箭头（皮肤下系统的箭头会退化成黑角），直接键入、滚轮、方向键。
+
+        ``unit_key`` 是单位词条（秒 / 句这些），登记进重译表，换界面语言时后缀跟着换。
+        """
+        spin = QSpinBox()
+        spin.setRange(lo, hi)
+        spin.setValue(int(value))
+        spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+        spin.setFixedWidth(84)
+        spin.setAlignment(Qt.AlignmentFlag.AlignRight)
+        if unit_key:
+            self._put(lambda text: spin.setSuffix(f" {text}"), unit_key)
+        return spin
+
+    def _avatar(self, character: Optional[str], variant: Optional[str]) -> Optional[QLabel]:
+        """用桌宠自己的绘制代码画一张小像。画不出来就不放，别挡着设置本身。"""
+        from deskling.characters import get
+        from deskling.render.poses import POSES
+        from deskling.render.sprites import render_frame
+
+        self._character = character
+        try:
+            ch = get(character)
+            frame = render_frame(ch, ch.variant(variant).id, POSES["idle"][0])
+        except Exception:  # noqa: BLE001 - 头像只是装饰
+            return None
+        image = frame.toImage().scaled(
+            72, 56, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+        )
+        pixmap = QPixmap.fromImage(image)
+        pixmap.setDevicePixelRatio(2.0)
+        label = QLabel()
+        label.setPixmap(pixmap)
+        label.setFixedSize(max(1, image.width() // 2), max(1, image.height() // 2))
+        return label
+
+    # ------------------------------------------------------------ 即时生效
+    def _queue_save(self) -> None:
+        """有一项变了：半秒内没再变就落盘（把连续的点按聚成一次写）。"""
+        self._save_timer.start()
+
+    def _apply(self) -> None:
+        """把界面上的当前值写进配置文件并应用。任何一项改动最终都走到这里。"""
+        cfg = self.values()
+        changes = settings_values(cfg)
+        if self._key_edited:
+            changes["ai"]["api_key"] = cfg.ai.api_key
+        if not write_config(self._home / paths.CONFIG_FILE, changes):
+            self._fail_status(i18n.tr("save_failed"))
+            return
+        new_config = load_config(self._home)
+        try:
+            self._on_save(new_config, self.is_muted())
+        except Exception:  # noqa: BLE001 - 应用出错也要让人看见
+            log.exception("应用新设置时出错")
+            self._fail_status(i18n.tr("apply_failed"))
+            return
+        self._flash_saved()
+
+    def _on_language(self, _index: int) -> None:
+        """换语言：先落盘（应用层会把全局语言换过去），再把窗口自己的文案重放一遍。"""
+        self._apply()
+        self._retranslate()
+
+    def _on_autostart(self, on: bool) -> None:
+        """开关机自启：直接对系统生效，不经过配置文件。失败就回滚并说明原因。"""
+        if not self.autostart.isEnabled():
+            return
+        error = platform.set_autostart(on)
+        if error:
+            self.autostart.blockSignals(True)
+            self.autostart.setChecked(not on)
+            self.autostart.blockSignals(False)
+            self._fail_status(error)
+            return
+        self._flash_saved()
+
+    def _on_show_key(self, on: bool) -> None:
+        """框内的眼睛按钮：睁眼是明文，捂眼是圆点。"""
+        self.api_key.setEchoMode(QLineEdit.EchoMode.Normal if on else QLineEdit.EchoMode.Password)
+        self._show_key_action.setIcon(icons.emoji_icon("🙈" if on else "👁"))
+
+    def _on_key_edited(self, _text: str) -> None:
+        self._key_edited = True
+
+    def _open_home(self) -> None:
+        platform.open_file(self._home)
+
+    def _run_diagnose(self) -> None:
+        if self._diagnose is None:
+            return
+        target = self._home / "check-report.txt"
+        try:
+            target.write_text(self._diagnose() + "\n", encoding="utf-8")
+        except OSError:
+            log.exception("诊断报告写不进去: %s", target)
+            self._fail_status(i18n.tr("diag_write_failed"))
+            return
+        platform.open_file(target)
+
+    def is_muted(self) -> bool:
+        return not self.sound.isChecked()
+
+    def values(self) -> AppConfig:
+        """按界面上的内容拼出一份新配置。api_key 来自输入框。"""
+        lo, hi = sorted((self.nap_min.value(), self.nap_max.value()))
+        return config_from_values(
+            api_base=self.api_base.text().strip() or self._original.ai.api_base,
+            model=self.model.text().strip() or self._original.ai.model,
+            api_key=self.api_key.text().strip(),
+            daily_lines_enabled=self.daily_lines.isChecked(),
+            daily_lines_count=self.daily_count.value(),
+            auto_min=lo,
+            auto_max=hi,
+            idle_sleep_sec=float(self.idle_sleep.value()),
+            nap_chance=self.nap_chance.value() / 100.0,
+            random_call_interval=float(self.call_interval.value()),
+            language=self.current_language(),
+        )
+
+    # ------------------------------------------------------------ 测试连接
+    def _test_connection(self) -> None:
+        if self._ping is not None and self._ping.isRunning():
+            return
+        cfg = self.values()
+        if not cfg.ai.configured:
+            self.ping_status.setText(i18n.tr("need_key"))
+            self.ping_status.setStyleSheet(f"color: {ERROR};")
+            return
+        self.ping_status.setText(i18n.tr("connecting"))
+        self.ping_status.setStyleSheet("")
+        self._ping = PingWorker(cfg.ai)
+        self._ping.done.connect(self._on_ping)
+        self._ping.start()
+
+    def _on_ping(self, message: str, ok: bool) -> None:
+        self.ping_status.setText(message)
+        self.ping_status.setStyleSheet("" if ok else f"color: {ERROR};")
+
+    # ------------------------------------------------------------ 关闭
+    def closeEvent(self, event) -> None:
+        if self._ping is not None and self._ping.isRunning():
+            self._ping.wait(1500)
+        super().closeEvent(event)
+
+    def reject(self) -> None:
+        if self._ping is not None and self._ping.isRunning():
+            self._ping.wait(1500)
+        super().reject()

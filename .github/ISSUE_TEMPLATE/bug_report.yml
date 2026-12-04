@@ -1,0 +1,68 @@
+name: 报告问题
+description: 桌宠不动了、表现不对、崩溃了
+title: "[Bug] "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢你花时间报问题。下面几项填得越全，修得越快。
+
+        **诊断信息**：在终端里运行 `deskling --check` 可以直接得到；
+        用的是安装包的话，运行时带上 `--check`，会生成一份 `check-report.txt` 并打开。
+        Key 会自动打码，可以放心贴上来。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 发生了什么
+      description: 你看到了什么？你原本以为会怎样？
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么复现
+      placeholder: |
+        1. 右键 → 「睡一觉」
+        2. 等它睡着后点一下
+        3. 气泡出现乱码
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断信息
+      description: "运行 deskling --check 得到的输出"
+      render: text
+      placeholder: |
+        Deskling 0.1.0
+        系统: ...
+        主目录: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 主目录下 `logs/deskling.log` 的最后几十行（出问题的时间点附近）。没有报错的话可以不填。
+      render: text
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: 你怎么运行的
+      options:
+        - 下载的安装包（.dmg / .exe / .zip）
+        - 从源码运行
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充
+      description: 截图、录屏、相关 issue、你觉得可能的原因。用到自定义台词或插件的话也写在这里。

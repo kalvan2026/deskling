@@ -1,0 +1,144 @@
+"""平台差异层。
+
+每个平台模块（macos / windows / linux）都提供同一组函数：
+
+    idle_seconds()            用户键鼠空闲了多少秒；拿不到就返回 0.0（视为主人在场）
+    pet_window_flags(Qt)      桌宠窗口的 Qt 窗口标志
+    tune_window(widget)       窗口 show() 之后的平台调校，返回是否成功
+    play_file(path)           异步播放一个 wav，返回是否成功
+    ui_font_family()          界面用的中文字体名
+    open_file(path)           用系统默认程序打开一个文件，返回是否成功
+    autostart_supported()     这个系统能不能设置开机自启
+    autostart_enabled()       现在是不是开机自启
+    set_autostart(enabled)    打开或关掉开机自启；成功返回 None，失败返回一句说明
+    reduce_motion_enabled()   系统开了「减弱动态效果」吗；拿不到就按没开处理
+    preferred_language()      系统界面语言，如 "zh-Hans-CN"；拿不到返回空串
+
+别处一律通过本包的门面函数调用，不要直接 import 具体平台模块，
+应用代码里判断操作系统的地方只有 core/paths.py 的 system() 一处。
+"""
+
+from __future__ import annotations
+
+import importlib
+import logging
+import os
+from pathlib import Path
+from typing import Optional
+
+from deskling.core import paths
+
+log = logging.getLogger(__name__)
+
+ENV_OVERRIDE = "DESKLING_PLATFORM"  # 测试用：强制指定平台模块名
+
+_SYSTEM_TO_NAME = {"mac": "macos", "windows": "windows", "linux": "linux"}
+
+
+def platform_name() -> str:
+    env = os.environ.get(ENV_OVERRIDE)
+    if env:
+        return env
+    return _SYSTEM_TO_NAME[paths.system()]
+
+
+def current():
+    """当前平台的后端模块。"""
+    return importlib.import_module("deskling.platform." + platform_name())
+
+
+def idle_seconds() -> float:
+    """用户键鼠空闲秒数。拿不到时返回 0.0，含义是「主人在场」。"""
+    try:
+        value = float(current().idle_seconds())
+    except Exception:  # noqa: BLE001 - 检测失败不该影响主循环
+        log.debug("空闲检测失败", exc_info=True)
+        return 0.0
+    return value if value >= 0 else 0.0
+
+
+def pet_window_flags():
+    from PySide6.QtCore import Qt
+
+    return current().pet_window_flags(Qt)
+
+
+def tune_window(widget) -> bool:
+    try:
+        return bool(current().tune_window(widget))
+    except Exception:  # noqa: BLE001
+        log.exception("窗口调校失败")
+        return False
+
+
+def play_file(path: Path) -> bool:
+    """异步播放一个 wav 文件。失败只记日志，不抛异常。"""
+    try:
+        return bool(current().play_file(Path(path)))
+    except Exception:  # noqa: BLE001
+        log.debug("播放失败: %s", path, exc_info=True)
+        return False
+
+
+def ui_font_family() -> str:
+    """界面用的中文字体名。"""
+    return str(current().ui_font_family())
+
+
+def autostart_supported() -> bool:
+    """这个系统上能不能设置开机自启。"""
+    try:
+        return bool(current().autostart_supported())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def autostart_enabled() -> bool:
+    try:
+        return bool(current().autostart_enabled())
+    except Exception:  # noqa: BLE001
+        log.debug("读不到开机自启的状态", exc_info=True)
+        return False
+
+
+def set_autostart(enabled: bool) -> Optional[str]:
+    """打开或关掉开机自启。成功返回 None，失败返回一句给用户看的话。不抛异常。"""
+    try:
+        return current().set_autostart(bool(enabled))
+    except Exception as e:  # noqa: BLE001
+        log.exception("设置开机自启失败")
+        return f"设置开机自启时出错了：{e}"
+
+
+def reduce_motion_enabled() -> bool:
+    """系统是否开启了「减弱动态效果」（无障碍）。
+
+    界面动效据此收敛建议：开启时只保留 150ms 内的淡入淡出，取消位移与缩放。
+    检测失败一律按「没开」处理，宁可多动一点也不能白屏。
+    """
+    try:
+        return bool(current().reduce_motion_enabled())
+    except Exception:  # noqa: BLE001 - 检测失败不影响界面
+        return False
+
+
+def preferred_language() -> str:
+    """系统界面语言（跟随系统语言用）。拿不到就返回空串，由调用方自己兜底。
+
+    macOS 上读 AppleLanguages——Finder 启动的应用没有 LANG 环境变量，
+    locale 模块猜不出来；这是「跟随系统」在 macOS 上唯一靠谱的来源。
+    """
+    try:
+        return str(current().preferred_language() or "")
+    except Exception:  # noqa: BLE001 - 检测失败不影响界面
+        log.debug("系统语言检测失败", exc_info=True)
+        return ""
+
+
+def open_file(path) -> bool:
+    """用系统默认程序打开一个文件。失败只记日志，不抛异常。"""
+    try:
+        return bool(current().open_file(Path(path)))
+    except Exception:  # noqa: BLE001
+        log.debug("打不开 %s", path, exc_info=True)
+        return False

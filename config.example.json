@@ -1,0 +1,21 @@
+{
+  "_说明": "复制到应用主目录，改名为 config.json，重启后生效。没写的项用默认值。每项的含义见 docs/CONFIGURATION.md。以 _ 开头的键只是注释。",
+  "ai": {
+    "api_base": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+    "model": "glm-5.3-flash",
+    "api_key": "在这里填你的 API Key",
+    "daily_lines_count": 15
+  },
+  "sleep": {
+    "auto_min": 12,
+    "auto_max": 20,
+    "idle_sleep_sec": 300
+  },
+  "behavior": {
+    "nap_chance": 0.2,
+    "random_call_interval": 150
+  },
+  "ui": {
+    "language": "auto"
+  }
+}

@@ -1,0 +1,368 @@
+#!/usr/bin/env python3
+"""行为轨迹：用受控时钟和固定随机种子把 PetSim 的每一拍录下来，供前后比对。
+
+什么时候用：要动 behavior/sim.py 里的逻辑时（改手感、重构状态机、加新行为）。
+
+    make trace                                                   # 改之前录一份
+    python scripts/behavior_trace.py record build/after.json     # 改之后
+    python scripts/behavior_trace.py compare build/behavior-trace.json build/after.json
+
+compare 逐拍比对七个场景（走路、发呆、睡觉、被拎、指令……），打印每一处不同。
+行为一点没变就全部一致，退出码 0。如果你是有意改手感，对着差异确认它就是
+你想要的效果，然后重新 record 一份当作新的基准。
+
+纯计算，不需要窗口和显示器，一两秒跑完。
+"""
+
+import argparse
+import json
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from deskling.behavior.sim import Bounds, PetSim  # noqa: E402
+from deskling.core.config import config_from_dict  # noqa: E402
+
+SEED = 20261204  # 换了种子，轨迹就全变了。要和旧轨迹比就别动它。
+TICK = 0.07  # 动画帧间隔（秒）
+SCREEN = Bounds(0, 1919, 1079)
+CURSOR_X = 333  # 「过来」指令里鼠标的位置
+BODY_X, BODY_Y = 66, 98  # 身上的一个点（气泡区以下）
+FLOOR = SCREEN.bottom + 1
+
+FIELDS = [
+    "拍",
+    "状态",
+    "x",
+    "y",
+    "朝向",
+    "镜像",
+    "帧",
+    "帧间隔",
+    "眨眼",
+    "爱心数",
+    "首颗爱心x",
+    "事件",
+]
+
+
+class Clock:
+    """受控时钟。"""
+
+    def __init__(self, start=1_000_000.0):
+        self.now = start
+
+    def __call__(self):
+        return self.now
+
+
+class Recorder:
+    """接住 sim 的说话和叫声。"""
+
+    def __init__(self):
+        self.events = []
+
+    def say(self, text):
+        self.events.append("说:" + text)
+
+    def call(self):
+        self.events.append("叫")
+
+
+def segments(*pieces):
+    """把若干 (拍数, 空闲秒数) 段拼成一个 idle 函数。"""
+    bounds, start = [], 0
+    for ticks, idle in pieces:
+        bounds.append((start, start + ticks, idle))
+        start += ticks
+
+    def idle_at(tick):
+        for lo, hi, value in bounds:
+            if lo <= tick < hi:
+                return value
+        return bounds[-1][2]
+
+    return idle_at
+
+
+def always(value):
+    return lambda tick: value
+
+
+COMMANDS = [
+    "jump",
+    "dance",
+    "hearts",
+    "come",
+    "sleep",
+    "wake",
+    "walk",
+    "idle",
+    "none",
+    "hearts",
+]
+
+
+def command_script(step=150, ticks=2600):
+    """每隔 step 拍下一条指令，每四条之后摸一下。"""
+    out = {}
+    for i, tick in enumerate(range(step, ticks, step)):
+        out[tick] = [["command", COMMANDS[i % len(COMMANDS)]]]
+        if i % 4 == 3:
+            out[tick + 60] = [["pat", BODY_X, BODY_Y]]
+    return out
+
+
+MENU_SCRIPT = {
+    120: [["pat", BODY_X, BODY_Y]],
+    300: [["character", "duck"]],
+    301: [["pat", BODY_X, BODY_Y]],
+    420: [["variant", "m"]],
+    421: [["pat", BODY_X, BODY_Y]],
+    600: [["mute"]],
+    601: [["pat", BODY_X, BODY_Y]],
+    602: [["unmute"]],
+    640: [["speak"]],
+    700: [["sleep"]],
+    701: [["pat", BODY_X, BODY_Y]],
+    760: [["character", "cat"]],
+    900: [["drag", [(0, -120), (40, -200), (-150, -260), (200, -300)]]],
+    1300: [["pat", BODY_X, BODY_Y]],
+    1500: [["variant", "f"]],
+    1600: [["drag", [(10, -30)]]],
+    1900: [["sleep"]],
+    2200: [["walk"]],
+    2600: [["pat", 10, 10]],  # 点在气泡区，不算摸到
+    2800: [["pat", BODY_X, BODY_Y]],
+}
+
+SCENARIOS = [
+    dict(
+        name="猫猫·默认散步",
+        character="cat",
+        variant="f",
+        muted=False,
+        ticks=4000,
+        idle=always(5.0),
+        script={},
+        cfg=None,
+    ),
+    dict(
+        name="鸭鸭·静音·主人离开又回来",
+        character="duck",
+        variant="m",
+        muted=True,
+        ticks=4000,
+        idle=segments((900, 5.0), (400, 1.0), (900, 60.0), (900, 5.0)),
+        script={},
+        cfg=None,
+    ),
+    dict(
+        name="橘猫·离开自动睡与惊醒",
+        character="cat",
+        variant="m",
+        muted=False,
+        ticks=2600,
+        idle=segments((600, 400.0), (300, 1.0), (200, 400.0), (300, 0.5), (900, 5.0), (900, 900.0)),
+        script={},
+        cfg=None,
+    ),
+    dict(
+        name="菜单与拖拽",
+        character="cat",
+        variant="f",
+        muted=False,
+        ticks=3000,
+        idle=always(5.0),
+        script=MENU_SCRIPT,
+        cfg=None,
+    ),
+    dict(
+        name="AI 指令",
+        character="duck",
+        variant="f",
+        muted=False,
+        ticks=2600,
+        idle=segments((1300, 5.0), (1300, 120.0)),
+        script=command_script(),
+        cfg=None,
+    ),
+    dict(
+        name="话痨·关掉离开睡",
+        character="cat",
+        variant="f",
+        muted=False,
+        ticks=5000,
+        idle=always(5.0),
+        script={},
+        cfg={
+            "sleep": {"auto_min": 3, "auto_max": 6, "idle_sleep_sec": 0},
+            "behavior": {"nap_chance": 0.9, "random_call_interval": 0},
+        },
+    ),
+    dict(
+        name="慢性子·爱小憩",
+        character="duck",
+        variant="m",
+        muted=False,
+        ticks=5000,
+        idle=always(3.0),
+        script={
+            400: [["drag", [(0, -200), (300, -100)]]],
+            1200: [["command", "come"]],
+            2000: [["sleep"]],
+            2400: [["pat", BODY_X, BODY_Y]],
+            3000: [["command", "jump"]],
+            3300: [["pat", BODY_X, BODY_Y]],
+        },
+        cfg={
+            "sleep": {"auto_min": 40, "auto_max": 90, "idle_sleep_sec": 300},
+            "behavior": {"nap_chance": 0.5, "random_call_interval": 10},
+        },
+    ),
+]
+
+
+def perform(sim, action, now):
+    """执行脚本里的一个动作。"""
+    kind = action[0]
+    if kind == "pat":
+        sim.pat(action[1], action[2], now=now)
+    elif kind == "drag":
+        x, y = sim.x, sim.y
+        for dx, dy in action[1]:
+            sim.pick_up(now)
+            sim.drag_to(x + dx, y + dy)
+        sim.drop(now)
+    elif kind == "command":
+        sim.command(action[1], now, cursor_x=CURSOR_X)
+    elif kind == "character":
+        sim.set_character(action[1], now)
+    elif kind == "variant":
+        sim.set_variant(action[1], now)
+    elif kind == "mute":
+        sim.set_muted(True, now)
+    elif kind == "unmute":
+        sim.set_muted(False, now)
+    elif kind == "speak":
+        sim.speak_random()
+    elif kind == "sleep":
+        sim.manual_sleep(now)
+    elif kind == "walk":
+        sim.start_walk(now)
+    else:
+        raise ValueError(f"不认识的脚本动作: {kind!r}")
+
+
+def record():
+    """跑完所有场景。返回 {场景名: [每拍的记录, ...]}，外加一份 _meta。"""
+    out = {
+        "_meta": {
+            "seed": SEED,
+            "tick": TICK,
+            "screen": [SCREEN.left, SCREEN.right, SCREEN.bottom],
+        }
+    }
+    for sc in SCENARIOS:
+        clock, rec = Clock(), Recorder()
+        sim = PetSim(
+            sc["character"],
+            sc["variant"],
+            sc["muted"],
+            config=config_from_dict(sc["cfg"] or {}, env={}),
+            sink=rec,
+            rng=random.Random(SEED),
+            clock=clock,
+        )
+        sim.place_at(SCREEN.right - 10, FLOOR)
+        sim.set_state("walk", now=clock())
+        sim.speak(sim.character.lines.greeting)
+        sim.call()
+        rows = []
+        for tick in range(sc["ticks"]):
+            clock.now += TICK
+            for action in sc["script"].get(tick, []):
+                perform(sim, action, clock())
+            sim.step(clock(), SCREEN, sc["idle"](tick))
+            events, rec.events = rec.events, []
+            rows.append(
+                [
+                    tick,
+                    sim.state,
+                    sim.x,
+                    sim.y,
+                    sim.dir,
+                    sim.flip,
+                    sim.frame_i,
+                    sim.anim_ms,
+                    round(sim.blink_until - clock(), 3),
+                    len(sim.hearts),
+                    round(sim.hearts[0].x, 6) if sim.hearts else None,
+                    events,
+                ]
+            )
+        out[sc["name"]] = rows
+    return out
+
+
+def compare(old, new, verbose=True):
+    """逐场景逐拍比对。完全一致返回 True。每个场景只报第一处差异。"""
+    same = True
+    for name, rows in new.items():
+        if name.startswith("_"):
+            continue
+        base = old.get(name)
+        if base is None:
+            print(f"  缺场景  {name}：旧轨迹里没有")
+            same = False
+            continue
+        if len(base) != len(rows):
+            print(f"  拍数不同 {name}：{len(base)} → {len(rows)}")
+            same = False
+            continue
+        diff = next(((a, b) for a, b in zip(base, rows) if a != b), None)
+        if diff is None:
+            if verbose:
+                print(f"  一致    {name}（{len(rows)} 拍）")
+            continue
+        same = False
+        a, b = diff
+        changes = "；".join(f"{field} {x!r} → {y!r}" for field, x, y in zip(FIELDS, a, b) if x != y)
+        print(f"  差异    {name}：{changes}")
+    return same
+
+
+def load(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="记录和比对桌宠的行为轨迹")
+    commands = parser.add_subparsers(dest="command", required=True)
+    rec = commands.add_parser("record", help="录一份轨迹")
+    rec.add_argument("out", nargs="?", default="build/behavior-trace.json")
+    cmp_ = commands.add_parser("compare", help="比对两份轨迹")
+    cmp_.add_argument("old")
+    cmp_.add_argument("new")
+    args = parser.parse_args(argv)
+
+    if args.command == "record":
+        path = Path(args.out)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = record()
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        ticks = sum(len(rows) for name, rows in data.items() if not name.startswith("_"))
+        print(f"已记录 {len(SCENARIOS)} 个场景、{ticks} 拍 → {path}")
+        return 0
+
+    same = compare(load(args.old), load(args.new))
+    print("行为完全一致" if same else "行为有差异，见上面的每一处")
+    return 0 if same else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

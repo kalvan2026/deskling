@@ -1,0 +1,138 @@
+"""存档：当前角色和形态、静音、领养时间。文件是主目录下的 pet.json。
+
+格式（schema 2）::
+
+    {
+      "schema_version": 2,
+      "adopted_at": "2026-12-04T20:30:00",      第一次运行的时间，「领养纪念日」
+      "updated_at": "2026-12-04T21:00:00",
+      "pet":    {"character": "cat", "variant": "f"},
+      "sound":  {"muted": false}
+    }
+
+0.1 之前的格式是平铺的 {"species": "cat", "sex": "f", "muted": false}，
+读取时照样认。以后加字段只需要在这里加，老存档缺的字段用默认值补上。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Mapping, Optional
+
+from deskling.characters import find
+from deskling.characters.base import DEFAULT_CHARACTER_ID
+
+log = logging.getLogger(__name__)
+
+SCHEMA_VERSION = 2
+DEFAULT_VARIANT = "f"  # 默认形态（猫是奶油猫妹妹，鸭是小黄鸭妹妹）
+
+
+def _iso(ts: float) -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ts))
+
+
+def file_time(path: Path) -> Optional[float]:
+    """文件的创建时间；系统不提供创建时间就用修改时间。拿不到返回 None。"""
+    try:
+        st = os.stat(str(path))
+    except OSError:
+        return None
+    if hasattr(st, "st_birthtime"):  # macOS
+        return st.st_birthtime
+    return getattr(st, "st_ctime", st.st_mtime)
+
+
+@dataclass
+class PetState:
+    character: str = DEFAULT_CHARACTER_ID
+    variant: str = DEFAULT_VARIANT
+    muted: bool = False
+    adopted_at: Optional[str] = None  # 领养时间（本地时间，ISO 8601）
+    updated_at: Optional[str] = None
+
+    def to_dict(self) -> dict:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "adopted_at": self.adopted_at,
+            "updated_at": self.updated_at,
+            "pet": {"character": self.character, "variant": self.variant},
+            "sound": {"muted": self.muted},
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping) -> PetState:
+        """从字典读存档。兼容平铺的旧格式；不认识的角色 / 形态回退默认值。"""
+        data = data if isinstance(data, Mapping) else {}
+        pet = data.get("pet") if isinstance(data.get("pet"), Mapping) else {}
+        sound = data.get("sound") if isinstance(data.get("sound"), Mapping) else {}
+        character = str(pet.get("character") or data.get("species") or DEFAULT_CHARACTER_ID)
+        variant = str(pet.get("variant") or data.get("sex") or DEFAULT_VARIANT)
+        ch = find(character)
+        if ch is None:  # 存档里的角色已下线（比如卸了皮肤包）
+            ch = find(DEFAULT_CHARACTER_ID)
+            variant = DEFAULT_VARIANT
+        if not ch.has_variant(variant):
+            variant = DEFAULT_VARIANT if ch.has_variant(DEFAULT_VARIANT) else ch.variant_ids[0]
+        return cls(
+            character=ch.id,
+            variant=variant,
+            muted=bool(sound.get("muted", data.get("muted", False))),
+            adopted_at=(str(data.get("adopted_at")) if data.get("adopted_at") else None),
+            updated_at=(str(data.get("updated_at")) if data.get("updated_at") else None),
+        )
+
+
+class StateStore:
+    """读写 pet.json。写入是原子的：先写临时文件再替换，断电也不会留下半个文件。"""
+
+    def __init__(self, path: Path, clock: Callable[[], float] = time.time) -> None:
+        self.path = Path(path)
+        self._clock = clock
+
+    def exists(self) -> bool:
+        return self.path.is_file()
+
+    def load(self) -> PetState:
+        """读存档。文件不存在或损坏时返回默认值（不崩溃，只记日志）。"""
+        if not self.path.is_file():
+            return PetState()
+        try:
+            with open(str(self.path), encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            log.warning("存档 %s 读取失败，使用默认值: %s", self.path, e)
+            return PetState()
+        return PetState.from_dict(data)
+
+    def save(
+        self,
+        state: PetState,
+        now: Optional[float] = None,
+        adopted: Optional[float] = None,
+    ) -> bool:
+        """保存存档。第一次保存时写入领养时间（adopted 给了就以它为准，
+        比如迁移来的旧存档用文件创建时间）。失败只记日志，返回 False。"""
+        ts = self._clock() if now is None else now
+        if not state.adopted_at:
+            state.adopted_at = _iso(adopted if adopted is not None else ts)
+        state.updated_at = _iso(ts)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with open(str(tmp), "w", encoding="utf-8") as f:
+                json.dump(state.to_dict(), f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(str(tmp), str(self.path))
+            return True
+        except OSError:
+            log.exception("存档写入失败: %s", self.path)
+            return False
+
+
+__all__ = ["PetState", "StateStore", "SCHEMA_VERSION"]

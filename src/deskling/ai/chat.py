@@ -1,0 +1,169 @@
+"""AI 对话：把用户的话交给大模型，拿回一句台词和一个动作。"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from typing import Callable, List, Mapping, Optional
+
+from PySide6.QtCore import QThread, Signal
+
+from deskling.ai.client import AIError, chat_completion
+from deskling.behavior.sim import ACTIONS
+from deskling.core import i18n
+from deskling.core.config import AIConfig, AppConfig
+
+log = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = (
+    "你是一只住在用户电脑桌面上的桌宠：{role}。{persona}"
+    "用户会向你提问或下达指令。你必须只输出一个 JSON 对象，格式："
+    '{{"say": "...", "action": "..."}}，不要输出任何其他内容。\n'
+    "say：用第一人称口吻回复，不超过16个字，语气可爱俏皮，可带波浪号或颜文字；\n"
+    "action：从以下动作中选择一个：\n"
+    "- walk=去散步  sleep=睡觉  wake=醒来  jump=跳一下  dance=跳舞\n"
+    "- hearts=比心卖萌  come=走到鼠标旁  idle=原地待着  none=不动作\n"
+    "用户提问就正常回答(say 是答案)，用户下指令就执行对应动作并回应。"
+    '示例：用户说「去散步」→ {{"say": "好嘞，散步去咯~", "action": "walk"}}；'
+    '用户问「1+1」→ {{"say": "等于2呀，考我呢~", "action": "none"}}。'
+)
+
+
+def parse_ai_reply(text: str) -> tuple:
+    """解析 LLM 回复 -> (say, action)。回复应为 {"say": "...", "action": "..."}。
+
+    不是 JSON 时退化为原文第一行；action 不认识时按 none 处理。
+    """
+    m = re.search(r"\{[\s\S]*\}", text)
+    say, action, ok = "", "none", False
+    if m:
+        try:
+            obj = json.loads(m.group(0))
+            say = str(obj.get("say") or "").strip()
+            action = str(obj.get("action") or "none").strip().lower()
+            ok = True
+        except ValueError:
+            pass
+    if not say:
+        if ok:  # JSON 正常但漏了 say
+            say = "……"
+        else:  # 完全不是 JSON → 退化为原文第一行
+            first = text.strip().splitlines()[0] if text.strip() else ""
+            say = first[:60]
+    if action not in ACTIONS:
+        action = "none"
+    return say[:60] or "……", action
+
+
+def build_system_prompt(role: str, persona: str = "") -> str:
+    return SYSTEM_PROMPT.format(role=role, persona=(persona + "\n") if persona else "")
+
+
+class AIWorker(QThread):
+    """后台线程调用 LLM，避免卡住界面。"""
+
+    reply_ready = Signal(str, str)  # say, action
+    failed = Signal(str)
+
+    def __init__(
+        self,
+        ai: AIConfig,
+        history: List[Mapping],
+        user_text: str,
+        role: str,
+        persona: str = "",
+        parent=None,
+    ) -> None:
+        super().__init__(parent)
+        self.ai = ai
+        self.history = list(history)  # [{"role", "content"}, ...]
+        self.user_text = user_text
+        self.role = role
+        self.persona = persona
+
+    def run(self) -> None:
+        if not self.ai.configured:
+            self.failed.emit(i18n.tr("chat_not_configured"))
+            return
+        messages = [{"role": "system", "content": build_system_prompt(self.role, self.persona)}]
+        messages += self.history[-Conversation.CONTEXT_TURNS :]
+        messages.append({"role": "user", "content": self.user_text})
+        try:
+            text = chat_completion(self.ai, messages, temperature=0.8, max_tokens=300)
+            self.reply_ready.emit(*parse_ai_reply(text))
+        except AIError as e:
+            self.failed.emit(e.message[:60])
+        except Exception as e:  # noqa: BLE001 - 兜底：任何异常都变成一句提示
+            log.exception("AI 对话出错")
+            self.failed.emit(i18n.tr("chat_error", detail=str(e))[:60])
+
+
+class Conversation:
+    """多轮对话：维护上下文，后台调模型。同一时间只进行一轮。"""
+
+    CONTEXT_TURNS = 12  # 带给模型的历史条数
+    MAX_HISTORY = 16  # 最多记住的历史条数
+
+    def __init__(
+        self,
+        config: AppConfig,
+        role_name: Callable[[], str],
+        persona: Callable[[], str] = lambda: "",
+    ) -> None:
+        self.config = config
+        self._role_name = role_name
+        self._persona = persona
+        self.history: List[dict] = []
+        self.busy = False
+        self.on_reply: Optional[Callable[[str, str], None]] = None
+        self.on_fail: Optional[Callable[[str], None]] = None
+        self._worker: Optional[AIWorker] = None
+
+    @property
+    def configured(self) -> bool:
+        return self.config.ai.configured
+
+    def ask(self, text: str) -> bool:
+        """发起一轮提问。空话、正忙着、没配 Key 时返回 False。"""
+        text = (text or "").strip()
+        if not text or self.busy:
+            return False
+        if not self.configured:
+            if self.on_fail:
+                self.on_fail(i18n.tr("chat_not_configured"))
+            return False
+        self.busy = True
+        self.history.append({"role": "user", "content": text[:500]})
+        worker = AIWorker(
+            self.config.ai, self.history[:-1], text, self._role_name(), self._persona()
+        )
+        worker.reply_ready.connect(self._on_reply)
+        worker.failed.connect(self._on_fail)
+        self._worker = worker
+        worker.start()
+        return True
+
+    def _on_reply(self, say: str, action: str) -> None:
+        self.busy = False
+        self.history.append(
+            {
+                "role": "assistant",
+                "content": json.dumps({"say": say, "action": action}, ensure_ascii=False),
+            }
+        )
+        if len(self.history) > self.MAX_HISTORY:
+            self.history = self.history[-self.MAX_HISTORY :]
+        if self.on_reply:
+            self.on_reply(say, action)
+
+    def _on_fail(self, message: str) -> None:
+        self.busy = False
+        if self.on_fail:
+            self.on_fail(message)
+
+    def shutdown(self, timeout_ms: int = 1500) -> None:
+        """退出前等后台线程收尾，避免 QThread 还在跑就被销毁。"""
+        worker, self._worker = self._worker, None
+        if worker is not None and worker.isRunning():
+            worker.wait(timeout_ms)

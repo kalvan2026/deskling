@@ -1,0 +1,25 @@
+{
+  "_说明": "猫猫的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。规矩同 docs/design/PRINCIPLES.md。",
+  "zh": {
+    "greeting": "喵~ 我来啦",
+    "idle": ["喵~", "喵呜~", "咕噜咕噜…", "别停，继续摸！", "小鱼干拿来！", "铲屎的，干得不错", "今天也要加油喵", "你在干嘛呀？", "摸鱼督察大队长就是我", "尾巴不是给你拽的！", "键盘好暖和", "需求又变啦？喵？", "再改下去我要秃了", "摸鱼快乐~"],
+    "land": ["喵嗷！", "安全着陆~", "吓死猫了！", "下次轻点放"],
+    "sleep": ["Zzz…", "先睡会儿，有事叫我"],
+    "wake": ["喵呜~睡饱了", "谁叫我？", "有别的事吗"],
+    "owner_back": ["喵！主人回来啦！", "喵呜！是主人！", "咦，主人摸我了"],
+    "come": ["这就来~"],
+    "morph": ["变身！"],
+    "morph_variant": ["变身完成~"]
+  },
+  "en": {
+    "greeting": "Meow~ here I am",
+    "idle": ["Meow~", "Meow-wow~", "Purring…", "Don't stop, keep petting!", "Hand over the fish treats!", "Good work, human", "Gotta shine today, meow", "Whatcha doing?", "Chief Slacking Inspector, me", "The tail is not for tugging!", "This keyboard is so warm", "Req changed again? Meow?", "More edits and I'll go bald", "Happy slacking~"],
+    "land": ["Meow-ouch!", "Safe landing~", "Scared the cat out of me!", "Gently next time"],
+    "sleep": ["Zzz…", "Napping — come get me if you need me"],
+    "wake": ["Meow~ slept so well", "Who called me?", "Anything up?"],
+    "owner_back": ["Meow! You're back!", "Meow-wow! It's you!", "Oh, you petted me"],
+    "come": ["Coming!"],
+    "morph": ["Transform!"],
+    "morph_variant": ["Morph complete~"]
+  }
+}
