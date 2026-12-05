@@ -102,13 +102,14 @@ def test_resolve_passes_known_codes_through():
 
 def test_format_arguments_fill_placeholders():
     i18n.set_language("en")
-    assert i18n.tr("ping_ok", text="hi") == "Connected — it replied: hi"
+    assert i18n.tr("ping_ok") == "Connected."
+    assert i18n.tr("ping_ok", text="hi") == "Connected."  # 多给的参数不碍事
     assert i18n.tr("window_title", app="Deskling") == "Settings · Deskling"
     i18n.set_language("zh")
-    assert i18n.tr("ping_ok", text="喵") == "连上了，它回了一句：喵"
+    assert i18n.tr("ping_ok") == "连上了。"
     assert i18n.tr("window_title", app="Deskling") == "设置 · Deskling"
     # 占位符对不上时原样返回，不抛异常
-    assert "连上了" in i18n.tr("ping_ok")
+    assert "设置" in i18n.tr("window_title")
     assert i18n.tr("status_saved", extra="x") == "已保存"  # 多给的参数不碍事
 
 

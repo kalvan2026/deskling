@@ -66,8 +66,8 @@ def test_dialog_shows_current_values(make):
     )
     assert dialog.nap_chance.value() == 35 and dialog.call_interval.value() == 99
     assert dialog.api_key.text() == KEY
-    assert dialog.model.text() == ""  # 地址/模型不摆出存好的值，只给提示词
-    assert dialog.api_base.text() == ""  # 同上：地址也不摆出存好的值
+    assert dialog.model.text() == "m0"  # 地址/模型摆出存好的值，看得见才敢确认它存了
+    assert dialog.api_base.text() == "https://x/v1"
     assert dialog.sound.isChecked() is False  # muted=True 进来，叫声是关的
     assert dialog.is_muted() is True
 
@@ -216,6 +216,27 @@ def test_connection_test_reports_success(make, qtbot, monkeypatch):
     dialog._test_connection()
     qtbot.waitUntil(lambda: "连上了" in dialog.ping_status.text(), timeout=5000)
     assert dialog.ping_status.styleSheet() == ""  # 成功不标红
+    assert "喵" not in dialog.ping_status.text()  # 只报通不通，不展示回复内容
+
+
+def test_connection_test_counts_an_unreadable_reply_as_reachable(make, qtbot, monkeypatch):
+    """服务器应答了、只是内容读不出来：链路是通的，也算成功。"""
+
+    def unreadable(ai, messages, **kw):
+        raise ai_client.AIError("回复是空的", kind="empty")
+
+    monkeypatch.setattr("deskling.ui.settings.chat_completion", unreadable)
+    dialog, _home, _saved = make(muted=False)
+    dialog._test_connection()
+    qtbot.waitUntil(lambda: "连上了" in dialog.ping_status.text(), timeout=5000)
+    assert dialog.ping_status.styleSheet() == ""
+
+
+def test_line_length_cap_is_saved(make, qtbot):
+    dialog, home, _saved = make(muted=False)
+    dialog.reply_max_chars.setValue(150)
+    assert _settled(dialog)
+    assert read(home)["ai"]["reply_max_chars"] == 150
 
 
 def test_connection_test_reports_failure(make, qtbot, monkeypatch):

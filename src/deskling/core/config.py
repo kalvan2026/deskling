@@ -39,6 +39,8 @@ KNOWN_KEYS = {
         "api_base",
         "model",
         "api_key",
+        "max_tokens",
+        "reply_max_chars",
         "timeout_sec",
         "daily_lines_enabled",
         "daily_lines_count",
@@ -117,7 +119,14 @@ class AIConfig:
     api_base: str = DEFAULT_API_BASE
     model: str = DEFAULT_MODEL
     api_key: str = ""
-    timeout_sec: float = 25.0
+    # 单次回复的 token 预算。默认不设（None）：按台词长度自动推（字数×2+800，
+    # 思考型模型的思考也计在内，余量给足免得正文被思考吃光）。想手动控制的
+    # 高级用户在 config.json 里写 max_tokens（64 到 8192），设置面板不管它。
+    max_tokens: Optional[int] = None
+    # 模型一次最多说多少个字（提示词和截断都跟着它走）。气泡只显示前三行，
+    # 更长的内容用右键「复制上一句话」拿全文。
+    reply_max_chars: int = 100
+    timeout_sec: float = 60.0  # 思考型模型写一段话经常超过半分钟，25 秒太紧
     daily_lines_enabled: bool = True
     daily_lines_count: int = 15
     # 随请求体一起发送的额外字段。智谱要显式关掉深度思考，否则思考会吃光
@@ -128,6 +137,17 @@ class AIConfig:
     def configured(self) -> bool:
         """能不能调 AI：开着、且 Key 看起来是真的。"""
         return self.enabled and not is_placeholder(self.api_key)
+
+    @property
+    def effective_max_tokens(self) -> int:
+        """真正发给接口的回复预算：显式配置优先，否则按台词长度自动推。
+
+        中文一个字大约一到两个 token，再算上 JSON 包装；思考型模型的思考
+        也从这份预算里出，所以余量固定加 800。100 字 → 1000。
+        """
+        if self.max_tokens is not None:
+            return self.max_tokens
+        return self.reply_max_chars * 2 + 800
 
 
 @dataclass(frozen=True)
@@ -198,6 +218,7 @@ def settings_values(cfg: AppConfig) -> dict:
         "ai": {
             "api_base": cfg.ai.api_base,
             "model": cfg.ai.model,
+            "reply_max_chars": cfg.ai.reply_max_chars,
             "daily_lines_enabled": cfg.ai.daily_lines_enabled,
             "daily_lines_count": cfg.ai.daily_lines_count,
         },
@@ -284,7 +305,10 @@ def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
         api_base=api_base,
         model=model,
         api_key=api_key,
-        timeout_sec=min(max(3.0, _float(sec.get("timeout_sec"), 25.0)), 120.0),
+        timeout_sec=min(max(3.0, _float(sec.get("timeout_sec"), 60.0)), 120.0),
+        # 没写或写得不合法都是 None：预算交给 effective_max_tokens 自动推
+        max_tokens=_int(sec.get("max_tokens"), 0, 64, 8192) or None,
+        reply_max_chars=_int(sec.get("reply_max_chars"), 100, 20, 200),
         daily_lines_enabled=_bool(sec.get("daily_lines_enabled"), True),
         daily_lines_count=_int(sec.get("daily_lines_count"), 15, 1, 100),
         extra_body=extra_body,
@@ -294,9 +318,10 @@ def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
 def config_from_values(**values) -> AppConfig:
     """按设置面板上的值拼一份配置。走和读文件一样的规整与取值范围，所以不用另外校验。
 
-    认这些参数：api_base、model、api_key、daily_lines_enabled、daily_lines_count、
-    auto_min、auto_max、idle_sleep_sec、nap_chance、random_call_interval、language、
-    update_auto_check、packs_enabled。
+    认这些参数：api_base、model、api_key、reply_max_chars、
+    daily_lines_enabled、
+    daily_lines_count、auto_min、auto_max、idle_sleep_sec、nap_chance、
+    random_call_interval、language、update_auto_check、packs_enabled。
     """
     return config_from_dict(
         {
@@ -304,6 +329,7 @@ def config_from_values(**values) -> AppConfig:
                 "api_base": values.get("api_base", DEFAULT_API_BASE),
                 "model": values.get("model", DEFAULT_MODEL),
                 "api_key": values.get("api_key", ""),
+                "reply_max_chars": values.get("reply_max_chars", 100),
                 "daily_lines_enabled": values.get("daily_lines_enabled", True),
                 "daily_lines_count": values.get("daily_lines_count", 15),
             },

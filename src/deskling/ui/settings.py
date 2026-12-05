@@ -232,7 +232,7 @@ class _Switch(QAbstractButton):
 
 
 class PingWorker(QThread):
-    """「测试连接」：真的向模型发一句很短的话，看它答不答。"""
+    """「测试连接」：真的向模型发一句很短的话，只报通不通，不展示回复内容。"""
 
     done = Signal(str, bool)  # 一句结果, 是否成功
 
@@ -242,13 +242,15 @@ class PingWorker(QThread):
 
     def run(self) -> None:
         try:
-            text = chat_completion(
-                self.ai, [{"role": "user", "content": "你好"}], max_tokens=8
-            ).strip()
-            shown = text[:24] or i18n.tr("ping_ok_empty")
-            self.done.emit(i18n.tr("ping_ok", text=shown), True)
+            # 只验证链路：一点点额度就够；回复内容是什么不影响结论
+            chat_completion(self.ai, [{"role": "user", "content": "你好"}], max_tokens=32)
+            self.done.emit(i18n.tr("ping_ok"), True)
         except AIError as e:
-            self.done.emit(e.message, False)
+            # 服务器应答了、只是内容读不出来（空回复/结构不认识）：链路本身是通的
+            if e.kind in ("empty", "protocol"):
+                self.done.emit(i18n.tr("ping_ok"), True)
+            else:
+                self.done.emit(e.message, False)
         except Exception as e:  # noqa: BLE001 - 任何失败都变成一句看得懂的提示
             self.done.emit(i18n.tr("ping_error", detail=str(e))[:60], False)
 
@@ -833,14 +835,14 @@ class SettingsDialog(QDialog):
     def _ai_page(self, config: AppConfig) -> QWidget:
         page, box = self._page()
 
-        # 地址和模型不把存好的值摆出来：空着时沿用配置里的值（values 里回退），
-        # 框里只有灰色的提示词，想改再填
-        self.api_base = QLineEdit("")
+        # 地址和模型摆出存好的值，看得见才敢确认它存了；清空框就沿用配置里的值
+        # （values 里回退），灰色提示词只在空框时露出来
+        self.api_base = QLineEdit(config.ai.api_base)
         self.api_base.setClearButtonEnabled(True)
         self.api_base.setFixedWidth(280)
         self.api_base.editingFinished.connect(self._queue_save)
         self._put(self.api_base.setPlaceholderText, "api_base_hint")
-        self.model = QLineEdit("")
+        self.model = QLineEdit(config.ai.model)
         self.model.setFixedWidth(280)
         self.model.editingFinished.connect(self._queue_save)
         self._put(self.model.setPlaceholderText, "model_hint")
@@ -857,6 +859,9 @@ class SettingsDialog(QDialog):
 
         self.daily_lines = _Switch(config.ai.daily_lines_enabled)
         self.daily_count = self._spin(1, 100, config.ai.daily_lines_count, "unit_lines")
+        self.reply_max_chars = self._spin(20, 200, config.ai.reply_max_chars, "unit_chars")
+        for spin in (self.daily_count, self.reply_max_chars):
+            spin.valueChanged.connect(lambda _v: self._queue_save())
         self.daily_lines.toggled.connect(self.daily_count.setEnabled)
         self.daily_lines.toggled.connect(lambda _on: self._queue_save())
         self.daily_count.setEnabled(config.ai.daily_lines_enabled)
@@ -885,6 +890,7 @@ class SettingsDialog(QDialog):
             box,
             self._row("api_base", self.api_base),
             self._row("model", self.model),
+            self._row("reply_max_chars", self.reply_max_chars),
             self._row_block("api_key", self.api_key, "ai_optional_hint"),
             self._row("daily_lines", daily_ctl),
             self._row_block("test_row", test_ctl, "key_privacy_hint"),
@@ -893,16 +899,19 @@ class SettingsDialog(QDialog):
         return page
 
     # ------------------------------------------------------------ 小工具
-    def _spin(self, lo: int, hi: int, value: float, unit_key: str = "") -> QSpinBox:
+    def _spin(
+        self, lo: int, hi: int, value: float, unit_key: str = "", width: int = 84
+    ) -> QSpinBox:
         """数字框：没有上下小箭头（皮肤下系统的箭头会退化成黑角），直接键入、滚轮、方向键。
 
         ``unit_key`` 是单位词条（秒 / 句这些），登记进重译表，换界面语言时后缀跟着换。
+        默认宽度装得下「86400 秒」这种最大的常规组合；单位词条更长的（token）自己加宽。
         """
         spin = QSpinBox()
         spin.setRange(lo, hi)
         spin.setValue(int(value))
         spin.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        spin.setFixedWidth(84)
+        spin.setFixedWidth(width)
         spin.setAlignment(Qt.AlignmentFlag.AlignRight)
         if unit_key:
             self._put(lambda text: spin.setSuffix(f" {text}"), unit_key)
@@ -1032,6 +1041,7 @@ class SettingsDialog(QDialog):
             api_key=self.api_key.text().strip(),
             daily_lines_enabled=self.daily_lines.isChecked(),
             daily_lines_count=self.daily_count.value(),
+            reply_max_chars=self.reply_max_chars.value(),
             auto_min=lo,
             auto_max=hi,
             idle_sleep_sec=float(self.idle_sleep.value()),

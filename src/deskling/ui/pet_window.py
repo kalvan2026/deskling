@@ -11,7 +11,7 @@ from typing import Callable, Optional
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QDialog, QTextEdit, QVBoxLayout, QWidget
 
 from deskling import platform
 from deskling.ai.chat import Conversation
@@ -109,6 +109,10 @@ class PetWindow(QWidget):
 
         self.bubble: Optional[str] = None
         self.bubble_until = 0.0
+        # 只记 AI 的回答：自言自语、系统提示不算，「上一句回答」永远指它。
+        # 气泡只显示前三行，全文从这里复制、查看。
+        self._last_reply = ""
+        self._reply_dialog: Optional[QDialog] = None
         self._chat_hint_shown = False  # 第一次打开聊天框时教一句指令，只教一次
         self._pressed = False
         self._dragging = False
@@ -241,6 +245,7 @@ class PetWindow(QWidget):
     def _on_reply(self, say: str, action: str) -> None:
         self.chat.end_send()
         self.chat.clear()
+        self._last_reply = say  # 只有 AI 真正答话才更新；中间的自言自语不碰它
         self.say(say)
         # AI 的回复就是台词。执行动作时不再叠一句内置的，不然会立刻把回复盖掉
         self.sim.command(action, cursor_x=QCursor.pos().x(), announce=False)
@@ -261,6 +266,9 @@ class PetWindow(QWidget):
             set_variant=lambda vid: self._change(lambda: self.sim.set_variant(vid)),
             toggle_chat=self.toggle_chat,
             chat_enabled=self.conversation is not None,
+            copy_reply=self._copy_last_reply,
+            show_reply=self._show_last_reply,
+            reply_available=bool(self._last_reply),
             set_muted=lambda muted: self._change(lambda: self.sim.set_muted(muted)),
             speak_random=self.sim.speak_random,
             sleep=self.sim.manual_sleep,
@@ -272,6 +280,31 @@ class PetWindow(QWidget):
         menu = builder.build(self, self.sim.character, self.sim.variant, self.sim.muted)
         menu.exec(global_pos)
         menu.deleteLater()
+
+    def _copy_last_reply(self) -> None:
+        """把上一句回答的全文复制进剪贴板。气泡只显示前三行，长回答从这里拿全文。"""
+        if self._last_reply:
+            QApplication.clipboard().setText(self._last_reply)
+
+    def _show_last_reply(self) -> None:
+        """弹个小窗读上一句回答的全文。非模态：开着也不挡着跟桌宠互动。"""
+        if not self._last_reply:
+            return
+        dialog, old = QDialog(None), self._reply_dialog
+        if old is not None:
+            old.close()
+        dialog.setWindowTitle(i18n.tr("reply_window_title"))
+        dialog.setFont(ui_font(13))
+        dialog.resize(420, 320)
+        text = QTextEdit()
+        text.setReadOnly(True)
+        text.setFrameShape(QTextEdit.Shape.NoFrame)
+        text.setPlainText(self._last_reply)
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.addWidget(text)
+        self._reply_dialog = dialog  # 持住引用，不然窗口一闪就被回收
+        dialog.show()
 
     # ------------------------------------------------------------ 鼠标
     def mousePressEvent(self, e) -> None:

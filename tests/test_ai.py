@@ -91,11 +91,16 @@ def http_error(status):
         ("今天天气不错", ("今天天气不错", "none")),  # 不是 JSON：退化成原文
         ("第一行\n第二行", ("第一行", "none")),
         ("", ("……", "none")),
-        ("x" * 100, ("x" * 60, "none")),  # 最多 60 个字符
+        ("x" * 100, ("x" * 100, "none")),  # 默认上限 100 个字符，恰好不打折
     ],
 )
 def test_parse_ai_reply(text, expected):
     assert parse_ai_reply(text) == expected
+
+
+def test_parse_ai_reply_caps_at_the_configured_length():
+    assert parse_ai_reply("喵" * 150, 100) == ("喵" * 100, "none")
+    assert parse_ai_reply("第一行\n第二行", 2) == ("第一", "none")
 
 
 def test_system_prompt_mentions_the_role_and_persona():
@@ -113,6 +118,11 @@ def test_system_prompt_mentions_the_role_and_persona():
         "none",
     ):
         assert action in prompt
+
+
+def test_system_prompt_carries_the_line_length():
+    assert "不超过100个字" in build_system_prompt("猫")
+    assert "不超过40个字" in build_system_prompt("猫", reply_chars=40)
 
 
 # ---------------------------------------------------------------- 接口客户端
@@ -134,7 +144,7 @@ def test_request_carries_model_messages_and_auth():
     assert "thinking" not in payload  # 别家接口不自动带智谱的参数
     assert req.get_header("Authorization") == "Bearer " + KEY
     assert req.full_url == "https://ai.example.com/v1/chat/completions"
-    assert timeout == 25.0
+    assert timeout == 60.0
 
 
 def test_zhipu_gets_the_thinking_switch():
@@ -295,6 +305,54 @@ def test_conversation_history_is_capped(qtbot, monkeypatch):
         assert convo.ask(f"问题 {i}")
         qtbot.waitUntil(lambda i=i: len(replies) > i, timeout=5000)
     assert len(convo.history) == Conversation.MAX_HISTORY
+    convo.shutdown()
+
+
+def test_conversation_uses_the_configured_reply_cap(qtbot, monkeypatch):
+    seen = {}
+
+    def fake_chat(ai, messages, **kwargs):
+        seen["max_tokens"] = kwargs.get("max_tokens")
+        return '{"say": "嗯", "action": "none"}'
+
+    monkeypatch.setattr("deskling.ai.chat.chat_completion", fake_chat)
+    convo = Conversation(make_config(max_tokens=777), role_name=lambda: "猫")
+    replies = []
+    convo.on_reply = lambda say, action: replies.append(say)
+    assert convo.ask("在吗")
+    qtbot.waitUntil(lambda: len(replies) > 0, timeout=5000)
+    assert seen["max_tokens"] == 777
+    convo.shutdown()
+
+
+def test_conversation_derives_the_budget_from_the_line_length(qtbot, monkeypatch):
+    seen = {}
+
+    def fake_chat(ai, messages, **kwargs):
+        seen["max_tokens"] = kwargs.get("max_tokens")
+        return '{"say": "嗯", "action": "none"}'
+
+    monkeypatch.setattr("deskling.ai.chat.chat_completion", fake_chat)
+    convo = Conversation(make_config(reply_max_chars=120), role_name=lambda: "猫")
+    replies = []
+    convo.on_reply = lambda say, action: replies.append(say)
+    assert convo.ask("在吗")
+    qtbot.waitUntil(lambda: len(replies) > 0, timeout=5000)
+    assert seen["max_tokens"] == 1040  # 没写 max_tokens：120 字 × 2 + 800
+    convo.shutdown()
+
+
+def test_conversation_trims_the_reply_to_the_configured_length(qtbot, monkeypatch):
+    def long_chat(ai, messages, **kwargs):
+        return json.dumps({"say": "喵" * 150, "action": "none"}, ensure_ascii=False)
+
+    monkeypatch.setattr("deskling.ai.chat.chat_completion", long_chat)
+    convo = Conversation(make_config(reply_max_chars=100), role_name=lambda: "猫")
+    replies = []
+    convo.on_reply = lambda say, action: replies.append(say)
+    assert convo.ask("在吗")
+    qtbot.waitUntil(lambda: len(replies) > 0, timeout=5000)
+    assert replies[0] == "喵" * 100
     convo.shutdown()
 
 

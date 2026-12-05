@@ -35,6 +35,9 @@ class PetMenuBuilder:
         dance: Callable[[], None],
         quit_app: Callable[[], None],
         open_settings: Optional[Callable[[], None]] = None,
+        copy_reply: Optional[Callable[[], None]] = None,
+        show_reply: Optional[Callable[[], None]] = None,
+        reply_available: bool = False,
     ) -> None:
         self.set_character = set_character
         self.set_variant = set_variant
@@ -47,6 +50,9 @@ class PetMenuBuilder:
         self.dance = dance
         self.quit_app = quit_app
         self.open_settings = open_settings
+        self.copy_reply = copy_reply
+        self.show_reply = show_reply
+        self.reply_available = reply_available
 
     def build(
         self, parent: Optional[QWidget], character: Character, variant: str, muted: bool
@@ -75,6 +81,11 @@ class PetMenuBuilder:
 
         if self.chat_enabled:
             menu.addAction(icons.emoji_icon("💬"), i18n.tr("menu_chat"), self.toggle_chat)
+        if self.reply_available and self.show_reply is not None:
+            # 气泡最多只显示前三行，长回答在这里读全文
+            menu.addAction(icons.emoji_icon("📖"), i18n.tr("menu_show_reply"), self.show_reply)
+        if self.reply_available and self.copy_reply is not None:
+            menu.addAction(icons.emoji_icon("📋"), i18n.tr("menu_copy_reply"), self.copy_reply)
         menu.addSeparator()
         sound_act = QAction(_sound_icon(muted), i18n.tr("menu_sound"), menu, checkable=True)
         sound_act.setChecked(not muted)

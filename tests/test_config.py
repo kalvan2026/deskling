@@ -84,14 +84,42 @@ def test_garbage_values_fall_back_to_defaults():
         {
             "sleep": {"auto_min": "soon", "auto_max": None, "idle_sleep_sec": [1]},
             "behavior": {"nap_chance": "high"},
-            "ai": {"daily_lines_count": "many", "timeout_sec": "slow"},
+            "ai": {"daily_lines_count": "many", "timeout_sec": "slow", "max_tokens": "big"},
         },
         env={},
     )
     assert c.sleep == cfg.config_from_dict({}, env={}).sleep
     assert c.behavior == cfg.config_from_dict({}, env={}).behavior
     assert c.ai.daily_lines_count == 15
-    assert c.ai.timeout_sec == 25.0
+    assert c.ai.timeout_sec == 60.0
+    assert c.ai.max_tokens is None
+
+
+def test_max_tokens_default_and_clamp():
+    assert cfg.config_from_dict({}, env={}).ai.max_tokens is None
+    big = cfg.config_from_dict({"ai": {"max_tokens": 99999}}, env={})
+    assert big.ai.max_tokens == 8192
+    small = cfg.config_from_dict({"ai": {"max_tokens": 1}}, env={})
+    assert small.ai.max_tokens == 64
+    junk = cfg.config_from_dict({"ai": {"max_tokens": "big"}}, env={})
+    assert junk.ai.max_tokens is None
+
+
+def test_reply_max_chars_default_and_clamp():
+    assert cfg.config_from_dict({}, env={}).ai.reply_max_chars == 100
+    big = cfg.config_from_dict({"ai": {"reply_max_chars": 999}}, env={})
+    assert big.ai.reply_max_chars == 200
+    small = cfg.config_from_dict({"ai": {"reply_max_chars": 1}}, env={})
+    assert small.ai.reply_max_chars == 20
+
+
+def test_reply_budget_follows_the_line_length_when_unset():
+    auto = cfg.config_from_dict({}, env={}).ai
+    assert auto.effective_max_tokens == 1000  # 100 字 × 2 + 800
+    longer = cfg.config_from_dict({"ai": {"reply_max_chars": 200}}, env={}).ai
+    assert longer.effective_max_tokens == 1200
+    pinned = cfg.config_from_dict({"ai": {"reply_max_chars": 200, "max_tokens": 500}}, env={}).ai
+    assert pinned.effective_max_tokens == 500  # 显式写了就听用户的
 
 
 def test_wrong_section_types_do_not_crash():

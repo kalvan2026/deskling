@@ -20,7 +20,7 @@ SYSTEM_PROMPT = (
     "你是一只住在用户电脑桌面上的桌宠：{role}。{persona}"
     "用户会向你提问或下达指令。你必须只输出一个 JSON 对象，格式："
     '{{"say": "...", "action": "..."}}，不要输出任何其他内容。\n'
-    "say：用第一人称口吻回复，不超过16个字，语气可爱俏皮，可带波浪号或颜文字；\n"
+    "say：用第一人称口吻回复，不超过{reply_chars}个字，语气可爱俏皮，可带波浪号或颜文字；\n"
     "action：从以下动作中选择一个：\n"
     "- walk=去散步  sleep=睡觉  wake=醒来  jump=跳一下  dance=跳舞\n"
     "- hearts=比心卖萌  come=走到鼠标旁  idle=原地待着  none=不动作\n"
@@ -30,10 +30,11 @@ SYSTEM_PROMPT = (
 )
 
 
-def parse_ai_reply(text: str) -> tuple:
+def parse_ai_reply(text: str, reply_chars: int = 100) -> tuple:
     """解析 LLM 回复 -> (say, action)。回复应为 {"say": "...", "action": "..."}。
 
     不是 JSON 时退化为原文第一行；action 不认识时按 none 处理。
+    say 截到 reply_chars 个字符，和提示词里的字数要求是同一个配置。
     """
     m = re.search(r"\{[\s\S]*\}", text)
     say, action, ok = "", "none", False
@@ -50,14 +51,18 @@ def parse_ai_reply(text: str) -> tuple:
             say = "……"
         else:  # 完全不是 JSON → 退化为原文第一行
             first = text.strip().splitlines()[0] if text.strip() else ""
-            say = first[:60]
+            say = first[:reply_chars]
     if action not in ACTIONS:
         action = "none"
-    return say[:60] or "……", action
+    return say[:reply_chars] or "……", action
 
 
-def build_system_prompt(role: str, persona: str = "") -> str:
-    return SYSTEM_PROMPT.format(role=role, persona=(persona + "\n") if persona else "")
+def build_system_prompt(role: str, persona: str = "", reply_chars: int = 100) -> str:
+    return SYSTEM_PROMPT.format(
+        role=role,
+        persona=(persona + "\n") if persona else "",
+        reply_chars=reply_chars,
+    )
 
 
 class AIWorker(QThread):
@@ -86,12 +91,19 @@ class AIWorker(QThread):
         if not self.ai.configured:
             self.failed.emit(i18n.tr("chat_not_configured"))
             return
-        messages = [{"role": "system", "content": build_system_prompt(self.role, self.persona)}]
+        messages = [
+            {
+                "role": "system",
+                "content": build_system_prompt(self.role, self.persona, self.ai.reply_max_chars),
+            }
+        ]
         messages += self.history[-Conversation.CONTEXT_TURNS :]
         messages.append({"role": "user", "content": self.user_text})
         try:
-            text = chat_completion(self.ai, messages, temperature=0.8, max_tokens=300)
-            self.reply_ready.emit(*parse_ai_reply(text))
+            text = chat_completion(
+                self.ai, messages, temperature=0.8, max_tokens=self.ai.effective_max_tokens
+            )
+            self.reply_ready.emit(*parse_ai_reply(text, self.ai.reply_max_chars))
         except AIError as e:
             self.failed.emit(e.message[:60])
         except Exception as e:  # noqa: BLE001 - 兜底：任何异常都变成一句提示

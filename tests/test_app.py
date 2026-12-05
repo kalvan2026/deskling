@@ -214,6 +214,31 @@ def test_uncaught_exceptions_go_to_the_log(home, caplog):
         app.sys.excepthook = app.sys.__excepthook__
 
 
+# ---------------------------------------------------------------- 上一句回答
+def test_murmurs_do_not_overwrite_the_last_reply(qapp):
+    """AI 答完话它又随机叫了一声：「上一句回答」还得指那句回答。"""
+    from deskling.ai.chat import Conversation
+    from deskling.audio import SoundPlayer
+    from deskling.behavior.sim import PetSim
+    from deskling.core.config import config_from_dict
+    from deskling.ui.pet_window import PetWindow
+
+    conversation = Conversation(config_from_dict({}, env={}), role_name=lambda: "猫")
+    window = PetWindow(
+        PetSim("cat", "f"),
+        SoundPlayer(play=lambda path: True),
+        conversation=conversation,
+    )
+    try:
+        window._on_reply("《我长大了》 星期天中午……", "none")
+        window.say("键盘今天有点凉")  # 它中间自己叫了一句
+        assert window.bubble == "键盘今天有点凉"  # 气泡照常显示新话
+        assert window._last_reply == "《我长大了》 星期天中午……"  # 回答不被覆盖
+    finally:
+        window.stop()
+        window.close()
+
+
 def test_guard_only_logs_once_per_minute(caplog):
     import logging
 
