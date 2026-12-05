@@ -31,6 +31,8 @@ PEAK = 0.72  # 合成后归一化到的峰值（满幅的多少）
 Recipe = Callable[[array.array, random.Random], None]
 _VOICES: Dict[str, Tuple[Voice, Tuple[Tuple[float, float], ...]]] = {}
 _RECIPES: Dict[str, Recipe] = {}
+# 每个角色的缓存版本标签（资源包的配方用文件内容 hash），优先于全局 SYNTH_VERSION
+_EXTRA_VERSIONS: Dict[str, str] = {}
 
 
 # ---------------------------------------------------------------- 关键帧
@@ -246,6 +248,19 @@ def register_voice(
     _RECIPES.pop(character_id, None)
 
 
+def unregister(character_id: str) -> None:
+    """撤销一个角色的叫声配方（资源包禁用时用）。没有也无所谓。"""
+    _VOICES.pop(character_id, None)
+    _RECIPES.pop(character_id, None)
+    _EXTRA_VERSIONS.pop(character_id, None)
+
+
+def set_voice_version(character_id: str, tag: str) -> None:
+    """给单个角色的缓存名加专属版本标签（资源包配方用文件内容的 hash），
+    配方一改缓存自动失效。内置角色不受影响，走 SYNTH_VERSION。"""
+    _EXTRA_VERSIONS[character_id] = str(tag)
+
+
 def register_recipe(character_id: str, recipe: Recipe) -> None:
     """登记一个自己写采样的配方（往 int16 列表里追加样本）。"""
     _RECIPES[character_id] = recipe
@@ -257,8 +272,9 @@ def has_recipe(character_id: str) -> bool:
 
 
 def cache_name(character_id: str) -> str:
-    """合成叫声的缓存文件名（带版本号）。"""
-    return f"{character_id}-v{SYNTH_VERSION}.wav"
+    """合成叫声的缓存文件名（带版本号；资源包角色用它的专属标签）。"""
+    tag = _EXTRA_VERSIONS.get(character_id) or SYNTH_VERSION
+    return f"{character_id}-v{tag}.wav"
 
 
 def recipe_for(character_id: str) -> Optional[Recipe]:

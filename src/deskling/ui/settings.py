@@ -73,8 +73,8 @@ OnSave = Callable[[AppConfig, bool], None]
 
 PAGE_WIDTH = 640
 SIDEBAR_WIDTH = 184
-# 侧栏自己的内容（小像 + 三个分类）需要的最小高度
-SIDEBAR_MIN = 260
+# 侧栏自己的内容（小像 + 四个分类）需要的最小高度
+SIDEBAR_MIN = 300
 # 窗口高度跟当前页走，再矮也不低于这个值，免得换页时跳得太狠
 MIN_WINDOW_HEIGHT = 420
 
@@ -296,6 +296,7 @@ class SettingsDialog(QDialog):
         content.addWidget(self._general_page(config, muted))
         content.addWidget(self._rhythm_page(config))
         content.addWidget(self._ai_page(config))
+        content.addWidget(self._packs_page(config))
         self._content = content
 
         side, nav_group = self._sidebar(character, variant)
@@ -320,7 +321,7 @@ class SettingsDialog(QDialog):
     def _sidebar(
         self, character: Optional[str], variant: Optional[str]
     ) -> Tuple[QWidget, QButtonGroup]:
-        """左侧栏：桌宠的小像和名字，下面三个分类。选中态是一颗会滑过去的胶囊。"""
+        """左侧栏：桌宠的小像和名字，下面四个分类。选中态是一颗会滑过去的胶囊。"""
         side = QFrame(objectName="side")
         side.setFixedWidth(SIDEBAR_WIDTH)
         box = QVBoxLayout(side)
@@ -356,7 +357,7 @@ class SettingsDialog(QDialog):
         group = QButtonGroup(self)
         group.setExclusive(True)
         for i, (key, emoji) in enumerate(
-            (("tab_general", "⚙️"), ("tab_rhythm", "⏱️"), ("tab_ai", "💬"))
+            (("tab_general", "⚙️"), ("tab_rhythm", "⏱️"), ("tab_ai", "💬"), ("tab_packs", "🧩"))
         ):
             btn = QToolButton(objectName="nav")
             btn.setIcon(icons.emoji_icon(emoji))
@@ -691,6 +692,80 @@ class SettingsDialog(QDialog):
         box.addStretch(1)
         return page
 
+    # ------------------------------------------------------------ 资源包页
+    def _packs_page(self, config: AppConfig) -> QWidget:
+        """主目录 packs/ 下的资源包逐个开关。包名和说明是包内数据，不走 i18n。
+
+        资源包是内容不是配置，单独一页——这里以后是包详情、内容摘要、
+        官方市场入口的落脚处。
+        """
+        from deskling import packs
+
+        self._pack_switches: dict = {}
+        page, box = self._page()
+        self._sect(box, "sect_packs", first=True)
+        infos = sorted(packs.scan(self._home), key=lambda p: p.id)
+        enabled = set(config.packs.enabled)
+        rows = []
+        for info in infos:
+            sw = _Switch(info.id in enabled)
+            sw.toggled.connect(lambda _on, pid=info.id: self._queue_save())
+            self._pack_switches[info.id] = sw
+            rows.append(self._pack_row(info, sw))
+        if not infos:
+            rows.append(self._hint_row("packs_empty"))
+        open_dir = QPushButton()
+        open_dir.clicked.connect(self._open_packs_dir)
+        self._put(open_dir.setText, "packs_open_dir")
+        self._rows(box, *rows, self._row("packs", open_dir, hint_key="packs_hint"))
+        box.addStretch(1)
+        return page
+
+    def _open_packs_dir(self) -> None:
+        """打开包目录。目录还没建就顺手建出来——这个按钮的语义就是「我要往
+        这里放包」，不该让用户自己去主目录里手动建文件夹。"""
+        from deskling import packs
+
+        target = packs.packs_dir(self._home)
+        target.mkdir(parents=True, exist_ok=True)
+        platform.open_file(target)
+
+    def _pack_row(self, info, ctl: QWidget) -> QFrame:
+        """资源包列表的一行：emoji + 显示名（左），说明小字，开关（右）。"""
+        frame = QFrame(objectName="row")
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(0, 7, 0, 7)
+        row.setSpacing(16)
+        cell = QVBoxLayout()
+        cell.setSpacing(1)
+        title = QLabel(f"{info.emoji} {info.display(i18n.language()) or info.id}")
+        cell.addWidget(title)
+        if info.description:
+            hint = QLabel(info.description)
+            hint.setObjectName("hint")
+            hint.setWordWrap(True)
+            cell.addWidget(hint)
+        row.addLayout(cell, 1)
+        row.addWidget(ctl, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        return frame
+
+    def packs_enabled(self) -> tuple:
+        """按界面开关的当前状态拼 enabled 清单（按包 id 排序，保持稳定）。"""
+        return tuple(
+            pid for pid in sorted(self._pack_switches) if self._pack_switches[pid].isChecked()
+        )
+
+    def _hint_row(self, key: str) -> QFrame:
+        frame = QFrame(objectName="row")
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(0, 7, 0, 7)
+        hint = QLabel()
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        row.addWidget(hint, 1)
+        self._put(hint.setText, key)
+        return frame
+
     @staticmethod
     def _autostart_hint_key(supported: bool) -> str:
         if not supported:
@@ -964,6 +1039,7 @@ class SettingsDialog(QDialog):
             random_call_interval=float(self.call_interval.value()),
             language=self.current_language(),
             update_auto_check=self.update_auto.isChecked(),
+            packs_enabled=self.packs_enabled(),
         )
 
     # ------------------------------------------------------------ 测试连接

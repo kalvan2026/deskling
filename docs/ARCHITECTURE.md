@@ -9,6 +9,7 @@
 |---|---|
 | 改它的行为、手感、作息 | `behavior/sim.py` |
 | 加一只宠物、换配色、改台词 | `characters/<角色>.py` |
+| 给它加用户可安装的角色包（不写代码） | `packs.py` + `render/template.py`，规范见 [扩展规范](EXTENSION.md) |
 | 加一种动画或表情 | `render/poses.py`，再到角色的绘制函数里处理新的腿型 |
 | 改气泡、输入框的观感 | `render/speech.py`、`ui/fonts.py`，数值同步到 `docs/design/DESIGN.md` |
 | 设置窗口里加减东西 | `ui/settings.py`，配置项本身在 `core/config.py` |
@@ -83,6 +84,7 @@ flowchart LR
 src/deskling/
 ├── app.py                 进程入口：参数、主目录、日志、单实例、装配
 ├── layout.py              画布常量和步态参数（纯数字）
+├── packs.py               资源包：扫描主目录 packs/，装载与卸载纯数据的角色包
 ├── core/                  地基，不依赖 Qt
 │   ├── config.py          配置：默认值 → config.json → 环境变量
 │   ├── paths.py           主目录、资源目录、旧版迁移
@@ -93,7 +95,7 @@ src/deskling/
 │   ├── lines.py           台词来源与热加载
 │   └── particles.py       爱心粒子
 ├── characters/            角色。一个角色一个文件
-├── render/                绘制小工具、姿态表、精灵图缓存、气泡
+├── render/                绘制小工具、姿态表、精灵图缓存、气泡；template.py 是资源包用的通用造型模板
 ├── audio/                 叫声：合成配方、查找顺序、播放
 ├── ai/                    OpenAI 兼容客户端、对话、每日台词
 ├── platform/              平台差异层：一个门面 + 三个后端

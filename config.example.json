@@ -17,5 +17,9 @@
   },
   "ui": {
     "language": "auto"
+  },
+  "_packs说明": "资源包放在主目录 packs/ 下，只有列进 enabled 的才会加载。在设置窗口里开关即可，一般不用手改这里。",
+  "packs": {
+    "enabled": []
   }
 }

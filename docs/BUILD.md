@@ -68,7 +68,9 @@ python scripts/build.py --no-smoke      # 跳过冒烟测试
    git tag v0.1.0 && git push origin main v0.1.0
    ```
 6. **等 CI。** 推 tag 会触发 `release.yml`：在 macOS 和 Windows 上各跑一遍测试、打包、
-   冒烟测试，然后把产物和 `SHA256SUMS.txt` 发到 GitHub Release，说明文字自动生成。
+   冒烟测试，然后把产物和 `SHA256SUMS.txt` 发到 GitHub Release。Release 的说明文字
+   取自 `CHANGELOG.md` 里这个版本的段落（`scripts/release_notes.py` 抽取），末尾由
+   GitHub 追加一条 Full Changelog 链接。
 7. **发布之后。** 把 `VERSION` 改成下一个版本加回 `.dev0`（比如 `0.2.0.dev0`），提交。
 
 只想试打包、不想发布：在 Actions 页面手动运行 Release 工作流，产物会出现在 Artifacts 里，

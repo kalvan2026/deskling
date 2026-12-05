@@ -263,6 +263,19 @@ def test_ui_language_keeps_whatever_the_user_wrote(clean_env):
     assert cfg.config_from_dict({"ui": {"language": None}}, env={}).ui.language == "auto"
 
 
+def test_packs_enabled_round_trip(clean_env):
+    """资源包启用清单原样存取；包被删了 id 也不清洗，包回来时继续生效。"""
+    original = cfg.config_from_dict({"packs": {"enabled": ["cat_fashion", "blob_friend"]}}, env={})
+    assert original.packs.enabled == ("cat_fashion", "blob_friend")
+    values = cfg.settings_values(original)
+    assert values["packs"]["enabled"] == ["cat_fashion", "blob_friend"]
+    rebuilt = cfg.config_from_values(packs_enabled=values["packs"]["enabled"])
+    assert rebuilt.packs.enabled == ("cat_fashion", "blob_friend")
+    # 坏值回默认，不报错
+    assert cfg.config_from_dict({"packs": {"enabled": "oops"}}, env={}).packs.enabled == ()
+    assert cfg.config_from_dict({}, env={}).packs.enabled == ()
+
+
 def test_settings_values_carries_the_language(clean_env):
     c = cfg.config_from_dict({"ui": {"language": "en"}}, env={})
     assert cfg.settings_values(c)["ui"] == {"language": "en"}

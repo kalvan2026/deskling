@@ -92,10 +92,12 @@ def _mask(secret: str) -> str:
 
 def describe(home: Path, config: AppConfig) -> str:
     """给 --check 用的环境信息。纯文本，可以整段贴进 bug 报告。"""
+    from deskling import packs
     from deskling.audio import SoundPlayer
     from deskling.characters import registered
     from deskling.state import StateStore
 
+    pack_issues = packs.apply(home, config.packs.enabled)  # 纯内存操作，只为把包角色认出来
     lines = [
         f"{APP_NAME} {VERSION}",
         "系统: {} {} ({})  Python {}{}".format(
@@ -107,6 +109,18 @@ def describe(home: Path, config: AppConfig) -> str:
         ),
         f"主目录: {home}",
     ]
+    loaded = packs.loaded()
+    if loaded:
+        lines.append(
+            "资源包: {}（{}）".format(
+                len(loaded),
+                "、".join(p.display() for p in loaded),
+            )
+        )
+    else:
+        lines.append("资源包: 没有（有的话放进主目录的 packs 文件夹，再到设置里启用）")
+    for issue in pack_issues:
+        lines.append(f"  ⚠ {issue}")
     config_file = home / paths.CONFIG_FILE
     if config_file.is_file():
         note = ("  ⚠ " + "；".join(config.warnings)) if config.warnings else ""
@@ -141,7 +155,10 @@ def describe(home: Path, config: AppConfig) -> str:
         lines.append("存档: 还没有（第一次运行时创建）")
 
     player = SoundPlayer(
-        home / "sounds", paths.resource("sounds"), home / paths.CACHE_DIR / "sounds"
+        home / "sounds",
+        paths.resource("sounds"),
+        home / paths.CACHE_DIR / "sounds",
+        pack_dirs=packs.sound_dirs(),
     )
     lines.append(
         "叫声: "
@@ -234,6 +251,11 @@ class PetApp:
         self.home = Path(home)
         self.config = config
         i18n.set_language(config.ui.language)  # 界面语言在搭任何窗口之前定好
+        from deskling import packs
+
+        # 资源包要在存档读出来之前装好，存档里的包角色才被认得。坏包在这里
+        # 只会留下一行日志，不影响启动。
+        packs.apply(self.home, self.config.packs.enabled)
         store = state_store.StateStore(home / paths.STATE_FILE)
         self.store = store
         self.state = state = store.load()
@@ -258,7 +280,9 @@ class PetApp:
             paths.resource("sounds"),
             home / paths.CACHE_DIR / "sounds",
             play=(lambda path: True) if silent else None,
+            pack_dirs=packs.sound_dirs(),
         )  # 冒烟模式不出声
+        self.player = player
         self.conversation = Conversation(
             config,
             role_name=lambda: self.sim.character.role_name(self.sim.variant),
@@ -361,6 +385,7 @@ class PetApp:
     def apply_settings(self, config: AppConfig, muted: bool) -> None:
         """设置窗口保存之后调用：让正在跑的这只立刻按新设置来，不用重启。"""
         update_was_on = self.config.update.auto_check
+        packs_were = self.config.packs.enabled
         self.config = config
         lang = i18n.set_language(
             config.ui.language
@@ -373,6 +398,21 @@ class PetApp:
         self.conversation.config = config
         self.daily_lines.config = config
         self._sync_update_watch(config.update.auto_check, update_was_on)
+        if config.packs.enabled != packs_were:
+            self._apply_packs(config)
+
+    def _apply_packs(self, config: AppConfig) -> None:
+        """资源包的启用清单变了：重装包、重建精灵图，正在跑的这只立刻跟上。"""
+        from deskling import packs
+        from deskling.characters import find
+        from deskling.render.sprites import rebuild_sprites
+
+        packs.apply(self.home, config.packs.enabled)
+        rebuild_sprites()
+        if find(self.sim.character_id) is None:
+            self.sim.set_character(None)  # 当前角色随包下线，回默认角色（会广播事件）
+        self.sim.set_language(i18n.language(), force=True)  # 台词重走一遍候选链
+        self.player.pack_dirs = tuple(packs.sound_dirs())
 
     def _sync_update_watch(self, now: bool, was: bool) -> None:
         """自动检查更新的开关变了：开了就挂上定时器（启动稍后查一次，之后每

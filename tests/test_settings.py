@@ -12,7 +12,7 @@ from deskling import platform
 from deskling.ai import client as ai_client
 from deskling.core import paths
 from deskling.core.config import config_from_dict, read_config_file
-from deskling.ui.settings import SettingsDialog
+from deskling.ui.settings import SettingsDialog, _Switch
 
 KEY = "sk-original-1234567890"
 
@@ -475,3 +475,52 @@ def test_rapid_page_switching_never_sticks(make, monkeypatch):
     _drive(dialog, 300)
     assert dialog._content.currentWidget() is current
     assert current.pos() == expected  # 停在真实落位，不漂移
+
+
+# ---------------------------------------------------------------- 资源包
+def test_pack_switches_list_packs_and_values_follow_them(make, tmp_path):
+    """主目录 packs/ 里有的包出现在设置里；开关状态进 values。"""
+    home = tmp_path / "home"
+    pack_root = home / "packs" / "cat_fashion"
+    pack_root.mkdir(parents=True)
+    (pack_root / "pack.json").write_text(
+        json.dumps(
+            {"id": "cat_fashion", "name": "猫猫换装", "description": "给猫猫加一套夜行配色"}
+        ),
+        encoding="utf-8",
+    )
+    dialog, _home, _saved = make()
+    assert dialog.packs_enabled() == ()  # 默认不启用（显式白名单）
+    dialog._pack_switches["cat_fashion"].setChecked(True)
+    assert dialog.values().packs.enabled == ("cat_fashion",)
+    dialog._pack_switches["cat_fashion"].setChecked(False)
+    assert dialog.values().packs.enabled == ()
+
+
+def test_packs_get_their_own_tab(make, tmp_path):
+    """资源包独立一页：侧栏四个分类，最后一页是包列表（不在常规页里）。"""
+    home = tmp_path / "home"
+    pack_root = home / "packs" / "cat_fashion"
+    pack_root.mkdir(parents=True)
+    (pack_root / "pack.json").write_text(
+        json.dumps({"id": "cat_fashion", "name": "猫猫换装"}), encoding="utf-8"
+    )
+    dialog, _home, _saved = make()
+    assert len(dialog._nav_buttons) == 4
+    dialog._nav_buttons[3].setChecked(True)
+    dialog._content.setCurrentIndex(3)
+    page = dialog._content.widget(3)
+    assert dialog._pack_switches["cat_fashion"] in page.findChildren(_Switch)
+
+
+def test_open_packs_dir_creates_the_folder_first(make, tmp_path, monkeypatch):
+    """「打开包目录」先把还不存在的 packs/ 建出来再打开——对着不存在的
+    路径 open，macOS 上只会静默失败，按钮看起来就是「没反应」。"""
+    dialog, home, _saved = make()
+    # make 内部也 patch 了 open_file，这里要放在它之后才盖得住
+    opened = []
+    monkeypatch.setattr(platform, "open_file", lambda path: opened.append(Path(path)) or True)
+    assert not (home / "packs").exists()
+    dialog._open_packs_dir()
+    assert (home / "packs").is_dir()
+    assert opened == [home / "packs"]

@@ -3,10 +3,11 @@
 找一个角色的叫声，依次看：
 
 1. 用户自己的录音  ``<主目录>/sounds/<角色id>.wav``
-2. 随程序发布的录音 ``resources/sounds/<角色id>.wav``。
+2. 资源包的录音    ``packs/<包id>/sounds/<角色id>.wav``（按包装载顺序）
+3. 随程序发布的录音 ``resources/sounds/<角色id>.wav``。
    猫、鸭自带真实录音；其他角色这里默认没有
-3. 合成叫声的缓存  ``<主目录>/cache/sounds/<角色id>-v<版本>.wav``
-4. 现场用代码合成一份，写进缓存
+4. 合成叫声的缓存  ``<主目录>/cache/sounds/<角色id>-v<版本>.wav``
+5. 现场用代码合成一份，写进缓存
 
 都没有（角色既没录音也没合成配方）就静默。
 """
@@ -16,7 +17,7 @@ from __future__ import annotations
 import logging
 import time
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Sequence
 
 from deskling import platform
 from deskling.audio import synth
@@ -34,10 +35,13 @@ class SoundPlayer:
         cache_dir: Optional[Path] = None,
         clock: Callable[[], float] = time.monotonic,
         play: Optional[Callable[[Path], bool]] = None,
+        pack_dirs: Sequence[Path] = (),
     ) -> None:
         self.user_dir = Path(user_dir) if user_dir else None
         self.resource_dir = Path(resource_dir) if resource_dir else None
         self.cache_dir = Path(cache_dir) if cache_dir else None
+        # 资源包的录音目录。包开关变化时原地更新（app.apply_settings），不用重建播放器
+        self.pack_dirs = tuple(Path(d) for d in pack_dirs)
         self._clock = clock
         self._play = play or platform.play_file  # 真正出声的那一步（测试和冒烟模式换成不出声的）
         self._next_ok = 0.0
@@ -45,7 +49,7 @@ class SoundPlayer:
     def source_for(self, character_id: str) -> Optional[Path]:
         """这个角色的叫声文件在哪；需要的话现场合成。找不到返回 None。"""
         name = character_id + ".wav"
-        for base in (self.user_dir, self.resource_dir):
+        for base in (self.user_dir, *self.pack_dirs, self.resource_dir):
             if base is None:
                 continue
             candidate = base / name

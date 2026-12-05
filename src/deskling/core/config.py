@@ -48,6 +48,7 @@ KNOWN_KEYS = {
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "ui": {"language"},
     "update": {"auto_check"},
+    "packs": {"enabled"},
 }
 # 0.1 之前的配置是平铺的，这些键现在归到 ai 段。
 LEGACY_FLAT_KEYS = {
@@ -158,12 +159,23 @@ class UpdateConfig:
 
 
 @dataclass(frozen=True)
+class PacksConfig:
+    """资源包启用清单：只有列在 enabled 里的包才会被加载，扫到但没列的
+    不生效——包会覆盖台词、改变外观，「丢进文件夹就悄悄生效」太主动了。
+    列表里的 id 现在不存在也无害（包被删了就跳过），原样保留，用户不用
+    手改配置就能在包回来时继续生效。"""
+
+    enabled: tuple = ()
+
+
+@dataclass(frozen=True)
 class AppConfig:
     ai: AIConfig = field(default_factory=AIConfig)
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     sleep: SleepConfig = field(default_factory=SleepConfig)
     ui: UIConfig = field(default_factory=UIConfig)
     update: UpdateConfig = field(default_factory=UpdateConfig)
+    packs: PacksConfig = field(default_factory=PacksConfig)
     source: str = "<defaults>"  # 配置文件路径；没找到文件时是 <defaults>
     warnings: tuple = ()  # 加载时发现的问题
 
@@ -194,6 +206,9 @@ def settings_values(cfg: AppConfig) -> dict:
         },
         "update": {
             "auto_check": cfg.update.auto_check,
+        },
+        "packs": {
+            "enabled": list(cfg.packs.enabled),
         },
     }
 
@@ -237,6 +252,19 @@ def _update_config(raw: Mapping) -> UpdateConfig:
     return UpdateConfig(auto_check=_bool(sec.get("auto_check"), False))
 
 
+def _packs_config(raw: Mapping) -> PacksConfig:
+    sec = _section(raw, "packs")
+    enabled = sec.get("enabled")
+    if not isinstance(enabled, (list, tuple)):
+        return PacksConfig()
+    seen = []
+    for item in enabled:
+        pack_id = str(item).strip()
+        if pack_id and pack_id not in seen:
+            seen.append(pack_id)
+    return PacksConfig(enabled=tuple(seen))
+
+
 def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
     sec = _section(raw, "ai")
     api_base = str(sec.get("api_base") or DEFAULT_API_BASE).strip()
@@ -267,7 +295,8 @@ def config_from_values(**values) -> AppConfig:
     """按设置面板上的值拼一份配置。走和读文件一样的规整与取值范围，所以不用另外校验。
 
     认这些参数：api_base、model、api_key、daily_lines_enabled、daily_lines_count、
-    auto_min、auto_max、idle_sleep_sec、nap_chance、random_call_interval、language。
+    auto_min、auto_max、idle_sleep_sec、nap_chance、random_call_interval、language、
+    update_auto_check、packs_enabled。
     """
     return config_from_dict(
         {
@@ -292,6 +321,9 @@ def config_from_values(**values) -> AppConfig:
             },
             "update": {
                 "auto_check": values.get("update_auto_check", False),
+            },
+            "packs": {
+                "enabled": values.get("packs_enabled", ()),
             },
         },
         env={},
@@ -340,6 +372,7 @@ def config_from_dict(
         sleep=_sleep_config(raw),
         ui=_ui_config(raw),
         update=_update_config(raw),
+        packs=_packs_config(raw),
         source=source,
         warnings=warnings,
     )

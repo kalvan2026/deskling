@@ -43,7 +43,11 @@ def make_icon(
     ch = get(character)
     pose = POSES["idle" if awake else "blink"][0]
     frame = render_frame(ch, ch.variant(variant).id, pose).toImage()
-    x, y, w, h = _HEAD_RECTS.get(ch.id, ((SW - 68) // 2, ART_DY, 68, 76))
+    from deskling import packs
+
+    # 内置角色登记过；模板角色的裁剪框在资源包里按体型算好；都没有就兜底居中
+    rect = _HEAD_RECTS.get(ch.id) or packs.head_rect_for(ch.id) or ((SW - 68) // 2, ART_DY, 68, 76)
+    x, y, w, h = rect
     head = frame.copy(x * SCALE, y * SCALE, w * SCALE, h * SCALE)
     icon = QIcon()
     for size in SIZES:

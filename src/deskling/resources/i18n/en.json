@@ -98,5 +98,11 @@
   "ai_timeout": "No reply for too long — the network is shaky",
   "ai_network_error": "Network error: {reason}",
   "ai_bad_reply": "I can't make sense of the AI's reply",
-  "ai_empty_reply": "It thought hard, but said nothing…"
+  "ai_empty_reply": "It thought hard, but said nothing…",
+  "sect_packs": "Content packs",
+  "packs": "Packs folder",
+  "packs_open_dir": "Open packs folder",
+  "packs_hint": "Packs are pure data (colors, lines, sounds) — no code, no network. Toggles apply instantly.",
+  "packs_empty": "No packs yet. Drop one into the “packs” folder in the app home, then reopen this window.",
+  "tab_packs": "Packs"
 }

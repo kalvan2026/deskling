@@ -98,5 +98,11 @@
   "ai_timeout": "等太久没回应，网络不太顺",
   "ai_network_error": "网络出错了：{reason}",
   "ai_bad_reply": "AI 的回复我看不懂呀",
-  "ai_empty_reply": "它想了半天，没说出话来…"
+  "ai_empty_reply": "它想了半天，没说出话来…",
+  "sect_packs": "资源包",
+  "packs": "包目录",
+  "packs_open_dir": "打开包目录",
+  "packs_hint": "包是纯数据（配色、台词、叫声），不含代码、不联网。开关即时生效。",
+  "packs_empty": "还没有资源包。把包放进主目录的 packs 文件夹，重新打开设置窗口就能看到。",
+  "tab_packs": "资源包"
 }

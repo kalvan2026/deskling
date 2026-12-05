@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from PySide6.QtGui import QPainter
@@ -115,16 +116,13 @@ class CharacterError(ValueError):
     pass
 
 
-def load_lines(character_id: str, lang: str = "zh") -> Lines:
-    """从资源目录的 ``lines/<角色id>.json`` 读一个语言的台词方案。
+def _read_lines_file(path, lang: str) -> Lines:
+    """读一份台词方案文件，取其中一个语言的段。
 
     台词是内容，不写在代码里：每种语言一段，缺哪个事件就用不上那份方案。
-    文件缺失、不是合法 JSON、缺字段都会抛 ``CharacterError``——让角色在
+    文件缺失、不是合法 JSON、缺语言段都会抛 ``CharacterError``——让角色在
     登记时就失败，而不是到了屏幕上才哑掉。
     """
-    from deskling.core import paths
-
-    path = paths.resource("lines") / f"{character_id}.json"
     try:
         with open(str(path), encoding="utf-8") as f:
             data = json.load(f)
@@ -133,6 +131,10 @@ def load_lines(character_id: str, lang: str = "zh") -> Lines:
     if not isinstance(data, Mapping):
         raise CharacterError(f"台词方案顶层应该是对象: {path}")
     pools = data.get(lang)
+    if not isinstance(pools, Mapping):
+        # 模板角色文件的语言段嵌在 lines 键下（一份文件既是角色声明又是台词方案）
+        nested = data.get("lines")
+        pools = nested.get(lang) if isinstance(nested, Mapping) else None
     if not isinstance(pools, Mapping):
         raise CharacterError(f"台词方案里没有 {lang!r} 这份: {path}")
 
@@ -155,6 +157,45 @@ def load_lines(character_id: str, lang: str = "zh") -> Lines:
     )
 
 
+# 资源包登记的台词方案文件（角色 id → 文件路径）。取词时先看这里，
+# 缺哪个语言再落到内置方案；没有资源包时它是空的，行为与从前完全一致。
+_LINES_SOURCES: Dict[str, Path] = {}
+
+
+def register_lines_source(character_id: str, path) -> None:
+    """登记一个角色的台词方案文件（资源包用）。"""
+    _LINES_SOURCES[character_id] = Path(path)
+
+
+def unregister_lines_source(character_id: str) -> None:
+    _LINES_SOURCES.pop(character_id, None)
+
+
+def load_lines(character_id: str, lang: str = "zh") -> Lines:
+    """读一个角色一个语言的台词方案。
+
+    依次看资源包登记的方案文件和内置的 ``lines/<角色id>.json``，第一份
+    能取到这个语言的就是它——资源包只译了中文时，英文自动落回内置方案。
+    两边都取不到时抛 ``CharacterError``（有包源时报包源的错误，更接近病因）。
+    """
+    from deskling.core import paths
+
+    pack_error = None
+    source = _LINES_SOURCES.get(character_id)
+    if source is not None:
+        try:
+            return _read_lines_file(source, lang)
+        except CharacterError as e:
+            pack_error = e
+    path = paths.resource("lines") / f"{character_id}.json"
+    try:
+        return _read_lines_file(path, lang)
+    except CharacterError:
+        if pack_error is not None:
+            raise pack_error from None
+        raise
+
+
 def localized_lines(character: Character, lang: str) -> Lines:
     """按语言取角色的台词：方案里有这份语言就用它，没有就退回角色自带的。"""
     try:
@@ -172,6 +213,11 @@ def register(character: Character, *, replace: bool = False) -> Character:
         raise CharacterError(f"角色 id {character.id!r} 已被占用，换一个，或用 replace=True 覆盖")
     _REGISTRY[character.id] = character
     return character
+
+
+def unregister(character_id: str) -> Optional[Character]:
+    """把角色从注册表摘除（资源包禁用时用）。返回被摘掉的角色，没有返回 None。"""
+    return _REGISTRY.pop(character_id, None)
 
 
 def get(character_id: Optional[str]) -> Character:
