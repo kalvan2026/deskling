@@ -2,6 +2,17 @@
 #   pip install pre-commit && pre-commit install
 # 不装也能贡献：CI 会跑同样的检查（make lint）。
 repos:
+  # 本仓库自己的检查。放最前面：越早拦下，后面越白跑。
+  - repo: local
+    hooks:
+      - id: check-secrets
+        name: 敏感信息检查（密钥/个人邮箱/本地路径）
+        entry: python3 scripts/check_secrets.py
+        language: system
+        # 脚本自己读 git diff --cached，只查真正要提交的那部分内容
+        pass_filenames: false
+        always_run: true
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:

@@ -14,6 +14,7 @@
 | `make test` | 全部测试 |
 | `make test-fast` | 只跑不依赖窗口的测试，最快 |
 | `make lint` / `make format` | 静态检查 / 自动修复并格式化 |
+| `make secrets` | 只跑敏感信息扫描（密钥、个人邮箱、本地路径） |
 | `make preview` | 渲染所有动画帧到 `build/preview.png` |
 | `make trace` | 录一份行为轨迹 |
 | `make demo` | 重新录 README 的演示 GIF（需要 ffmpeg） |
@@ -115,6 +116,10 @@ PR 里写清楚试过哪个系统、哪个版本。
   `feat(sleep): …`、`fix(bubble): …`、`docs: …`、`test: …`、`chore(ci): …`。
   标题用中文说清楚做了什么。
 - 不提交这些：API Key、`config.json`、`lines.txt`、日志、`build/`、`dist/`。
+- **敏感信息有自动检查兜底。** `pip install pre-commit && pre-commit install` 装好后，
+  每次提交自动扫一遍暂存内容（`scripts/check_secrets.py`：密钥、个人邮箱、本地用户路径）；
+  不装也没关系，`make lint` 和 CI 会全量扫。测试和文档里的假值要「长得很假」
+  （`sk-abcdef1234567890` 这种），太像真的会被拦下。
 - PR 按模板填：做了什么、为什么、怎么验证的。
 
 ## 版本和发布

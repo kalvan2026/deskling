@@ -125,7 +125,9 @@ def test_nothing_is_written_until_something_changes(make, clean_env):
 
 def test_api_key_is_written_only_after_it_is_edited(make, clean_env):
     dialog, home, _saved = make(muted=False)
-    dialog.api_key.setText("sk-typed-not-counted-000000")  # 程序改的不算用户改的
+    dialog.api_key.setText(
+        "sk-abcdef-typed-not-counted"
+    )  # 程序改的不算用户改的；值长得假，敏感信息扫描能认出
     dialog.idle_sleep.setValue(0)
     assert _settled(dialog)
     assert "api_key" not in read(home)["ai"]

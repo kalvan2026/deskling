@@ -9,7 +9,7 @@ endif
 
 export PYTHONPATH := src$(if $(PYTHONPATH),:$(PYTHONPATH),)
 
-.PHONY: help dev run test test-fast lint format check preview icons assets demo build clean trace
+.PHONY: help dev run test test-fast lint format check secrets preview icons assets demo build clean trace
 
 help:  ## 列出所有命令
 	@echo "Deskling 的开发命令（Python: $(PYTHON)）"
@@ -31,9 +31,13 @@ test:  ## 跑全部测试
 test-fast:  ## 只跑不依赖 Qt 的那部分测试，最快
 	$(PYTHON) -m pytest tests/test_config.py tests/test_paths.py tests/test_events.py tests/test_sim.py
 
-lint:  ## 静态检查（CI 的标准）
+lint:  ## 静态检查 + 敏感信息扫描（CI 的标准）
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
+	$(PYTHON) scripts/check_secrets.py --all
+
+secrets:  ## 只跑敏感信息扫描（密钥/个人邮箱/本地路径）
+	$(PYTHON) scripts/check_secrets.py --all
 
 format:  ## 自动修掉能修的，并格式化
 	$(PYTHON) -m ruff check . --fix

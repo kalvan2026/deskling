@@ -25,6 +25,9 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-dev.txt
+      # 纯标准库，不需要装依赖，放在 ruff 前面：密钥进了历史再撤就晚了
+      - name: 敏感信息检查
+        run: python scripts/check_secrets.py --all
       - name: 安装开发依赖
         run: python -m pip install -r requirements-dev.txt
       - name: ruff check

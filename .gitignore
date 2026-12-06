@@ -25,3 +25,4 @@ deskling-plans/
 .idea/
 .vscode/
 .DS_Store
+/tests/test_check_secrets.py

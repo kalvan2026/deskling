@@ -14,7 +14,8 @@
 |---|---|
 | `./run.sh` | 启动桌宠（源码运行） |
 | `make test` | 全部测试，几秒钟 |
-| `make lint` | ruff 检查和格式校验，CI 的标准 |
+| `make lint` | ruff 检查、格式校验和敏感信息扫描，CI 的标准 |
+| `make secrets` | 只跑敏感信息扫描（密钥、个人邮箱、本地路径） |
 | `make format` | 自动修掉能修的，并格式化 |
 | `make preview` | 所有动画帧渲染到 `build/preview.png` |
 | `make trace` | 录一份行为轨迹，改 `behavior/sim.py` 前后各录一次 |
