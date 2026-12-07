@@ -1,0 +1,154 @@
+{
+  "_说明": "第 2 章「来信」。三封信分三天到（trigger.gap_days），配角蜗牛邮递员「慢慢」从屏幕左边来。每句台词不超过 14 个字，每个片段不超过八句；选项最多两个，选哪个都没有惩罚，之后它记得你选过什么（标记写在 flag 里，后面的片段可以用 if_flag / if_not_flag 按标记走）。give 是送你的纪念物，名字和图标写在顶层的 items 里。章末留一个没回答的问题，不在这一章揭晓。",
+  "id": "ch2",
+  "title": {"zh": "来信", "en": "Letters"},
+  "items": {
+    "blank_paper": {"emoji": "✉️", "zh": "空白信纸", "en": "A blank letter"},
+    "letter_stamp": {"emoji": "📮", "zh": "桌外邮票", "en": "A stamp from outside"}
+  },
+  "beats": [
+    {
+      "id": "ch2_blank",
+      "title": {"zh": "空白信纸", "en": "A blank letter"},
+      "trigger": {"moments": ["rest", "startup", "return"], "after_days": 2},
+      "scene": [
+        {"do": "look_left", "say": {"zh": "左边有动静…", "en": "Something on the left…"}},
+        {"do": "npc_enter", "npc": "snail"},
+        {
+          "who": "snail",
+          "say": {"zh": "我是慢慢，来送信", "en": "I'm Manman. Mail's here."}
+        },
+        {"do": "read", "say": {"zh": "咦，是张白纸", "en": "Huh, it's blank"}},
+        {
+          "who": "snail",
+          "say": {"zh": "字还在路上，先等等", "en": "The words are still on their way"}
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "白纸你想怎么用？", "en": "A blank sheet. What shall we do?"},
+          "choices": [
+            {
+              "id": "write",
+              "label": {"zh": "你留着写", "en": "You write on it"},
+              "flag": "ch2_write",
+              "reply": {"zh": "好，想到什么就写", "en": "Sure, write anything"}
+            },
+            {
+              "id": "star",
+              "label": {"zh": "折成星星", "en": "Fold a star"},
+              "flag": "ch2_star",
+              "reply": {"zh": "折星星我在行", "en": "Stars are my thing"}
+            }
+          ]
+        },
+        {
+          "do": "hearts",
+          "give": "blank_paper",
+          "say": {"zh": "那这张纸送你啦", "en": "Then this sheet is yours"}
+        },
+        {
+          "do": "npc_exit",
+          "npc": "snail",
+          "say": {"zh": "我送送慢慢", "en": "I'll walk Manman out"}
+        }
+      ]
+    },
+    {
+      "id": "ch2_report",
+      "title": {"zh": "第二封信", "en": "The second letter"},
+      "trigger": {"moments": ["rest", "startup", "return"], "after_days": 2, "gap_days": 1},
+      "scene": [
+        {
+          "do": "npc_enter",
+          "npc": "snail",
+          "say": {"zh": "慢慢，又有信？", "en": "Manman? Another letter?"}
+        },
+        {
+          "who": "snail",
+          "say": {"zh": "第二封，这次有字", "en": "Second one. Words this time"}
+        },
+        {
+          "do": "read",
+          "say": {"zh": "「学得怎么样了？」", "en": "\"How is the learning going?\""}
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "陪伴这门课，我学得怎样？",
+            "en": "How am I doing, learning to stay?"
+          },
+          "choices": [
+            {
+              "id": "great",
+              "label": {"zh": "学得很好", "en": "Doing great"},
+              "flag": "ch2_great",
+              "reply": {"zh": "好，我就这么回信", "en": "Good, that's what I'll write"}
+            },
+            {
+              "id": "more",
+              "label": {"zh": "还差一点", "en": "Almost there"},
+              "flag": "ch2_more",
+              "reply": {"zh": "那我再学一阵子", "en": "Then I'll keep at it"}
+            }
+          ]
+        },
+        {
+          "do": "nod",
+          "say": {"zh": "我都记在本子上了", "en": "I write it all in my notebook"}
+        },
+        {
+          "do": "hearts",
+          "give": "letter_stamp",
+          "say": {"zh": "邮票揭下来，送你", "en": "Keep the stamp, it's yours"}
+        },
+        {
+          "do": "npc_exit",
+          "npc": "snail",
+          "say": {"zh": "回信麻烦你捎回去", "en": "Take my reply back, please"}
+        }
+      ]
+    },
+    {
+      "id": "ch2_edge",
+      "title": {"zh": "第三封信", "en": "The third letter"},
+      "trigger": {"moments": ["rest", "startup", "return"], "after_days": 2, "gap_days": 1},
+      "scene": [
+        {
+          "do": "look_left",
+          "say": {"zh": "左边又有动静了", "en": "Something on the left again"}
+        },
+        {
+          "do": "npc_enter",
+          "npc": "snail",
+          "say": {"zh": "慢慢，今天来得真早", "en": "Manman, you're early today"}
+        },
+        {
+          "who": "snail",
+          "say": {"zh": "最后一封，慢慢看", "en": "Last one. Take your time"}
+        },
+        {"do": "read", "hold": 4.5},
+        {
+          "do": "look_left",
+          "hold": 6.0,
+          "say": {"zh": "你听，屏幕那边…", "en": "Listen… beyond the screen…"}
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "好像有人在喊谁的名字",
+            "en": "Someone's calling a name, far away"
+          }
+        },
+        {
+          "do": "npc_exit",
+          "npc": "snail",
+          "say": {"zh": "我知道了，谢谢慢慢", "en": "I understand. Thank you, Manman"}
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "好了，今天班照常上", "en": "Okay, back to my shift today"}
+        }
+      ]
+    }
+  ]
+}

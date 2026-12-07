@@ -6,16 +6,24 @@
 import io
 import json
 import urllib.error
+from pathlib import Path
 
 import pytest
 
 from deskling.core.config import config_from_dict, settings_values
 from deskling.core.update import (
+    AUTO_CHECK_FILE,
+    AUTO_CHECK_FIRST_SEC,
+    AUTO_CHECK_INTERVAL_SEC,
     RELEASES_URL,
     UpdateError,
+    auto_check_delay,
+    auto_check_due,
     check_for_update,
     parse_release,
+    read_last_attempt,
     version_key,
+    write_last_attempt,
 )
 
 
@@ -138,3 +146,58 @@ def test_auto_check_round_trip():
 def test_unknown_update_key_warns():
     cfg = config_from_dict({"update": {"auto_check": True, "interval": 5}})
     assert any("update.interval" in w for w in cfg.warnings)
+
+
+# ---------------------------------------------------------------- 自动检查：一天最多问一次
+DAY = 24 * 3600.0
+MONDAY = 1_900_000_000.0  # 一个随便挑的时刻
+
+
+def test_auto_check_asks_two_minutes_after_it_is_first_switched_on():
+    assert auto_check_due(0, MONDAY)  # 从没问过
+    assert auto_check_delay(0, MONDAY) == AUTO_CHECK_FIRST_SEC
+
+
+def test_auto_check_leaves_a_whole_day_between_two_asks():
+    assert not auto_check_due(MONDAY - DAY + 60, MONDAY)  # 差一分钟才够一天
+    assert auto_check_due(MONDAY - DAY, MONDAY)
+    assert auto_check_due(MONDAY - 3 * DAY, MONDAY)
+    # 一小时前刚问过就重启了：等到够 24 小时，不是从现在起再数一天
+    assert auto_check_delay(MONDAY - 3600, MONDAY) == DAY - 3600
+
+
+def test_auto_check_still_waits_for_the_network_when_the_day_is_almost_up():
+    assert auto_check_delay(MONDAY - DAY + 30, MONDAY) == AUTO_CHECK_FIRST_SEC
+
+
+def test_auto_check_when_the_clock_has_gone_backwards():
+    last = MONDAY + 3 * DAY  # 时针拨回去三天：记下来的时刻跑到了未来
+    assert not auto_check_due(last, MONDAY)
+    # 不认这个未来时刻（不然一天都问不了），但也不马上问：最多等一天
+    assert auto_check_delay(last, MONDAY) == AUTO_CHECK_INTERVAL_SEC
+
+
+def test_the_stamp_is_one_timestamp_and_nothing_else(tmp_path):
+    stamp = tmp_path / "cache" / AUTO_CHECK_FILE
+    assert read_last_attempt(stamp) == 0  # 还没问过：文件不在
+    assert write_last_attempt(stamp, MONDAY + 0.5)
+    assert read_last_attempt(stamp) == MONDAY + 0.5
+    assert json.loads(stamp.read_text(encoding="utf-8")) == {"checked_at": MONDAY + 0.5}
+    assert [p.name for p in stamp.parent.iterdir()] == [AUTO_CHECK_FILE]  # 临时文件没留下
+
+
+@pytest.mark.parametrize(
+    "text", ["", "不是 JSON", '{"checked_at": "昨天"}', "{}", '{"checked_at": -5}', "[1, 2]"]
+)
+def test_a_stamp_that_cannot_be_read_counts_as_never_asked(tmp_path, text):
+    stamp = tmp_path / AUTO_CHECK_FILE
+    stamp.write_text(text, encoding="utf-8")
+    assert read_last_attempt(stamp) == 0
+
+
+def test_a_stamp_that_cannot_be_written_is_not_an_error(tmp_path, monkeypatch):
+    def refuse(self, *args, **kwargs):
+        raise OSError("磁盘满了")
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+    assert write_last_attempt(tmp_path / "cache" / AUTO_CHECK_FILE, MONDAY) is False

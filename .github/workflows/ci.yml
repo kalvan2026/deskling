@@ -34,6 +34,9 @@ jobs:
         run: ruff check .
       - name: ruff format --check
         run: ruff format --check .
+      # 剧情文件写错了（台词太长、引用了没人设置的标记）在发布之前就拦下来
+      - name: 剧情校验
+        run: python scripts/story_check.py
 
   test:
     name: 测试 (${{ matrix.os }}, Python ${{ matrix.python }})

@@ -10,7 +10,18 @@ from PySide6.QtGui import QColor, QPainterPath
 
 from deskling.characters.base import Character, Variant, load_lines, register
 from deskling.layout import GROUND, WALK_AMP, WALK_LIFT
-from deskling.render.parts import BOW_PINK, blush, bow, collar, eye, lashes, limb
+from deskling.render.parts import (
+    BOW_PINK,
+    GRIP,
+    blush,
+    bow,
+    collar,
+    eye,
+    lashes,
+    limb,
+    turn,
+    turned,
+)
 from deskling.render.primitives import blob, ell, no_pen, outline_ell, pen
 
 CAT_PAL_M = {  # 公: 橘猫
@@ -43,6 +54,13 @@ _DECOR = {"m": ("collar",), "f": ("ear_bow", "lashes")}
 CAT_HIPS = ((40, 80, 1), (72, 80, 1), (52, 84, 0), (84, 84, 0))
 # (hip_x, hip_y, far) 顺序: 远后 → 远前 → 近后 → 近前
 CAT_WALK_PH = (0.0, math.pi, math.pi, 0.0)  # 对角步态: 远后+近前同相
+# 前爪往前伸（姿态键 reach = 1）时两只前爪的落点，按 CAT_HIPS 的下标：
+# 近侧那只握在道具的握点上、抬得高一点；远侧那只低一点、靠后一点，两只错开都看得见。
+CAT_REACH = {1: (99.0, 87.0), 3: GRIP}
+# 坐着（姿态键 lstyle = "sit"）时后半身怎么转：绕肩 (84, 88) 往下转 14 度，屁股坐到
+# 地上、前胸抬起来。头不跟着转——帽子和围巾是按头待在原地的时候量的。
+CAT_SIT = (84.0, 88.0, -14.0)
+CAT_SIT_TAIL = turned(28.0, 64.0, *CAT_SIT)  # 尾巴根跟着身子挪到哪儿
 
 
 def _ear(p, hx, hy, r, side, pal):
@@ -75,11 +93,16 @@ def _legs(o):
     style = o["lstyle"]
     ph = o["ph"] * math.tau
     ground = GROUND - 2  # 脚掌中心贴地
+    reach = o.get("reach", 0.0)  # 前爪往前伸的程度 0~1; 老姿势没有这个键
     out = []
     for i, (hx, hy, far) in enumerate(CAT_HIPS):
         front = i % 2 == 1
         if style == "stand":
             fx, fy = hx + (1 if front else -1), ground
+            if reach > 0.0 and front:
+                tx, ty = CAT_REACH[i]
+                fx += (tx - fx) * reach
+                fy += (ty - fy) * reach
         elif style == "walk":
             p2 = ph + CAT_WALK_PH[i]
             fx = hx + WALK_AMP * math.cos(p2)
@@ -93,6 +116,16 @@ def _legs(o):
         elif style == "kick":
             k = max(0.0, math.sin(ph + CAT_WALK_PH[i]))
             fx, fy = hx + k * 13, ground - k * 5
+        elif style == "sit":
+            # 坐着：前腿笔直撑地。后腿收进身子，都画到身子后面去——
+            # 远侧那只的脚掌从肚子底下探出来一点，近侧那只整个藏住
+            if front:
+                fx, fy = hx + 3.0, ground
+            elif far:
+                fx, fy = 68.0, ground - 0.5
+            else:
+                fx, fy = 54.0, 90.0
+            far = True
         else:
             fx, fy = hx, ground
         out.append((hx, hy, bool(far), fx, fy))
@@ -104,10 +137,11 @@ def draw_cat(p, o, variant):
     decor = _DECOR.get(variant, ())
 
     if not o["lying"]:
+        sit = o["lstyle"] == "sit"  # 坐着：后半身坐到地上（CAT_SIT），头留在原地
         # 尾巴: 贴纸双描边曲线 + 深色尾尖
         wag = o["tail"]
         tail_path = QPainterPath()
-        tail_path.moveTo(28, 64)
+        tail_path.moveTo(*(CAT_SIT_TAIL if sit else (28, 64)))
         tail_path.quadTo(4, 56, 10, 26 - wag)
         pen(p, pal["out"], 10.5)
         p.setBrush(Qt.NoBrush)
@@ -125,8 +159,10 @@ def draw_cat(p, o, variant):
                 limb(p, hx, hy, fx, fy, 8.2, pal["far"], pal["out"], 4.0, 2.8)
 
         # 身体(豆形) + 肚皮 + 条纹
-        outline_ell(p, 58, 68, 34, 25, pal["body_top"], pal["body_bot"], pal["out"])
         p.save()
+        if sit:
+            turn(p, *CAT_SIT)
+        outline_ell(p, 58, 68, 34, 25, pal["body_top"], pal["body_bot"], pal["out"])
         clip = QPainterPath()
         clip.addEllipse(QRectF(58 - 34, 68 - 25, 68, 50))
         p.setClipPath(clip)
@@ -176,6 +212,16 @@ def _head(p, pal, center, r, o, variant, lying=False):
     hx, hy = center
     decor = _DECOR.get(variant, ())
     cute = "lashes" in decor
+    # 点头 / 低头 / 打哈欠: 头心下沉 head_dy 像素、再绕头心前倾 head_rot 度。
+    # 都是姿态表里可选的键，老姿势不带，这里的平移旋转就一次也不做。
+    drop = o.get("head_dy", 0.0)
+    tilt = o.get("head_rot", 0.0)
+    moved = bool(drop or tilt)
+    if moved:
+        p.save()
+        p.translate(hx, hy + drop)
+        p.rotate(tilt)
+        p.translate(-hx, -hy)
     # 耳朵(先画, 压在头后面): 圆润小耳, 留出大额头
     _ear(p, hx, hy, r, -1, pal)
     _ear(p, hx, hy, r, 1, pal)
@@ -209,16 +255,19 @@ def _head(p, pal, center, r, o, variant, lying=False):
     no_pen(p)
     blob(p, [(hx - 2.2, hy + 11.8), (hx + 2.2, hy + 11.8), (hx, hy + 14.4)], pal["pink"])
     # 嘴
-    pen(p, pal["eye"], 1.5)
-    p.setBrush(Qt.NoBrush)
-    if o["mouth"] == "o" and o["eye"] in ("open", "wide"):
-        p.setBrush(QColor(*pal["eye"]))
-        ell(p, hx, hy + 18.5, 2.3, 3.0)
-    elif o["mouth"] == "smile":
-        p.drawArc(QRectF(hx - 5.5, hy + 12.2, 11, 8), 200 * 16, 140 * 16)
-    else:  # 小巧 ω
-        p.drawArc(QRectF(hx - 3.4, hy + 12.6, 3.4, 4.4), 190 * 16, 140 * 16)
-        p.drawArc(QRectF(hx, hy + 12.6, 3.4, 4.4), 210 * 16, 140 * 16)
+    if o.get("gape", 0.0) > 0.0:
+        _yawn_mouth(p, hx, hy, o["gape"], pal)  # 打哈欠: 张大嘴，眼睛闭不闭都画
+    else:
+        pen(p, pal["eye"], 1.5)
+        p.setBrush(Qt.NoBrush)
+        if o["mouth"] == "o" and o["eye"] in ("open", "wide"):
+            p.setBrush(QColor(*pal["eye"]))
+            ell(p, hx, hy + 18.5, 2.3, 3.0)
+        elif o["mouth"] == "smile":
+            p.drawArc(QRectF(hx - 5.5, hy + 12.2, 11, 8), 200 * 16, 140 * 16)
+        else:  # 小巧 ω
+            p.drawArc(QRectF(hx - 3.4, hy + 12.6, 3.4, 4.4), 190 * 16, 140 * 16)
+            p.drawArc(QRectF(hx, hy + 12.6, 3.4, 4.4), 210 * 16, 140 * 16)
     # 胡须(短, 微翘)
     pen(p, pal["eye"], 1.15)
     wy = ey + 6.5
@@ -226,6 +275,27 @@ def _head(p, pal, center, r, o, variant, lying=False):
     p.drawLine(QLineF(hx - r + 4, wy + 3, hx - r - 3.5, wy - 0.2))
     p.drawLine(QLineF(hx + r - 4, wy, hx + r + 3.5, wy - 2.8))
     p.drawLine(QLineF(hx + r - 4, wy + 3, hx + r + 3.5, wy - 0.2))
+    if moved:
+        p.restore()
+
+
+def _yawn_mouth(p, hx, hy, gape, pal):
+    """打哈欠的嘴: 鼻子底下一个张开的椭圆口, 越张越大, 底下露一点舌头。gape 取 0~1。"""
+    cy = hy + 18.8
+    rx, ry = 1.6 + 3.6 * gape, 1.4 + 3.4 * gape
+    pen(p, pal["out"], 1.5)
+    p.setBrush(QColor(*pal["eye"]))
+    ell(p, hx, cy, rx, ry)
+    if gape > 0.4:
+        # 舌头只画在嘴里: 裁成嘴的形状再画
+        p.save()
+        clip = QPainterPath()
+        clip.addEllipse(QRectF(hx - rx, cy - ry, rx * 2, ry * 2))
+        p.setClipPath(clip)
+        no_pen(p)
+        p.setBrush(QColor(*pal["pink"]))
+        ell(p, hx, cy + ry * 0.62, rx * 0.7, ry * 0.42)
+        p.restore()
 
 
 CAT = register(
@@ -243,7 +313,8 @@ CAT = register(
         lines=load_lines("cat"),
         catchphrase="喵",
         persona="贴纸风小猫，嘴上有点傲娇，心里黏人，爱吐槽改需求、加班和发版，句尾常带「喵」。",
-        # 头顶（两只耳朵之间）的画面坐标：节日帽子戴在这里
+        # 头顶（两只耳朵之间）的画面坐标：节日帽子戴在这里；头心是点头时头绕着转的地方
         hat_anchor=(88.0, 15.0),
+        head_pivot=(90.0, 44.0),
     )
 )

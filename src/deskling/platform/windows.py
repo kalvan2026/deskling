@@ -6,6 +6,7 @@
 import ctypes
 import logging
 import os
+import struct
 import subprocess
 from ctypes import wintypes
 from pathlib import Path
@@ -95,15 +96,52 @@ def open_file(path: Path) -> bool:
         return False
 
 
-def play_file(path: Path) -> bool:
-    """winsound 异步播放 wav。新的一声会打断正在播的那声。"""
-    try:
-        import winsound
+WAVE_MAPPER = 0xFFFFFFFF  # 默认波形设备的设备标识符，就是 (UINT)-1
+MMSYSERR_NOERROR = 0
 
-        winsound.PlaySound(
-            str(path),
-            winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
-        )
+
+def _winmm():
+    """真的 winmm。只有 Windows 才有，所以用到的时候才导入。"""
+    return ctypes.windll.winmm
+
+
+def _set_wave_volume(winmm, volume: float) -> bool:
+    """按官方文档用 winmm.waveOutSetVolume 给默认波形设备设音量（0 到 1）。
+
+    音量是一个 32 位数：低 16 位左声道、高 16 位右声道，0xFFFF 是满音量。
+    传的是设备标识符而不是某个打开的句柄，这样它对这台设备的所有实例都管用，
+    PlaySound 自己打开的那一份也算在内。返回有没有设上。
+
+    只按文档实现，没有在真机验证。设备不支持音量控制、调用失败都返回 False，
+    调用方照原声播放。
+    """
+    try:
+        level = int(round(min(1.0, max(0.0, float(volume))) * 0xFFFF))
+        winmm.waveOutSetVolume.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+        winmm.waveOutSetVolume.restype = wintypes.UINT
+        # WAVE_MAPPER 是个 32 位的无符号数，转成指针时高位补 0
+        return winmm.waveOutSetVolume(ctypes.c_void_p(WAVE_MAPPER), level | (level << 16)) == 0
+    except Exception:  # noqa: BLE001 - 设不上音量不算事，照原声播放
+        log.debug("waveOutSetVolume 失败", exc_info=True)
+        return False
+
+
+def play_file(path: Path, volume: float = 1.0, snd=None, winmm=None) -> bool:
+    """winsound 异步播放 wav。新的一声会打断正在播的那声。
+
+    winsound 没有音量，所以每次播放前先用 winmm.waveOutSetVolume 给默认波形设备
+    设一次音量：这个音量在本进程里一直留着，上一次调低了、这次不重设的话会一直低。
+    设不上就照原声播放。这一段按官方文档实现，没有在真机验证。
+
+    snd 和 winmm 可以替换（测试时用假的 winsound 和 winmm）。
+    """
+    try:
+        if snd is None:
+            import winsound
+
+            snd = winsound
+        _set_wave_volume(_winmm() if winmm is None else winmm, volume)
+        snd.PlaySound(str(path), snd.SND_FILENAME | snd.SND_ASYNC | snd.SND_NODEFAULT)
         return True
     except (ImportError, RuntimeError, OSError) as e:
         log.debug("winsound 播放失败: %s", e)
@@ -113,18 +151,23 @@ def play_file(path: Path) -> bool:
 _looping = False  # winsound 的循环播放有没有开着
 
 
-def play_file_looping(path: Path, volume: float = 1.0) -> bool:
+def play_file_looping(path: Path, volume: float = 1.0, snd=None, winmm=None) -> bool:
     """winsound 的循环播放（SND_LOOP），一直放到 stop_audio()。
-    winsound 没有音量参数，``volume`` 在这里不起作用。
 
-    只在 CI 的 Windows runner 上验证过，还没有经过真机检验。"""
+    winsound 没有音量，循环又没法中途改，所以只在开始之前设一次音量；
+    要变只能由 SoundPlayer 停掉重起。设不上就照原声播放。
+    循环播放本身只在 CI 的 Windows runner 上跑过；设音量这一步按官方文档实现，
+    没有在任何 Windows 上验证过。"""
     global _looping
     try:
-        import winsound
+        if snd is None:
+            import winsound
 
-        winsound.PlaySound(
+            snd = winsound
+        _set_wave_volume(_winmm() if winmm is None else winmm, volume)
+        snd.PlaySound(
             str(path),
-            winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP | winsound.SND_NODEFAULT,
+            snd.SND_FILENAME | snd.SND_ASYNC | snd.SND_LOOP | snd.SND_NODEFAULT,
         )
         _looping = True
         return True
@@ -133,22 +176,111 @@ def play_file_looping(path: Path, volume: float = 1.0) -> bool:
         return False
 
 
-def stop_audio() -> None:
-    """停掉循环播放。没有在放就是空操作。"""
+def stop_audio(snd=None) -> None:
+    """停掉循环播放。没有在放就是空操作。snd 可以替换（测试时用假的 winsound）。"""
     global _looping
     if not _looping:
         return
     _looping = False
     try:
-        import winsound
+        if snd is None:
+            import winsound
 
-        winsound.PlaySound(None, winsound.SND_PURGE)
+            snd = winsound
+        snd.PlaySound(None, snd.SND_PURGE)
     except (ImportError, RuntimeError, OSError) as e:
         log.debug("winsound 停止失败: %s", e)
 
 
 def audio_loops_natively() -> bool:
     return True
+
+
+# ---------------------------------------------------------------- 锁屏 / 息屏
+WTS_CURRENT_SESSION = 0xFFFFFFFF  # (DWORD)-1：当前会话
+WTSSessionInfoEx = 25  # WTS_INFO_CLASS 里带 SessionFlags 的那一项
+WTS_SESSIONSTATE_LOCK = 0  # SessionFlags：0 已锁，1 未锁，其余都算不知道
+
+# WTSQuerySessionInformationW(WTSSessionInfoEx) 返回的 WTSINFOEXW 的开头，照 wtsapi32.h：
+#   0~3    Level（1 表示后面跟的是 WTSINFOEX_LEVEL1_W）
+#   4~7    对齐留白（LEVEL1 里有 8 字节对齐的 LARGE_INTEGER，所以它从第 8 字节开始）
+#   8~11   SessionId
+#   12~15  SessionState
+#   16~19  SessionFlags
+# 再往后是窗口站名、用户名、域名：都躺在同一块数据里，这里一个都不读。
+_SESSION_FLAGS_OFFSET = 16
+
+
+def _wtsapi32():
+    """真的终端服务 API。只有 Windows 才有，所以用到的时候才导入。"""
+    return ctypes.windll.wtsapi32
+
+
+def _session_info_ex(wts) -> bytes:
+    """当前会话的 WTSSessionInfoEx 原始字节。拿不到返回空字节串。"""
+    wts.WTSQuerySessionInformationW.restype = wintypes.BOOL
+    wts.WTSQuerySessionInformationW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.c_int,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    wts.WTSFreeMemory.restype = None
+    wts.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+    # 用 pointer 而不是 byref：假的 wtsapi32 要能从这两个指针里把结果写回来
+    buffer = ctypes.pointer(ctypes.c_void_p())
+    size = ctypes.pointer(wintypes.DWORD())
+    ok = wts.WTSQuerySessionInformationW(
+        None,  # WTS_CURRENT_SERVER_HANDLE：问本机
+        WTS_CURRENT_SESSION,
+        WTSSessionInfoEx,
+        buffer,
+        size,
+    )
+    if not ok or not buffer.contents.value:
+        return b""
+    try:
+        return ctypes.string_at(buffer.contents, size.contents.value)
+    finally:
+        wts.WTSFreeMemory(buffer.contents)
+
+
+def _session_locked(data: bytes) -> bool:
+    """从 WTSSessionInfoEx 的字节里看会话锁没锁。数据太短、版本不认识都当没锁。
+
+    官方文档说 Windows 7 上「已锁」「未锁」两个值是反的；这个程序支持的系统
+    不包括 Windows 7，所以不管它。
+    """
+    if len(data) < _SESSION_FLAGS_OFFSET + 4:
+        return False
+    level = struct.unpack_from("<I", data, 0)[0]
+    if level != 1:
+        return False
+    return struct.unpack_from("<I", data, _SESSION_FLAGS_OFFSET)[0] == WTS_SESSIONSTATE_LOCK
+
+
+def screen_locked(wtsapi32=None) -> bool:
+    """屏幕是不是锁着。纯查询，不需要任何权限，可以隔几秒问一次。
+
+    按官方文档用 WTSQuerySessionInformationW(WTSSessionInfoEx) 读当前会话的
+    SessionFlags。拿不到、出错、数据看不懂都返回 False，含义是「当作没锁」。
+    返回的数据里有用户名和域名，这里只读 SessionFlags，别的不碰。
+
+    按文档实现，没有在真机验证。wtsapi32 可以替换（测试时用假的）。
+    """
+    try:
+        wts = _wtsapi32() if wtsapi32 is None else wtsapi32
+        return _session_locked(_session_info_ex(wts))
+    except Exception:  # noqa: BLE001 - 检测失败按没锁处理
+        log.debug("查询会话锁定状态失败", exc_info=True)
+        return False
+
+
+def screen_off() -> bool:
+    """显示器是不是息屏了。Windows 上没有便宜的轮询办法（要注册电源通知，
+    或者去调没有文档的接口），所以一律返回 False，含义是「当作亮着」。"""
+    return False
 
 
 # ---------------------------------------------------------------- 开机自启

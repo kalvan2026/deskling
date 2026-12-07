@@ -8,8 +8,8 @@
 
 <p align="center"><a href="README.md">简体中文</a> · <a href=".github/CONTRIBUTING.md">Contributing</a></p>
 
-> The docs, the interface, and the lines the pets say are in Chinese for now.
-> An English interface is planned, and translations of these docs are welcome.
+> The interface and the lines the pets say are available in both Chinese and English (switch on the
+> first page of the settings window). The docs are in Chinese for now, and translations of them are welcome.
 
 ## What it gives you
 
@@ -27,22 +27,48 @@ and it protests. Leave for a while and it falls asleep waiting for you.
 **It never nags you.** There is no hunger, no sickness, nothing dies. Come back after a week away and it
 holds nothing against you. It is just glad to see you.
 
-The clip above is the real program running; the interactions and their timing are real. The backdrop is
-a stand-in, and the one chat reply is scripted for the demo. Real replies come from the model you configure.
+The clip above is unedited: every frame is rendered by the program itself, and the petting, lifting,
+and menu clicks go through the same handlers as the real thing. The backdrop is a stand-in, and the one
+chat reply is scripted for the demo. Real replies come from the model you configure.
 
 What it can do today:
 
-- **A cat and a duck**, each in two variants. Every sprite is drawn in code and every sound is synthesized
-  in code. There are no image or audio assets.
-- **Its own daily rhythm.** It walks, pauses, and naps on its own. If you stop touching the keyboard and
-  mouse for five minutes it falls asleep, and it wakes up to greet you the moment you come back.
-- **Pet, lift, talk to it.** Click to pet, drag to pick it up (it falls when you let go), right-click for the menu.
+- **A cat and a duck**, each in two variants. Every sprite is drawn in code, so there are no image
+  assets. The cat and duck calls are real recordings; anything else (the purr, pets built from a
+  template) is synthesized in code.
+- **Its own daily rhythm.** It walks, pauses, and naps on its own. While it daydreams it may stretch or
+  chase a butterfly, and its eyes flick toward your mouse. Stop touching the keyboard and mouse for five
+  minutes and it falls asleep waiting for you. Late at night it slows down and stops starting
+  conversations, nudges you toward bed at most once every half hour, and goes to sleep itself after 2 a.m.
+- **It gets to know you.** While you are at the computer it quietly builds companionship, through six
+  stages from a first meeting to family, and changes how it addresses you along the way. The first line
+  of the right-click menu shows the current stage, and the companion card counts the days you have been
+  together. Ignoring it never costs you any of this.
+- **It has moods.** Being petted makes it happy and your return excites it; a long fall leaves it sulking
+  for a moment, and one pat clears it up.
+- **Pet, hold, talk to it.** Click to pet, press and hold and it purrs, drag to pick it up (it falls when
+  you let go), right-click for the menu.
+- **When you come back.** Depending on how long you were away, it nods, mentions what it got up to while
+  you were gone, runs over to your mouse to send you a heart, or gives you a hug.
 - **It can talk.** Enter an API key for any OpenAI-compatible chat model in the settings and you can chat
   with it. Ask a question and it answers; tell it to dance, sleep, or come to your cursor and it obeys.
+  Tell it your name, what you like, or what is coming up tomorrow and it remembers, keeps that on your
+  machine, and gently brings it up a couple of days later.
+- **It tells stories.** Little scenes with supporting characters who come knocking, choices for you to
+  pick, and small keepsakes it gives you. When they play depends only on how close the two of you have
+  grown; the moment you step in, it gets out of your way.
+- **It keeps track of dates.** On the winter solstice, Christmas, New Year, and Chinese New Year it
+  changes its greeting. From Little New Year it wears a red scarf and gets ready for the holiday with you:
+  stocking up, the New Year's Eve dinner, red envelopes, paying visits.
+- **It works alongside you.** After you have been working steadily for a while it goes quiet by itself and
+  settles in a corner of the screen with a book. Start a Pomodoro timer and it keeps you company, then
+  reminds you to get up and drink some water when time is up.
 - **New lines every day** (needs the AI key too). It writes its own dialogue based on the date and time of day.
 - **A settings window and a tray icon.** Start at login, daily rhythm, sounds, and AI all live in the
   settings. Hide it from the tray when you don't want it on screen.
-- **Your own words and sounds.** Edit a text file to change what it says. Drop in a wav to change its voice.
+- **Your own words, sounds, and pets.** Edit a text file to change what it says. Drop in a wav to change
+  its voice. Put a pack in the home directory to add color variants, or describe a brand-new pet in one
+  JSON file.
 
 Where its temperament comes from, and what kind of ideas are welcome here, is in the
 [design principles](docs/design/PRINCIPLES.md) (in Chinese). It learns something new every so often;
@@ -88,7 +114,21 @@ python3 -m venv .venv
 On Windows, create the venv with `.venv\Scripts\` paths and run `python -m deskling`.
 There is a Linux backend, but no packages yet and it has not been verified on a real desktop.
 
-## Living with it
+## Day to day
+
+| What you do | What it does |
+|---|---|
+| Click | Hearts, a line, and a call. Clicking wakes it if it is asleep |
+| Press and hold | It closes its eyes and purrs, louder the longer you hold; hearts keep coming |
+| Drag it | It kicks in protest, falls to the bottom of the screen when you let go, and squawks |
+| Right-click | Stage, switch pet, switch variant, AI chat, sound, commands, companion card, replay stories, settings, quit |
+| Come back after a while | Depending on how long you were away: a nod, a word about what it did without you, a heart, or a hug |
+| Leave the computer for five minutes | It falls asleep and waits. When you come back it wakes and says hello |
+| Work steadily for a while | It goes quiet by itself and reads in a corner of the screen: no talking, no calls, no naps. You can switch this on and off by hand too |
+| Start a Pomodoro timer | It keeps you company and says "nice work, get up and drink some water" when time is up. Stopping early costs you nothing |
+| Lock the screen or turn the display off | It rests too, and carries on where it left off when you return |
+| Ignore it | It strolls, and now and then stops to daydream, stretch, or doze |
+| Tray icon | Hide for a while, bring it back, sound, settings, Pomodoro timer. The icon closes its eyes when the pet is asleep |
 
 AI chat needs a key for an OpenAI-compatible endpoint. Right-click → Settings → AI, enter the key,
 click "test connection", then save. The default is Zhipu's platform; any compatible provider works,
@@ -104,10 +144,13 @@ You can also edit the config file by hand. Every setting is described in the con
 
 ## What it knows about you
 
-A program that lives on your desktop owes you a straight answer here. It can tell how long ago you last
-touched the keyboard or mouse, what time it is, and how you interact with it. It does not log keystrokes,
-read the screen, or look at window titles. All data stays in the home directory. Nothing is sent anywhere
-unless you configure an AI provider. Full details in the privacy note (`docs/PRIVACY.md`).
+A program that lives on your desktop owes you a straight answer here. All it can tell is how long ago
+you last touched the keyboard or mouse, whether the screen is locked, what time it is, where the mouse is
+at this moment (used and then discarded), how you interact with it, and what you yourself tell it. It
+does not log keystrokes, read the screen, or look at window titles. All data stays in the home directory.
+Nothing is sent anywhere unless you configure an AI provider. "Check for updates automatically" is an
+option that is off by default; switched on, it goes online at most once a day. Full details in the
+privacy note (`docs/PRIVACY.md`, in Chinese).
 
 ## Make it yours
 
@@ -120,7 +163,8 @@ The three easiest things, none of which need code:
 
 Going further: a new pet is a single file. See [`examples/characters/mochi.py`](examples/characters/mochi.py)
 for a complete one. Animations, synthesized sounds, and subscribing to its events are covered in the
-extension guide (`docs/EXTENSION.md`).
+extension guide (`docs/EXTENSION.md`, in Chinese). Packs are pure data: one JSON file plus a few wavs,
+dropped into the home directory. Stories and festivals are just JSON files too.
 
 <p align="center">
   <img src="docs/assets/hero.png" alt="A cream-colored cat says 'the keyboard is warm' and a duck says 'let's do our best today'" width="640">
@@ -138,11 +182,15 @@ Those are delightful desktop toys; Deskling is built around companionship. Ignor
 
 **Does it need the internet?**
 
-Not at all, unless you configure an AI provider — and even then you can point it at a local Ollama server so nothing ever leaves your machine.
+Not at all, unless you configure an AI provider — and even then you can point it at a local Ollama server
+so nothing ever leaves your machine. "Check for updates automatically" is off by default; switched on, it
+asks at most once a day and sends only the app's name and version number.
 
 **Does it watch my screen?**
 
-No. It sees exactly three things: how long since you last touched the keyboard or mouse, what time it is, and how you interact with it. No keystroke logging, no screen reading, no window titles. Details in the [privacy note](docs/PRIVACY.md).
+No. All it sees is how long since you last touched the keyboard or mouse, whether the screen is locked,
+what time it is, where the mouse is right now, how you interact with it, and what you have told it yourself.
+No keystroke logging, no screen reading, no window titles. Details in the [privacy note](docs/PRIVACY.md).
 
 ## Contributing
 
@@ -156,13 +204,14 @@ but you are responsible for every line you submit.
 Help especially wanted now:
 
 - Real-world testing on Windows.
-- Translating the interface and the dialogue into English.
+- Running it on a real Linux desktop (there is a backend, but nobody has verified it yet).
+- More stories and festivals: a little scene or a single line is pure data, no code needed.
 
 ## License and credits
 
-The code is released under the [MIT License](LICENSE). The pets, their animations, and their sounds are
-original and generated entirely in code. It depends on Qt for Python (PySide6, LGPL v3); third-party
-license texts ship with each package. Desktop pets that came before and inspired this one: Shimeji,
-Desktop Goose, Bongo Cat, VPet. See `CREDITS.md`.
+The code is released under the [MIT License](LICENSE). The pets and their animations are original and
+drawn entirely in code; the cat and duck calls are real recordings. It depends on Qt for Python
+(PySide6, LGPL v3); third-party license texts ship with each package. Desktop pets that came before and
+inspired this one: Shimeji, Desktop Goose, Bongo Cat, VPet. See `CREDITS.md`.
 
 <p align="center"><sub>Deskling · desktop pet · desktop companion · virtual pet · desktop buddy · emotional support · tamagotchi-like · desktop widget · open source · PySide6</sub></p>

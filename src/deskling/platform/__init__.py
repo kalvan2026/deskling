@@ -2,20 +2,26 @@
 
 每个平台模块（macos / windows / linux）都提供同一组函数：
 
-    idle_seconds()            用户键鼠空闲了多少秒；拿不到就返回 0.0（视为主人在场）
-    pet_window_flags(Qt)      桌宠窗口的 Qt 窗口标志
-    tune_window(widget)       窗口 show() 之后的平台调校，返回是否成功
-    play_file(path)           异步播放一个 wav，返回是否成功
-    play_file_looping(path)   循环播放一个 wav（呼噜声），返回是否成功
-    stop_audio()              停掉循环播放
-    audio_loops_natively()    这个平台自己会不会循环（不会的话靠一段长录音撑着）
-    ui_font_family()          界面用的中文字体名
-    open_file(path)           用系统默认程序打开一个文件，返回是否成功
-    autostart_supported()     这个系统能不能设置开机自启
-    autostart_enabled()       现在是不是开机自启
-    set_autostart(enabled)    打开或关掉开机自启；成功返回 None，失败返回一句说明
-    reduce_motion_enabled()   系统开了「减弱动态效果」吗；拿不到就按没开处理
-    preferred_language()      系统界面语言，如 "zh-Hans-CN"；拿不到返回空串
+    idle_seconds()              用户键鼠空闲了多少秒；拿不到就返回 0.0（视为主人在场）
+    screen_locked()             屏幕是不是锁着；拿不到就返回 False（视为主人在场）
+    screen_off()                显示器是不是息屏了；拿不到就返回 False（同上）
+    pet_window_flags(Qt)        桌宠窗口的 Qt 窗口标志
+    tune_window(widget)         窗口 show() 之后的平台调校，返回是否成功
+    play_file(path, volume)     异步播放一个 wav，返回是否成功
+    play_file_looping(path, volume)
+                                循环播放一个 wav（呼噜声），返回是否成功
+    stop_audio()                停掉循环播放
+    audio_loops_natively()      这个平台自己会不会循环（不会的话靠一段长录音撑着）
+    ui_font_family()            界面用的中文字体名
+    open_file(path)             用系统默认程序打开一个文件，返回是否成功
+    autostart_supported()       这个系统能不能设置开机自启
+    autostart_enabled()         现在是不是开机自启
+    set_autostart(enabled)      打开或关掉开机自启；成功返回 None，失败返回一句说明
+    reduce_motion_enabled()     系统开了「减弱动态效果」吗；拿不到就按没开处理
+    preferred_language()        系统界面语言，如 "zh-Hans-CN"；拿不到返回空串
+
+volume 是 0 到 1 的音量（越界会被夹紧），各平台尽力而为：实现不了音量的播放器
+照原声播放，不报错。1.0 时每个平台的命令行都和不带音量时一模一样。
 
 别处一律通过本包的门面函数调用，不要直接 import 具体平台模块，
 应用代码里判断操作系统的地方只有 core/paths.py 的 system() 一处。
@@ -60,6 +66,30 @@ def idle_seconds() -> float:
     return value if value >= 0 else 0.0
 
 
+def screen_locked() -> bool:
+    """屏幕是不是锁着（用户锁屏离开了）。纯查询，可以放在主循环里隔几秒问一次。
+
+    拿不到、不支持、出错一律 False，含义是「当作主人在场」。
+    """
+    try:
+        return bool(current().screen_locked())
+    except Exception:  # noqa: BLE001 - 检测失败不该影响主循环
+        log.debug("锁屏检测失败", exc_info=True)
+        return False
+
+
+def screen_off() -> bool:
+    """显示器是不是息屏了。纯查询，可以放在主循环里隔几秒问一次。
+
+    拿不到、不支持、出错一律 False，含义是「当作主人在场」。
+    """
+    try:
+        return bool(current().screen_off())
+    except Exception:  # noqa: BLE001 - 检测失败不该影响主循环
+        log.debug("息屏检测失败", exc_info=True)
+        return False
+
+
 def pet_window_flags():
     from PySide6.QtCore import Qt
 
@@ -74,10 +104,26 @@ def tune_window(widget) -> bool:
         return False
 
 
-def play_file(path: Path) -> bool:
-    """异步播放一个 wav 文件。失败只记日志，不抛异常。"""
+def clamp_volume(volume: float = 1.0) -> float:
+    """把音量收拾成 0 到 1 之间的数。不是数字、或是 NaN 就按 1.0（原声）。
+
+    音量来自用户手改的配置文件，什么样都可能；门面、各平台后端和 SoundPlayer
+    都用它，不会因为一个坏数字就没声或者炸掉。
+    """
     try:
-        return bool(current().play_file(Path(path)))
+        value = float(volume)
+    except (TypeError, ValueError):
+        return 1.0
+    if value != value:  # NaN
+        return 1.0
+    return min(1.0, max(0.0, value))
+
+
+def play_file(path: Path, volume: float = 1.0) -> bool:
+    """异步播放一个 wav 文件。volume 是 0 到 1 的音量，越界会被夹紧；
+    平台实现不了音量时照原声播放。失败只记日志，不抛异常。"""
+    try:
+        return bool(current().play_file(Path(path), clamp_volume(volume)))
     except Exception:  # noqa: BLE001
         log.debug("播放失败: %s", path, exc_info=True)
         return False
@@ -86,7 +132,7 @@ def play_file(path: Path) -> bool:
 def play_file_looping(path: Path, volume: float = 1.0) -> bool:
     """循环播放一个 wav，直到 stop_audio()。现在只给呼噜声用。失败只记日志。"""
     try:
-        return bool(current().play_file_looping(Path(path), volume))
+        return bool(current().play_file_looping(Path(path), clamp_volume(volume)))
     except Exception:  # noqa: BLE001
         log.debug("循环播放失败: %s", path, exc_info=True)
         return False

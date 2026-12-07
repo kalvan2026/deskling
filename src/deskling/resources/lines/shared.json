@@ -1,5 +1,5 @@
 {
-  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。",
+  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。",
   "zh": {
     "timed": {
       "morning": ["早安，屏幕亮啦", "刚开机，键帽还凉着"],
@@ -25,7 +25,15 @@
       "5": "你一抬手我就懂",
       "6": "这里就是我家啦"
     },
-    "bye": ["下次见啦~"]
+    "bye": ["下次见啦~"],
+    "care": {
+      "bedtime": ["这么晚了，早点睡吧", "夜深啦，眼睛歇一歇", "我先打个哈欠，你早点睡"],
+      "focus_end": ["忙完一阵啦？", "我在呢，慢慢来", "喝口水，歇歇眼睛"],
+      "return_nap": ["刚才打了个小盹", "眯了一小会儿"],
+      "return_slept": ["睡了{h}小时，精神啦"],
+      "return_sunset": ["刚才的日落好好看"],
+      "return_days": ["看了{n}次日落，你回来啦"]
+    }
   },
   "en": {
     "timed": {
@@ -52,6 +60,14 @@
       "5": "One gesture and I get you",
       "6": "This place is home now"
     },
-    "bye": ["See you next time~"]
+    "bye": ["See you next time~"],
+    "care": {
+      "bedtime": ["It's late — sleep soon?", "Late night… rest those eyes", "Yawn… I'll wait, sleep early"],
+      "focus_end": ["Done for now?", "I'm here, no rush", "Water break? Rest your eyes"],
+      "return_nap": ["Took a little nap", "Just dozed a bit"],
+      "return_slept": ["Slept {h}h, all refreshed"],
+      "return_sunset": ["The sunset was lovely"],
+      "return_days": ["Watched {n} sunsets, welcome back"]
+    }
   }
 }

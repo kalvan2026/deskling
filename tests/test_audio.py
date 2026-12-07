@@ -82,7 +82,7 @@ class Clock:
 
 def test_play_is_throttled_to_avoid_overlap(tmp_path, monkeypatch):
     played = []
-    monkeypatch.setattr(platform, "play_file", lambda path: played.append(path) or True)
+    monkeypatch.setattr(platform, "play_file", lambda path, volume=1.0: played.append(path) or True)
     clock = Clock()
     player = SoundPlayer(None, tmp_path / "res", None, clock=clock)
     (tmp_path / "res").mkdir()
@@ -97,7 +97,7 @@ def test_play_is_throttled_to_avoid_overlap(tmp_path, monkeypatch):
 
 
 def test_a_broken_backend_never_raises(tmp_path, monkeypatch):
-    def explode(path):
+    def explode(path, volume):
         raise RuntimeError("声卡炸了")
 
     monkeypatch.setattr(platform, "play_file", explode)
@@ -108,3 +108,66 @@ def test_a_broken_backend_never_raises(tmp_path, monkeypatch):
 
 def test_real_backend_does_not_raise_for_a_missing_file(tmp_path):
     assert platform.play_file(tmp_path / "nope.wav") in (True, False)
+    assert platform.play_file(tmp_path / "nope.wav", 0.5) in (True, False)
+
+
+# ---------------------------------------------------------------- 音量
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (1.0, 1.0),
+        (0.0, 0.0),
+        (0.37, 0.37),
+        (2.5, 1.0),  # 越界夹紧
+        (-1.0, 0.0),
+        ("0.5", 0.5),  # 配置文件里手写成字符串也认
+        ("loud", 1.0),  # 不是数字就按原声
+        (None, 1.0),
+        (float("nan"), 1.0),
+    ],
+)
+def test_volume_is_clamped(value, expected):
+    assert platform.clamp_volume(value) == expected
+    player = SoundPlayer(volume=value)
+    assert player.volume == expected
+    player.volume = value  # 中途改也一样夹
+    assert player.volume == expected
+
+
+def test_play_passes_the_volume_to_the_platform(tmp_path, monkeypatch):
+    played = []
+    monkeypatch.setattr(platform, "play_file", lambda path, volume: played.append(volume) or True)
+    (tmp_path / "res").mkdir()
+    (tmp_path / "res" / "cat.wav").write_bytes(b"x")
+    clock = Clock()
+    player = SoundPlayer(None, tmp_path / "res", None, clock=clock, volume=0.4)
+    assert player.play("cat") is True
+    clock.now = SoundPlayer.THROTTLE_SEC
+    player.volume = 0.25
+    assert player.play("cat") is True
+    clock.now = 2 * SoundPlayer.THROTTLE_SEC
+    player.volume = 3.0  # 越界的音量交给平台之前就夹好了
+    assert player.play("cat") is True
+    assert played == [pytest.approx(0.4), pytest.approx(0.25), 1.0]
+
+
+def test_muted_player_plays_nothing_and_keeps_the_throttle_free(tmp_path, monkeypatch):
+    played = []
+    monkeypatch.setattr(platform, "play_file", lambda path, volume: played.append(volume) or True)
+    (tmp_path / "res").mkdir()
+    (tmp_path / "res" / "cat.wav").write_bytes(b"x")
+    clock = Clock()
+    player = SoundPlayer(None, tmp_path / "res", None, clock=clock, volume=0.0)
+
+    assert player.play("cat") is False
+    assert played == []
+    player.volume = 1.0
+    assert player.play("cat") is True  # 刚才那声没占节流窗口，调回来马上就能叫
+    assert played == [1.0]
+
+
+def test_muted_player_does_not_synthesize_a_cache(tmp_path):
+    cache = tmp_path / "cache"
+    player = SoundPlayer(None, None, cache, volume=0.0)
+    assert player.play("cat") is False
+    assert not cache.exists()  # 静音的时候连缓存都不用生成

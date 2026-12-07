@@ -85,6 +85,11 @@ def opaque_span_row(img, y, alpha_floor=24):
         ("duck", "f", "held"),
         ("cat", "f", "fall"),
         ("duck", "m", "blink"),
+        ("cat", "m", "read"),
+        ("cat", "f", "nod"),
+        ("duck", "f", "hug"),
+        ("duck", "m", "yawn"),
+        ("cat", "f", "sweep"),
     ],
 )
 def test_flipped_frames_are_horizontal_mirrors(bank, cid, vid, state):

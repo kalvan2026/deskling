@@ -5,8 +5,10 @@
 
 存档里是 ``stats`` 一段::
 
-    {"days": {"2026-12-24": {"seconds": 3600.0, "pats": 3, "chats": 1}},
+    {"days": {"2026-12-24": {"seconds": 3600.0, "pats": 3, "chats": 1, "pomodoros": 2}},
      "shown_new_year": ["2027"]}
+
+``pomodoros`` 是那天陪你一起专注完成的番茄钟个数。
 
 ``shown_new_year`` 记着哪几年的陪伴卡已经弹过，所以跨年那张卡一年只会出现一次。
 """
@@ -33,13 +35,17 @@ class DayStat:
     seconds: float = 0.0
     pats: int = 0
     chats: int = 0
+    pomodoros: int = 0
 
     def to_dict(self) -> dict:
-        return {
+        out = {
             "seconds": round(float(self.seconds), 1),
             "pats": int(self.pats),
             "chats": int(self.chats),
         }
+        if self.pomodoros:
+            out["pomodoros"] = int(self.pomodoros)
+        return out
 
     @classmethod
     def from_dict(cls, data: object) -> DayStat:
@@ -54,6 +60,7 @@ class DayStat:
             seconds=float(number(data.get("seconds"), 0.0)),
             pats=int(number(data.get("pats"), 0)),
             chats=int(number(data.get("chats"), 0)),
+            pomodoros=int(number(data.get("pomodoros"), 0)),
         )
 
 
@@ -90,6 +97,9 @@ class CompanionStats:
     def record_chat(self, now: float) -> None:
         self._today(now).chats += 1
 
+    def record_pomodoro(self, now: float) -> None:
+        self._today(now).pomodoros += 1
+
     # ------------------------------------------------------------ 汇总
     def _days(self, year: str = "") -> Dict[str, DayStat]:
         if not year:
@@ -103,11 +113,18 @@ class CompanionStats:
         return round(self.seconds(year) / 3600.0, 1)
 
     def days_together(self, year: str = "") -> int:
-        """在一起待过的天数：那天有过陪伴，或者有过互动。"""
-        return sum(1 for d in self._days(year).values() if d.seconds > 0 or d.pats or d.chats)
+        """在一起待过的天数：那天有过陪伴、有过互动，或者一起专注过。"""
+        return sum(
+            1
+            for d in self._days(year).values()
+            if d.seconds > 0 or d.pats or d.chats or d.pomodoros
+        )
 
     def interactions(self, year: str = "") -> int:
         return sum(d.pats + d.chats for d in self._days(year).values())
+
+    def pomodoros(self, year: str = "") -> int:
+        return sum(d.pomodoros for d in self._days(year).values())
 
     def should_show_new_year_card(self, now: float) -> bool:
         """元旦那天要不要弹陪伴卡：一年只弹一次，弹出前先把账记上。"""
@@ -136,7 +153,7 @@ class CompanionStats:
         if isinstance(raw_days, Mapping):
             for k, v in raw_days.items():
                 stat = DayStat.from_dict(v)
-                if stat.seconds or stat.pats or stat.chats:
+                if stat.seconds or stat.pats or stat.chats or stat.pomodoros:
                     days[str(k)] = stat
         raw_shown = data.get("shown_new_year")
         shown = (

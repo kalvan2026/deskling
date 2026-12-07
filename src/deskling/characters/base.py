@@ -90,6 +90,9 @@ class Character:
     # 站立时头顶的位置（画面坐标）。节日配饰（圣诞帽）戴在这里；
     # 不填就不戴——第三方的角色没有登记落点，不能把帽子画到半空里去。
     hat_anchor: Optional[Tuple[float, float]] = None
+    # 头心的位置（画面坐标）。点头、仰头时头绕着它转，戴在头上的配饰（圣诞帽）
+    # 要跟着一起动，就得知道它在哪儿。不填的，配饰只跟着头上下挪。
+    head_pivot: Optional[Tuple[float, float]] = None
 
     def display_name(self, lang: str) -> str:
         """按语言取角色显示名；没这种语言就回退默认名。"""

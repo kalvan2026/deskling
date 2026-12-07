@@ -149,6 +149,9 @@ class Conversation:
         self.busy = False
         self.on_reply: Optional[Callable[[str, str], None]] = None
         self.on_fail: Optional[Callable[[str], None]] = None
+        # 你说的话要不要记下来（记忆提取）。在主线程里同步调用，必须很快；
+        # 它出错只记日志，绝不影响这一轮对话
+        self.on_ask: Optional[Callable[[str], None]] = None
         self._worker: Optional[AIWorker] = None
 
     @property
@@ -165,6 +168,11 @@ class Conversation:
                 self.on_fail(i18n.tr("chat_not_configured"))
             return False
         self.busy = True
+        if self.on_ask is not None:
+            try:
+                self.on_ask(text)
+            except Exception:  # noqa: BLE001 - 记不住也不能耽误对话
+                log.debug("记忆提取出错", exc_info=True)
         self.history.append({"role": "user", "content": text[:500]})
         worker = AIWorker(
             self.config.ai,

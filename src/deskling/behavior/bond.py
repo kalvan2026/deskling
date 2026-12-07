@@ -52,7 +52,8 @@ LEVELS: Tuple[BondLevel, ...] = (
 )
 
 # 各类来源：每次多少点、每天最多多少点（None 表示没有上限）。
-# 投喂和番茄钟是以后的功能，先把数额定下来，到时候直接用。
+# 投喂和番茄钟的数额先定在这里，但这两项目前都还没有接到加分上（做完番茄钟只记进
+# 陪伴统计）：陪伴不是比赛，先不加。
 SOURCES: Mapping[str, Tuple[int, Optional[int]]] = {
     "accompany": (1, None),
     "pat": (2, 40),

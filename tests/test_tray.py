@@ -90,11 +90,28 @@ def test_icon_follows_the_character_and_variant(qapp, monkeypatch):
 
 # ---------------------------------------------------------------- 菜单
 def build_tray(state):
+    """按 ``state`` 里有的键接线：只写了 hidden / muted 就是最朴素的托盘；
+    写了 focus / pomodoro / festivals，对应的菜单项才出现。"""
     calls = []
 
     def record(name):
         return lambda *args: calls.append((name,) + args)
 
+    extra = {}
+    if "character" in state:
+        extra.update(character=state["character"], variant=state.get("variant"))
+    if "focus" in state:
+        extra.update(toggle_focus=record("focus"), is_focus=lambda: state["focus"])
+    if "pomodoro" in state:
+        extra.update(
+            toggle_pomodoro=record("pomodoro"),
+            pomodoro_active=lambda: state["pomodoro"],
+            pomodoro_remaining=lambda: state.get("remaining", 0),
+        )
+    if "festivals" in state:
+        extra.update(
+            toggle_festivals=record("festivals"), festivals_enabled=lambda: state["festivals"]
+        )
     tray = TrayIcon(
         is_hidden=lambda: state["hidden"],
         set_hidden=record("hidden"),
@@ -103,8 +120,18 @@ def build_tray(state):
         toggle_chat=record("chat") if state.get("chat", True) else None,
         open_settings=record("settings") if state.get("settings", True) else None,
         quit_app=record("quit"),
+        **extra,
     )
     return tray, calls
+
+
+def full_state(**overrides):
+    """专注模式、番茄钟、节日模式都接上的状态。"""
+    state = dict(
+        hidden=False, muted=False, focus=False, pomodoro=False, remaining=0, festivals=True
+    )
+    state.update(overrides)
+    return state
 
 
 def items(tray):
@@ -153,6 +180,243 @@ def test_a_single_click_pops_up_the_menu(qapp, monkeypatch):
     assert len(popped) == 1
     tray.activated.emit(QSystemTrayIcon.Context)  # 右键由系统自己处理，不归我们管
     assert len(popped) == 1
+
+
+# ---------------------------------------------------------------- 托盘里的专注 / 番茄钟 / 节日
+def test_tray_offers_the_modes_once_they_are_wired(qapp):
+    tray, _calls = build_tray(full_state(remaining=1505))
+    tray._rebuild_menu()
+    menu = items(tray)
+    assert list(menu) == [
+        "先藏一会儿",
+        "和它说话",
+        "叫声",
+        "专注模式",
+        "开始番茄钟",
+        "节日模式",
+        "设置…",
+        "退出",
+    ]
+    assert menu["专注模式"].isCheckable() and not menu["专注模式"].isChecked()
+    assert menu["节日模式"].isCheckable() and menu["节日模式"].isChecked()
+    assert not menu["开始番茄钟"].isCheckable()  # 没开始：文案里不带剩余时间
+
+
+def test_tray_modes_follow_the_current_state_and_reach_their_callbacks(qapp):
+    state = full_state(remaining=1505)
+    tray, calls = build_tray(state)
+    tray._rebuild_menu()
+    state.update(focus=True, pomodoro=True)
+    tray._rebuild_menu()  # 每次弹出前现搭：勾和文案都是此刻的
+    menu = items(tray)
+    assert menu["专注模式"].isChecked()
+    assert "停止番茄钟（还剩 25:05）" in menu
+    menu["专注模式"].trigger()  # 勾着的被点一下 → 关
+    menu["停止番茄钟（还剩 25:05）"].trigger()
+    menu["节日模式"].trigger()  # 勾着的被点一下 → 关
+    assert calls == [("focus", False), ("pomodoro",), ("festivals", False)]
+
+
+def test_the_tray_menu_can_also_start_things(qapp):
+    state = full_state(focus=True, festivals=False)
+    tray, calls = build_tray(state)
+    tray._rebuild_menu()
+    menu = items(tray)
+    menu["专注模式"].trigger()  # 勾着的被点一下 → 关
+    menu["节日模式"].trigger()  # 没勾的被点一下 → 开
+    menu["开始番茄钟"].trigger()
+    assert calls == [("focus", False), ("festivals", True), ("pomodoro",)]
+
+
+def test_tray_setters_are_harmless_when_nothing_is_wired(qapp):
+    tray, _calls = build_tray(dict(hidden=False, muted=False))
+    tray.set_focus(True)
+    tray.set_pomodoro(True, 90)
+    tray.set_festivals(True)
+    tray.refresh_menu()
+    assert list(items(tray)) == ["先藏一会儿", "和它说话", "叫声", "设置…", "退出"]
+    tray.set_focus(False)
+    tray.set_pomodoro(False)
+    tray.set_festivals(False)
+
+
+def test_set_pomodoro_and_set_festivals_refresh_the_menu(qapp):
+    """只接了开关回调、没有「现在是什么状态」的回调：状态靠 set_* 推过来。"""
+    calls = []
+    tray = TrayIcon(
+        is_hidden=lambda: False,
+        set_hidden=lambda hidden: None,
+        is_muted=lambda: False,
+        set_muted=lambda muted: None,
+        quit_app=lambda: None,
+        toggle_pomodoro=lambda: calls.append("pomodoro"),
+        toggle_festivals=lambda on: calls.append(on),
+    )
+    tray.refresh_menu()
+    assert "开始番茄钟" in items(tray) and not items(tray)["节日模式"].isChecked()
+    tray.set_pomodoro(True, 1505)
+    assert "停止番茄钟（还剩 25:05）" in items(tray)
+    tray.set_pomodoro(True, -3)  # 负数当 0
+    assert "停止番茄钟（还剩 00:00）" in items(tray)
+    tray.set_pomodoro(False, 1505)  # 停了：剩余时间没意义了
+    assert "开始番茄钟" in items(tray)
+    tray.set_festivals(True)
+    assert items(tray)["节日模式"].isChecked()
+    items(tray)["开始番茄钟"].trigger()
+    assert calls == ["pomodoro"]
+
+
+def test_set_focus_swaps_the_icon_and_explains_itself_in_the_tooltip(qapp, monkeypatch):
+    made = []
+    real = tray_module.make_icon
+
+    def record(awake, character=None, variant=None, focus=False):
+        made.append(focus)
+        return real(awake, character, variant, focus)
+
+    monkeypatch.setattr(tray_module, "make_icon", record)
+    tray, _calls = build_tray(dict(hidden=False, muted=False))
+    plain = tray.icon()
+    assert tray.toolTip() == "Deskling"
+    made.clear()
+
+    tray.set_focus(True)
+    assert made == [True]
+    assert tray.icon().pixmap(44).toImage() != plain.pixmap(44).toImage()  # 角上多了一枚小书
+    assert tray.toolTip() == "Deskling · 专注模式：它在一旁安静陪着"
+    tray.set_focus(True)
+    assert made == [True]  # 状态没变就不重画
+    tray.set_focus(False)
+    assert made == [True, False]
+    assert tray.icon().pixmap(44).toImage() == plain.pixmap(44).toImage()
+    assert tray.toolTip() == "Deskling"
+
+
+def test_the_focus_callback_wins_over_a_pushed_state(qapp, monkeypatch):
+    """接了 is_focus：以它为准。推过来的值只当「变了，去问一下」的提醒，
+    头像、提示语、菜单里的勾不会各说各的。"""
+    made = []
+    real = tray_module.make_icon
+    monkeypatch.setattr(
+        tray_module,
+        "make_icon",
+        lambda awake, character=None, variant=None, focus=False: (
+            made.append(focus) or real(awake, character, variant, focus)
+        ),
+    )
+    state = full_state(focus=False)
+    tray, _calls = build_tray(state)
+    assert made == [False]  # 一上来就问过一遍
+    made.clear()
+
+    tray.set_focus(True)  # 推过来「开了」，回调说没在专注：不算
+    assert made == [] and tray.toolTip() == "Deskling"
+    state["focus"] = True
+    tray._rebuild_menu()  # 弹出之前现问：这才对上
+    assert made == [True]
+    assert items(tray)["专注模式"].isChecked()
+    assert tray.toolTip().endswith("安静陪着")
+    tray.set_focus(False)  # 推过来「关了」，回调说还在专注：也不算
+    assert made == [True]
+    state["focus"] = False
+    tray._rebuild_menu()
+    assert made == [True, False]
+    assert tray.toolTip() == "Deskling" and not items(tray)["专注模式"].isChecked()
+
+
+def test_a_tray_born_in_focus_mode_says_so_from_the_start(qapp):
+    """开着的时候就已经在专注模式里：头像和提示语从构造那一刻起就是对的。"""
+    tray, _calls = build_tray(full_state(focus=True))
+    assert tray.toolTip() == "Deskling · 专注模式：它在一旁安静陪着"
+    assert tray.icon().pixmap(44).toImage() == make_icon(True, focus=True).pixmap(44).toImage()
+    tray._rebuild_menu()
+    assert items(tray)["专注模式"].isChecked()
+
+
+def test_focus_survives_sleep_and_character_changes(qapp):
+    tray, _calls = build_tray(full_state(focus=True, character="duck"))
+    tray._rebuild_menu()
+    focused_duck = tray.icon().pixmap(44).toImage()
+    tray.set_awake(False)
+    assert tray._focus is True  # 睡着了也还在专注模式里
+    tray.set_awake(True)
+    assert tray.icon().pixmap(44).toImage() == focused_duck
+    tray.set_character("cat")
+    assert (
+        tray.icon().pixmap(44).toImage()
+        == make_icon(True, "cat", None, focus=True).pixmap(44).toImage()
+    )
+
+
+def test_tray_modes_speak_english(qapp):
+    from deskling.core import i18n
+
+    tray, _calls = build_tray(full_state(focus=True, pomodoro=True, remaining=65))
+    i18n.set_language("en")
+    try:
+        tray._rebuild_menu()
+        assert list(items(tray)) == [
+            "Hide for a while",
+            "Talk to it",
+            "Sounds",
+            "Focus mode",
+            "Stop Pomodoro (01:05 left)",
+            "Seasonal touches",
+            "Settings…",
+            "Quit",
+        ]
+        assert items(tray)["Focus mode"].isChecked()
+        assert tray.toolTip() == "Deskling · Focus mode: it's keeping you quiet company"
+    finally:
+        i18n.set_language("zh")
+
+
+# ---------------------------------------------------------------- 专注角标
+def test_focus_icon_differs_from_the_plain_one_in_every_size(qapp):
+    plain, focused = make_icon(True), make_icon(True, focus=True)
+    assert {size.height() for size in focused.availableSizes()} == {s * SCALE for s in SIZES}
+    for size in SIZES:
+        assert plain.pixmap(size).toImage() != focused.pixmap(size).toImage()
+        image = focused.pixmap(size).toImage()
+        assert image == focused.pixmap(size).toImage()  # 同一个尺寸每次画得一样
+
+
+def test_focus_badge_sits_in_the_bottom_left_corner(qapp):
+    """角标压在头像左下角：那一小块被改动了，其余三个角的原样没动。
+
+    左下角是看了两只内置角色定的：右上角有耳朵，右下角压着鸭子的嘴，左上是蝴蝶结。
+    """
+    for character in ("cat", "duck"):
+        plain = make_icon(True, character, "f").pixmap(44).toImage()
+        focused = make_icon(True, character, "f", focus=True).pixmap(44).toImage()
+        assert plain.size() == focused.size()
+        width, height = plain.width(), plain.height()
+        side = max(width, height)
+        third = side // 3
+        for box in (  # 左上、右上、右下
+            (0, 0, third, third),
+            (width - third, 0, third, third),
+            (width - third, height - third, third, third),
+        ):
+            assert plain.copy(*box) == focused.copy(*box), (character, box)
+        badge_box = (0, height - int(side * 0.5), int(side * 0.5), int(side * 0.5))
+        assert plain.copy(*badge_box) != focused.copy(*badge_box)
+
+
+def test_focus_badge_has_an_outline_and_a_book_in_contrasting_ink(qapp):
+    """角标是一枚奶油色的小圆牌加一本深色的小书：菜单栏的底色是深是浅都看得见。"""
+    from PySide6.QtCore import QSize
+
+    image = make_icon(True, focus=True).pixmap(QSize(44 * SCALE, 44 * SCALE)).toImage()
+    opaque = [
+        (image.pixel(x, y) & 0xFFFFFF)
+        for y in range(image.height())
+        for x in range(image.width())
+        if (image.pixel(x, y) >> 24) == 255
+    ]
+    assert tray_module.BADGE_FILL.lstrip("#") in {f"{c:06x}" for c in opaque}  # 圆牌的底
+    assert tray_module.BADGE_INK.lstrip("#") in {f"{c:06x}" for c in opaque}  # 小书的颜色
+    assert tray_module.BADGE_EDGE.lstrip("#") in {f"{c:06x}" for c in opaque}  # 那圈暖褐的边
 
 
 # ---------------------------------------------------------------- 右键菜单里的设置入口

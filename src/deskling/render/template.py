@@ -18,7 +18,7 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
 from deskling.layout import GROUND, SW, WALK_AMP
-from deskling.render.parts import BOW_PINK, blush, bow, collar, eye, lashes
+from deskling.render.parts import BOW_PINK, GRIP, blush, bow, collar, eye, lashes
 from deskling.render.primitives import ell, no_pen, outline_ell, pen
 
 # palette 的公共键。资源包 colors 里出现别的键会被忽略并记一条说明。
@@ -176,6 +176,9 @@ def make_draw(t: Template):
         face_x = cx + (rx * 0.6 if lying else rx * 0.38)
         face_y = cy - ry * 0.15 if lying else cy + t.params["eye_dy"]
         face_y = min(max(face_y, cy - ry * 0.7), cy + ry * 0.5)
+        drop = o.get("head_dy", 0.0)  # 点头 / 低头: 团子没有分开的头, 就让整张脸下沉
+        if drop:
+            face_y += drop
         ex = t.params["eye_dx"] * (0.8 if lying else 1.0)
         gaze = o.get("gaze")
         eye(
@@ -209,13 +212,18 @@ def make_draw(t: Template):
         if "bow" in decor:
             bow(p, cx, cy - ry - 1, 7.0, BOW_PINK, pal["out"], ang=-8)
 
-        _mouth(p, t.mouth, face_x, face_y, pal)
+        _mouth(p, t.mouth, face_x, face_y, pal, o.get("gape", 0.0))
 
     return draw
 
 
-def _mouth(p: QPainter, mouth: str, face_x: float, face_y: float, pal) -> None:
+def _mouth(p: QPainter, mouth: str, face_x: float, face_y: float, pal, gape: float = 0.0) -> None:
     my = face_y + 10.5
+    if gape > 0.0:  # 打哈欠: 张开一个椭圆口
+        pen(p, pal["out"], 1.5)
+        p.setBrush(QColor(*pal["eye"]))
+        ell(p, face_x, my + 1.0 + 2.0 * gape, 1.6 + 3.2 * gape, 1.4 + 3.6 * gape)
+        return
     if mouth == "dot":  # 吃惊的小圆嘴
         no_pen(p)
         p.setBrush(QColor(*pal["eye"]))
@@ -253,7 +261,16 @@ def _feet(o: dict, rx: float):
     if style == "kick":  # 跳舞：一只脚踢起来
         kick = max(0.0, math.sin(phase))
         return [(62 - span + kick * 12, ground - kick * 6), (62 + span, ground)]
-    return [(62 - span, ground), (62 + span, ground)]  # stand
+    reach = o.get("reach", 0.0)  # 前伸（拥抱 / 扫尘）：两只脚一起往前抬
+    if reach > 0.0:
+        # 靠脸的那只落在道具的握点上（身子特别宽时往外挪一点，别埋进自己身体里）；
+        # 另一只抬到身子底下，被身体挡住，看上去就是「把脚伸了出去」
+        front = max(GRIP[0], 62.0 + rx - 4.0)
+        return [
+            (62 - span + 10.0 * reach, ground - 8.0 * reach),
+            (62 + span + (front - 62.0 - span) * reach, ground + (GRIP[1] - ground) * reach),
+        ]
+    return [(62 - span, ground), (62 + span, ground)]  # stand（sit 也是它：团子没有腿可收）
 
 
 def hat_anchor(t: Template) -> Tuple[float, float]:

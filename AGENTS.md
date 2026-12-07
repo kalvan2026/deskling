@@ -13,8 +13,9 @@
 | 命令 | 作用 |
 |---|---|
 | `./run.sh` | 启动桌宠（源码运行） |
-| `make test` | 全部测试，几秒钟 |
-| `make lint` | ruff 检查、格式校验和敏感信息扫描，CI 的标准 |
+| `make test` | 全部测试，半分钟左右 |
+| `make test-fast` | 只跑不依赖窗口的那部分，几秒 |
+| `make lint` | ruff 检查、格式校验、敏感信息扫描和剧情校验，CI 的标准 |
 | `make secrets` | 只跑敏感信息扫描（密钥、个人邮箱、本地路径） |
 | `make format` | 自动修掉能修的，并格式化 |
 | `make preview` | 所有动画帧渲染到 `build/preview.png` |
@@ -26,6 +27,8 @@
 | 想做什么 | 去哪里 |
 |---|---|
 | 行为、手感、作息 | `behavior/sim.py` |
+| 它什么时候说话、什么时候不打扰 | `behavior/respond.py`（只有这一处答案） |
+| 剧情和节日的内容 | `resources/stories/`、`resources/festivals.json`，都是纯数据 |
 | 加一只宠物、换配色、改台词 | `characters/<角色>.py` |
 | 气泡、输入框、设置窗口 | `ui/`，数值和 `docs/design/DESIGN.md` 对齐 |
 | 系统差异（窗口、叫声、开机自启） | `platform/<系统>.py` |
@@ -37,10 +40,11 @@
 
 每次都要做到：
 
-1. **行为逻辑只在 `behavior/sim.py`。** 画面只读它。动它之前先 `make trace`，
+1. **行为逻辑只在 `behavior/` 里，`sim.py` 是中心。** 画面只读它。动它之前先 `make trace`，
    改完用 `scripts/behavior_trace.py compare` 比改前改后，每一处差异都要能解释。
 2. **改了绘制就 `make preview`**，亲眼看那张对照图。
-3. **测试和 lint 必须过。** `make test && make lint`。不新增第三方依赖。测试不联网、不碰真实的主目录。
+3. **测试和 lint 必须过。** `make test && make lint`（里面有剧情校验）。不新增第三方依赖。
+   测试不联网、不碰真实的主目录。
 4. **隐私红线。** 不记录按键内容、鼠标轨迹、屏幕内容、窗口标题。
    不联网，除非是为了用户已经开启的功能。
 5. **台词不超过 14 个字。** 不催、不责怪、不卖惨。说具体的，不说空话。

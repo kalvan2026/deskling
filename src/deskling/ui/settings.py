@@ -1,7 +1,7 @@
-"""设置窗口：像 macOS 系统设置那样组织——左边分类导航（常规 / 作息 / AI 对话），
-右边一行一行「左标签、右控件」。没有保存按钮：任何一项改动立刻写进
-config.json 并应用（文本框在回车或失焦时落盘，数字框的连续点按会在半秒内
-聚成一次写）。保存的反馈放在窗口底部的状态条里，出错也在那里说清楚。
+"""设置窗口：像 macOS 系统设置那样组织——左边分类导航（常规 / 作息 / 陪伴 / 记忆 /
+AI 对话 / 资源包），右边一行一行「左标签、右控件」。没有保存按钮：任何一项改动
+立刻写进 config.json 并应用（文本框在回车或失焦时落盘，数字框的连续点按会在
+半秒内聚成一次写）。保存的反馈放在窗口底部的状态条里，出错也在那里说清楚。
 
 观感是设计提案里的 B 方向（build/ui-proposals.html）：暖白侧栏、白内容区、
 细分隔的行、暖橘做唯一的动作色。开关和侧栏导航是自绘的（三个平台长得
@@ -9,18 +9,23 @@ config.json 并应用（文本框在回车或失焦时落盘，数字框的连�
 
 按「Configure 面」的规矩做：低装饰、信息摆整齐、保存状态清楚。状态切换有
 连续过渡（docs/design/PRINCIPLES.md）：开关的圆点滑动 160 毫秒，随时可打断。
+
+保存时以打开窗口那一刻的配置为底（``settings_values``），只拿界面上的值去盖
+对应的键：以后配置里多了一项、界面还没跟上，它也不会被默认值悄悄冲掉。
 """
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import (
     QAbstractAnimation,
     QEasingCurve,
+    QEvent,
     QPoint,
     QPropertyAnimation,
     QRect,
@@ -28,6 +33,7 @@ from PySide6.QtCore import (
     QSize,
     Qt,
     QThread,
+    QTime,
     QTimer,
     QVariantAnimation,
     Signal,
@@ -35,6 +41,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QAction, QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QAbstractSpinBox,
     QButtonGroup,
     QComboBox,
     QDialog,
@@ -43,10 +50,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
+    QSlider,
     QSpinBox,
     QStackedWidget,
+    QTimeEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -57,7 +68,7 @@ from deskling.ai.client import AIError, chat_completion
 from deskling.core import i18n, paths
 from deskling.core.config import (
     AppConfig,
-    config_from_values,
+    config_from_dict,
     load_config,
     settings_values,
     write_config,
@@ -70,13 +81,42 @@ log = logging.getLogger(__name__)
 
 # (新配置, 是否静音)。任何一项改动落盘之后调用，让正在运行的桌宠立刻按新设置来。
 OnSave = Callable[[AppConfig, bool], None]
+# 记忆页的三个回调：(id, 类型, 内容) 的列表、忘掉一条、全部忘掉。记忆不在配置里，
+# 由调用方给它：窗口只管显示和转达，不知道存在哪。
+MemoryList = Callable[[], Sequence[Tuple[str, str, str]]]
+MemoryForget = Callable[[str], None]
+MemoryClear = Callable[[], None]
 
 PAGE_WIDTH = 640
 SIDEBAR_WIDTH = 184
-# 侧栏自己的内容（小像 + 四个分类）需要的最小高度
-SIDEBAR_MIN = 300
+# 侧栏自己的内容（小像 + 六个分类）需要的最小高度
+SIDEBAR_MIN = 350
 # 窗口高度跟当前页走，再矮也不低于这个值，免得换页时跳得太狠
 MIN_WINDOW_HEIGHT = 420
+
+# 侧栏的分类，从上到下。页面的顺序必须和它一致（内容区用同一个下标取页）。
+NAV_ITEMS = (
+    ("tab_general", "⚙️"),
+    ("tab_rhythm", "⏱️"),
+    ("tab_company", "🍵"),
+    ("tab_memory", "🧠"),
+    ("tab_ai", "💬"),
+    ("tab_packs", "🧩"),
+)
+
+# 免打扰时段刚打开、又还没存过时间时给的建议值；就寝时间在读不出存好的值时兜底
+QUIET_DEFAULT = ("22:00", "08:00")
+BEDTIME_FALLBACK = ("23:30", "00:30")
+FIELD_WIDTH = 84  # 数字框、时间框的统一宽度，右缘才对得齐
+SLIDER_WIDTH = 132  # 音量滑块的长度
+MEMORY_LIST_MAX = 264  # 记忆列表最高这么高，再多的在列表里滚
+# 记忆的类型 -> 行首那枚类型小牌的词条
+MEMORY_KIND_KEYS = {
+    "name": "memory_kind_name",
+    "todo": "memory_kind_todo",
+    "preference": "memory_kind_preference",
+    "fact": "memory_kind_fact",
+}
 
 # 配色与 DESIGN.md 对齐：暖白纸面 + 白内容区 + 橘色做唯一的动作色
 SURFACE = "#fbf6f0"  # 窗口/侧栏底色（colors.surface）
@@ -123,7 +163,7 @@ QLabel#sect {{
     font-weight: 600;
     letter-spacing: 0.3px;
 }}
-QLineEdit, QSpinBox, QComboBox {{
+QLineEdit, QSpinBox, QTimeEdit, QComboBox {{
     font-size: 13px;
     background-color: #ffffff;
     color: {INK};
@@ -133,8 +173,28 @@ QLineEdit, QSpinBox, QComboBox {{
     min-height: 22px;
     selection-background-color: #ffd9b0;
 }}
-QLineEdit:hover, QSpinBox:hover, QComboBox:hover {{ border-color: #e8c79a; }}
-QLineEdit:focus, QSpinBox:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
+QLineEdit:hover, QSpinBox:hover, QTimeEdit:hover, QComboBox:hover {{ border-color: #e8c79a; }}
+QLineEdit:focus, QSpinBox:focus, QTimeEdit:focus, QComboBox:focus {{ border-color: {ACCENT}; }}
+/* 置灰：总开关关掉时，它底下那几行连同标签一起淡下去 */
+QLineEdit:disabled, QSpinBox:disabled, QTimeEdit:disabled, QComboBox:disabled {{
+    color: {HINT};
+    background-color: #fbf8f4;
+    border-color: #f0e8dd;
+}}
+QLabel:disabled {{ color: {HINT}; }}
+QPushButton:disabled {{ color: {HINT}; background-color: #fbf8f4; border-color: #f0e8dd; }}
+/* 记忆的类型标签：一枚奶油色的小圆牌，只有这一处用它 */
+QLabel#tag {{
+    background-color: #fff0de;
+    color: #8a6446;
+    border: 1px solid #f5dcc2;
+    border-radius: 9px;
+    padding: 0 7px;
+    font-size: 11px;
+}}
+QLabel#tag:disabled {{ background-color: #f6f1ea; color: {HINT}; border-color: #ece4d8; }}
+QScrollArea {{ background: transparent; border: none; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox QAbstractItemView {{
     background-color: #ffffff;
@@ -158,6 +218,23 @@ QPushButton {{
 QPushButton:hover {{ background-color: #fff3e2; border-color: {ACCENT}; }}
 QPushButton:pressed {{ background-color: #ffe8cb; }}
 QPushButton:checked {{ background-color: #ffe8cb; border-color: {ACCENT}; }}
+/* 音量滑块的轨道和把手按主题配色画。系统的滑块在深色外观下轨道是半透明的浅色，
+   落在这块白底上就看不见了（只剩一枚悬空的圆把手）；这样画三个平台、深浅外观都看得见 */
+QSlider::groove:horizontal {{
+    height: 4px;
+    background: {SWITCH_OFF};
+    border-radius: 2px;
+}}
+QSlider::sub-page:horizontal {{ background: {ACCENT}; border-radius: 2px; }}
+QSlider::handle:horizontal {{
+    width: 16px;
+    height: 16px;
+    margin: -6px 0;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid {SWITCH_OFF};
+}}
+QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {{ border-color: {ACCENT}; }}
 QToolButton#nav {{
     background: transparent;
     border: none;
@@ -231,6 +308,112 @@ class _Switch(QAbstractButton):
         p.end()
 
 
+def _page_of(tab_key: str) -> int:
+    """某个分类在内容区的下标（和侧栏用的是同一份顺序）。"""
+    return next(i for i, (key, _emoji) in enumerate(NAV_ITEMS) if key == tab_key)
+
+
+def _parse_hhmm(text: str) -> Optional[QTime]:
+    """把 "23:30" / "9:05" 读成时刻；读不了返回 None。"""
+    for fmt in ("HH:mm", "H:mm"):
+        moment = QTime.fromString(str(text or "").strip(), fmt)
+        if moment.isValid():
+            return moment
+    return None
+
+
+class _TimeEdit(QTimeEdit):
+    """24 小时制的时间框（HH:mm）：没有上下小箭头，直接键入、滚轮、方向键。
+
+    分钟一档一刻钟——就寝时间、免打扰时段用不着精确到一分。小时到 23 再往上
+    回到 0：它填的是一天里的时刻，不是一段时长。
+    """
+
+    STEP = 15
+
+    def __init__(self, moment: QTime, parent=None) -> None:
+        super().__init__(moment, parent)
+        self.setDisplayFormat("HH:mm")
+        self.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.setWrapping(True)
+        self.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.setFixedWidth(FIELD_WIDTH)
+
+    def hhmm(self) -> str:
+        """配置里存的样子："HH:mm"。"""
+        return self.time().toString("HH:mm")
+
+    def stepBy(self, steps: int) -> None:
+        section = QTimeEdit.Section.MinuteSection
+        if self.currentSection() != section:
+            super().stepBy(steps)
+            return
+        total = self.time().hour() * 60 + self.time().minute()
+        if steps > 0:
+            total = (total // self.STEP + steps) * self.STEP
+        else:
+            total = -((-total // self.STEP - steps) * self.STEP)  # 向下落到上一档
+        total %= 24 * 60
+        self.setTime(QTime(total // 60, total % 60))
+        self.setCurrentSection(section)
+
+
+class _MemoryList(QScrollArea):
+    """记忆列表的滚动框：高度跟着内容走，最多 ``MAX``，再多的在框里滚，
+    免得记的东西一多，设置窗口被撑到比屏幕还高。"""
+
+    MAX = MEMORY_LIST_MAX
+
+    def __init__(self, on_resized: Callable[[], None], parent=None) -> None:
+        super().__init__(parent)
+        self._on_resized = on_resized
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.box = QVBoxLayout()
+        self.box.setContentsMargins(0, 0, 0, 0)
+        self.box.setSpacing(0)
+        holder = QWidget()
+        holder.setLayout(self.box)
+        self.setWidget(holder)
+
+    def fit_height(self) -> None:
+        """按现在的宽度和内容定高度。内容换了、视口变了宽之后都要叫一次。"""
+        body = self.widget()
+        if body is None:
+            return
+        self.box.activate()
+        if body.hasHeightForWidth():
+            height = body.heightForWidth(self.viewport().width())
+        else:
+            height = body.sizeHint().height()
+        self.setFixedHeight(min(height, self.MAX))
+        self._on_resized()
+
+    def viewportEvent(self, event) -> bool:
+        handled = super().viewportEvent(event)
+        if event.type() == QEvent.Type.Resize:
+            self.fit_height()  # 变宽了，换行的地方会变，高度得重算
+        return handled
+
+
+def _confirm(parent: QWidget, title_key: str, text_key: str, confirm_key: str) -> bool:
+    """两颗按钮的确认框：一颗「取消」，一颗是那件要确认的事。回车和 Esc 都算取消。
+
+    按钮的文字走 i18n 而不用 Qt 自带的 Yes/No：那两颗不会跟着界面语言换。
+    """
+    box = QMessageBox(parent)
+    box.setIcon(QMessageBox.Icon.Question)
+    box.setWindowTitle(i18n.tr(title_key))
+    box.setText(i18n.tr(text_key))
+    cancel = box.addButton(i18n.tr("cancel"), QMessageBox.ButtonRole.RejectRole)
+    confirm = box.addButton(i18n.tr(confirm_key), QMessageBox.ButtonRole.AcceptRole)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    return box.clickedButton() is confirm
+
+
 class PingWorker(QThread):
     """「测试连接」：真的向模型发一句很短的话，只报通不通，不展示回复内容。"""
 
@@ -268,16 +451,26 @@ class SettingsDialog(QDialog):
         variant: Optional[str] = None,
         companion: Optional[Callable[[], Optional[Tuple[str, int, float]]]] = None,
         show_card: Optional[Callable[[], None]] = None,
+        memories: MemoryList = None,
+        forget_memory: MemoryForget = None,
+        clear_memories: MemoryClear = None,
         parent=None,
     ) -> None:
         """
         ``companion`` 返回此刻的相伴情况 (阶段名, 在一起几天, 陪着几小时)，用来在
         「常规」页显示一行；``show_card`` 打开陪伴卡。不传就不显示这一行。
+
+        ``memories`` 返回它记住的事 [(id, 类型, 内容), ...]，类型是 name / todo /
+        preference / fact；``forget_memory(id)`` 忘掉一条，``clear_memories()`` 全部忘掉。
+        三个都不传，记忆页就只剩开关和说明，不出列表。
         """
         super().__init__(parent)
         self._home = Path(home)
         self._companion = companion
         self._show_card = show_card
+        self._memories_fn = memories
+        self._forget_memory = forget_memory
+        self._clear_memories = clear_memories
         self._original = config
         self._on_save = on_save
         self._diagnose = diagnose
@@ -302,12 +495,18 @@ class SettingsDialog(QDialog):
         self.setFont(ui_font(13))
         self.setStyleSheet(STYLE)
 
+        # 页面顺序和侧栏的 NAV_ITEMS 一一对应：内容区和侧栏用同一个下标。
+        # 内容区和状态条先建好：记忆列表一变高就会回来收窗口高度，那两样得已经在
         content = QStackedWidget()
+        self._content = content
+        self._statusbar = self._status_bar()
         content.addWidget(self._general_page(config, muted))
         content.addWidget(self._rhythm_page(config))
+        content.addWidget(self._company_page(config))
+        content.addWidget(self._memory_page(config))
         content.addWidget(self._ai_page(config))
         content.addWidget(self._packs_page(config))
-        self._content = content
+        self._memory_page_index = _page_of("tab_memory")
 
         side, nav_group = self._sidebar(character, variant)
         nav_group.idClicked.connect(content.setCurrentIndex)
@@ -321,7 +520,7 @@ class SettingsDialog(QDialog):
         body.addWidget(side)
         body.addWidget(content, 1)
         root.addLayout(body, 1)
-        root.addWidget(self._status_bar())
+        root.addWidget(self._statusbar)
         self._content.currentChanged.connect(self._on_page_switched)
 
         self.setFixedWidth(PAGE_WIDTH)
@@ -331,7 +530,7 @@ class SettingsDialog(QDialog):
     def _sidebar(
         self, character: Optional[str], variant: Optional[str]
     ) -> Tuple[QWidget, QButtonGroup]:
-        """左侧栏：桌宠的小像和名字，下面四个分类。选中态是一颗会滑过去的胶囊。"""
+        """左侧栏：桌宠的小像和名字，下面是几个分类。选中态是一颗会滑过去的胶囊。"""
         side = QFrame(objectName="side")
         side.setFixedWidth(SIDEBAR_WIDTH)
         box = QVBoxLayout(side)
@@ -366,9 +565,7 @@ class SettingsDialog(QDialog):
 
         group = QButtonGroup(self)
         group.setExclusive(True)
-        for i, (key, emoji) in enumerate(
-            (("tab_general", "⚙️"), ("tab_rhythm", "⏱️"), ("tab_ai", "💬"), ("tab_packs", "🧩"))
-        ):
+        for i, (key, emoji) in enumerate(NAV_ITEMS):
             btn = QToolButton(objectName="nav")
             btn.setIcon(icons.emoji_icon(emoji))
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -456,8 +653,9 @@ class SettingsDialog(QDialog):
         if fade:  # 「已保存」闪完回到默认，也走一遍 150ms 淡入，不瞬跳
             self._fade_in_status()
 
-    def _flash_saved(self) -> None:
-        self._status.setText(i18n.tr("status_saved"))
+    def _flash_saved(self, message: Optional[str] = None) -> None:
+        """状态条上闪一下。默认是「已保存」；删记忆这类不落盘的事，换一句自己的话。"""
+        self._status.setText(message or i18n.tr("status_saved"))
         self._status.setStyleSheet("color: #3e6b46; font-size: 12px;")
         self._fade_in_status()  # 快速淡入一下，让「已保存」被看见又不抢戏
         self._saved_flash.start(SAVED_FLASH_MS)
@@ -503,20 +701,24 @@ class SettingsDialog(QDialog):
         for row in rows:
             box.addWidget(row)
 
-    def _row(self, label_key: str, ctl: QWidget, *, hint_key: Optional[str] = None) -> QFrame:
-        """一行：左标签（可带说明小字），右控件。控件右缘对齐到同一条线。"""
+    @staticmethod
+    def _bare_row() -> Tuple[QFrame, QHBoxLayout]:
+        """一行的外壳：底下一道细分隔，上下各留 7px。"""
         frame = QFrame(objectName="row")
         row = QHBoxLayout(frame)
         row.setContentsMargins(0, 7, 0, 7)
+        return frame, row
+
+    def _row(self, label_key: str, ctl: QWidget, *, hint_key: Optional[str] = None) -> QFrame:
+        """一行：左标签（可带说明小字），右控件。控件右缘对齐到同一条线。"""
+        frame, row = self._bare_row()
         row.setSpacing(16)
         lab = QLabel()
         if hint_key:
             cell = QVBoxLayout()
             cell.setSpacing(1)
             cell.addWidget(lab)
-            hint = QLabel()
-            hint.setObjectName("hint")
-            hint.setWordWrap(True)
+            hint = self._note("")
             cell.addWidget(hint)
             row.addLayout(cell, 1)
             self._put(hint.setText, hint_key)
@@ -533,12 +735,22 @@ class SettingsDialog(QDialog):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(2)
         box.addWidget(self._row(label_key, ctl))
-        hint = QLabel()
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
+        hint = self._note("")
         box.addWidget(hint)
         self._put(hint.setText, hint_key)
         return cell
+
+    def _set_rows_enabled(self, rows: Sequence[QWidget], on: bool) -> None:
+        """总开关管着的那几行：关了就整行淡下去（标签一起），开了恢复。"""
+        for row in rows:
+            row.setEnabled(on)
+
+    def _note(self, text: str) -> QLabel:
+        """一句说明小字：暖灰、12px、会自动换行。"""
+        label = QLabel(text)
+        label.setObjectName("hint")
+        label.setWordWrap(True)
+        return label
 
     def _put(self, setter: Callable[[str], None], key: str, **kw) -> None:
         """登记一句会随界面语言变化的文案，现在就设上。"""
@@ -551,6 +763,8 @@ class SettingsDialog(QDialog):
             setter(i18n.tr(key, **kw))
         self._pet_name_label.setText(self._pet_name())
         self._refresh_companion()
+        self._sync_memory_state()
+        self._render_memories()  # 列表里的标签是建行时才取的词，重画一遍就换过来了
         self._settle_status()
 
     def _pet_name(self) -> str:
@@ -592,6 +806,8 @@ class SettingsDialog(QDialog):
     def _on_page_switched(self, index: int) -> None:
         self._fade_page_in(index)
         self._fit_height()
+        if index == self._memory_page_index:
+            self._load_memories()  # 窗口开着的时候也可能聊出新的记忆：翻过来就重新读
 
     def _fit_height(self, _index: int = -1) -> None:
         """窗口高度收紧到当前页需要的位置：设置窗口不该被拉出一大片空白。
@@ -617,6 +833,7 @@ class SettingsDialog(QDialog):
         self._fit_height()  # 字体和样式到此刻才真正定下来，高度再校一遍
         self._slide_pill(animate=False)  # 选中胶囊就地落位
         self._refresh_companion()  # 相伴情况是会变的：每次打开都重新读一遍
+        self._load_memories()  # 记忆也是
         if self._nav_buttons:  # 焦点管理：打开后键盘直接可用，不用先点一下
             self._nav_buttons[0].setFocus()
         target = self.geometry()
@@ -643,6 +860,25 @@ class SettingsDialog(QDialog):
         self.autostart.toggled.connect(self._on_autostart)
         self.sound = _Switch(not muted)
         self.sound.toggled.connect(lambda _on: self._queue_save())
+        # 音量：叫声和呼噜声的大小。滑块不跟着「叫声」开关置灰——先把音量调好再打开也行
+        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setValue(round(config.sound.volume * 100))
+        self.volume.setSingleStep(1)
+        self.volume.setPageStep(10)
+        self.volume.setFixedWidth(SLIDER_WIDTH)
+        self._put(self.volume.setAccessibleName, "volume")
+        self.volume_label = QLabel()
+        sound_ctl = QWidget()
+        sound_row = QHBoxLayout(sound_ctl)
+        sound_row.setContentsMargins(0, 0, 0, 0)
+        sound_row.setSpacing(10)
+        sound_row.addWidget(self.volume)
+        sound_row.addWidget(self.volume_label)
+        sound_row.addWidget(self.sound)
+        # 只摆数字，不走 _show_volume：那一个会进保存队列，窗口一打开就白写一次盘
+        self.volume_label.setText(f"{self.volume.value()} %")
+        self.volume.valueChanged.connect(self._show_volume)
 
         self.language = QComboBox()
         for value, label in self._language_choices():
@@ -659,7 +895,11 @@ class SettingsDialog(QDialog):
         lang_row = QHBoxLayout(lang_ctl)
         lang_row.setContentsMargins(0, 0, 0, 0)
         lang_row.addWidget(self.language)
-        self._rows(box, self._row("language", lang_ctl), self._row("sound", self.sound))
+        self._rows(
+            box,
+            self._row("language", lang_ctl),
+            self._row_block("sound", sound_ctl, "volume_hint"),
+        )
         self._sect(box, "sect_launch")
         self._rows(
             box,
@@ -752,6 +992,11 @@ class SettingsDialog(QDialog):
             i18n.tr("companion_value", stage=stage, days=days, hours=hours)
         )
 
+    def _show_volume(self, value: int) -> None:
+        """滑块动一下：旁边的百分数立刻跟着换，落盘照旧等半秒。"""
+        self.volume_label.setText(f"{value} %")
+        self._queue_save()
+
     # ------------------------------------------------------------ 资源包页
     def _packs_page(self, config: AppConfig) -> QWidget:
         """主目录 packs/ 下的资源包逐个开关。包名和说明是包内数据，不走 i18n。
@@ -816,12 +1061,9 @@ class SettingsDialog(QDialog):
         )
 
     def _hint_row(self, key: str) -> QFrame:
-        frame = QFrame(objectName="row")
-        row = QHBoxLayout(frame)
-        row.setContentsMargins(0, 7, 0, 7)
-        hint = QLabel()
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
+        """一整行说明小字，跟在几行设置后面当脚注。"""
+        frame, row = self._bare_row()
+        hint = self._note("")
         row.addWidget(hint, 1)
         self._put(hint.setText, key)
         return frame
@@ -886,8 +1128,238 @@ class SettingsDialog(QDialog):
             self._row("nap_chance", self.nap_chance),
             self._row("call_interval", self.call_interval, hint_key="call_interval_hint"),
         )
+
+        # 深夜作息：过了点它自己犯困。关掉之后深夜和白天一样，两个时间留着不删
+        behavior = config.behavior
+        self.bedtime = _Switch(behavior.bedtime_enabled)
+        self.bedtime.toggled.connect(self._on_bedtime_toggled)
+        self.bedtime_weekday = self._time_edit(behavior.bedtime_weekday, BEDTIME_FALLBACK[0])
+        self.bedtime_weekend = self._time_edit(behavior.bedtime_weekend, BEDTIME_FALLBACK[1])
+        # 说明跟在标签下面（和「登录系统时自动启动」同一行同一种摆法）；
+        # 讲的是两个时间的那些话，跟在两个时间后面
+        self._sect(box, "sect_bedtime")
+        self._rows(box, self._row("bedtime", self.bedtime, hint_key="bedtime_hint"))
+        self._bedtime_rows = (
+            self._row("bedtime_weekday", self.bedtime_weekday),
+            self._row("bedtime_weekend", self.bedtime_weekend),
+        )
+        self._rows(box, *self._bedtime_rows, self._hint_row("bedtime_note"))
+        self._set_rows_enabled(self._bedtime_rows, self.bedtime.isChecked())
         box.addStretch(1)
         return page
+
+    def _on_bedtime_toggled(self, on: bool) -> None:
+        self._set_rows_enabled(self._bedtime_rows, on)
+        self._queue_save()
+
+    # ------------------------------------------------------------ 陪伴页
+    def _company_page(self, config: AppConfig) -> QWidget:
+        """它怎么陪你：话说多满、什么时候闭嘴、你专注时怎样、番茄钟。"""
+        behavior = config.behavior
+        page, box = self._page()
+
+        # 说话的分寸
+        self.hourly_budget = self._spin(0, 20, behavior.hourly_line_budget, "unit_lines")
+        self.hourly_budget.valueChanged.connect(lambda _v: self._queue_save())
+        self.line_dedup = _Switch(behavior.line_dedup_enabled)
+        self.line_dedup.toggled.connect(lambda _on: self._queue_save())
+        self._sect(box, "sect_restraint", first=True)
+        self._rows(
+            box,
+            self._row("set_hourly_budget", self.hourly_budget, hint_key="set_hourly_budget_hint"),
+            self._row("set_line_dedup", self.line_dedup),
+        )
+
+        # 免打扰时段：开关关着时两个键存空串。时间框里始终有一个时刻，
+        # 所以刚打开时如果原来没存过，落盘的就是 22:00 ~ 08:00
+        quiet_on = bool(behavior.quiet_hours_start and behavior.quiet_hours_end)
+        self.quiet = _Switch(quiet_on)
+        self.quiet.toggled.connect(self._on_quiet_toggled)
+        self.quiet_start = self._time_edit(behavior.quiet_hours_start, QUIET_DEFAULT[0])
+        self.quiet_end = self._time_edit(behavior.quiet_hours_end, QUIET_DEFAULT[1])
+        self._sect(box, "sect_quiet")
+        self._rows(box, self._row("set_quiet", self.quiet, hint_key="set_quiet_hint"))
+        self._quiet_rows = (
+            self._row("set_quiet_start", self.quiet_start),
+            self._row("set_quiet_end", self.quiet_end),
+        )
+        self._rows(box, *self._quiet_rows, self._hint_row("set_quiet_note"))
+        self._set_rows_enabled(self._quiet_rows, quiet_on)
+
+        # 专注与陪伴
+        self.focus_mode = _Switch(behavior.focus_mode)
+        self.focus_mode.toggled.connect(lambda _on: self._queue_save())
+        self.return_ritual = _Switch(behavior.return_ritual)
+        self.return_ritual.toggled.connect(lambda _on: self._queue_save())
+        self.pomodoro_work = self._spin(5, 120, config.pomodoro.work_min, "unit_min")
+        self.pomodoro_break = self._spin(1, 60, config.pomodoro.break_min, "unit_min")
+        for spin in (self.pomodoro_work, self.pomodoro_break):
+            spin.valueChanged.connect(lambda _v: self._queue_save())
+        self._sect(box, "sect_focus")
+        self._rows(
+            box,
+            self._row("set_focus", self.focus_mode, hint_key="set_focus_hint"),
+            self._row("set_return_ritual", self.return_ritual),
+            self._row("set_pomodoro_work", self.pomodoro_work),
+            self._row("set_pomodoro_break", self.pomodoro_break),
+            self._hint_row("set_pomodoro_hint"),
+        )
+        box.addStretch(1)
+        return page
+
+    def _on_quiet_toggled(self, on: bool) -> None:
+        self._set_rows_enabled(self._quiet_rows, on)
+        self._queue_save()
+
+    # ------------------------------------------------------------ 记忆页
+    def _memory_page(self, config: AppConfig) -> QWidget:
+        """它记住了你的什么。记忆不在配置里，列表从调用方的回调拿；没人给就只有开关。"""
+        page, box = self._page()
+        self.memory = _Switch(config.behavior.memory_enabled)
+        self.memory.toggled.connect(self._on_memory_toggled)
+
+        # 说明跟在标签下面，和「登录系统时自动启动」那一行同一种摆法；
+        # 开着关着说的话不一样，所以从行里把那行小字找出来留给 _sync_memory_state 换
+        self._sect(box, "sect_memory", first=True)
+        head = self._row("set_memory", self.memory, hint_key="set_memory_hint")
+        self._memory_hint = head.findChild(QLabel, "hint")
+        box.addWidget(head)
+
+        self._memory_items: List[Tuple[str, str, str]] = []
+        self._memory_rows: List[QWidget] = []
+        self._memory_list: Optional[_MemoryList] = None
+        self._forget_all: Optional[QPushButton] = None
+        if self._memories_fn is not None:
+            self._memory_list = _MemoryList(self._fit_height, page)
+            box.addSpacing(10)
+            box.addWidget(self._memory_list)
+            if self._clear_memories is not None:
+                foot = QHBoxLayout()
+                foot.setContentsMargins(0, 8, 0, 0)
+                foot.addStretch(1)
+                self._forget_all = QPushButton()
+                self._forget_all.clicked.connect(self._on_forget_all)
+                self._put(self._forget_all.setText, "memory_forget_all")
+                foot.addWidget(self._forget_all)
+                box.addLayout(foot)
+        box.addStretch(1)
+        self._sync_memory_state()
+        self._render_memories()
+        self._load_memories()
+        return page
+
+    def _on_memory_toggled(self, on: bool) -> None:
+        self._sync_memory_state()
+        self._queue_save()
+
+    def _sync_memory_state(self) -> None:
+        """开关开着：说明「只存本地、随时能删」；关着：说明不再记新的，列表淡下去。"""
+        on = self.memory.isChecked()
+        self._memory_hint.setText(i18n.tr("set_memory_hint" if on else "set_memory_hint_off"))
+        if self._memory_list is not None:
+            self._memory_list.setEnabled(on)
+
+    def _load_memories(self) -> None:
+        """问一遍它记住了什么，再重画列表。问不到就保持原样，窗口不受影响。"""
+        if self._memories_fn is None:
+            return
+        try:
+            items = list(self._memories_fn() or [])
+        except Exception:  # noqa: BLE001 - 记忆拿不到不该把设置窗口带崩
+            log.exception("读取记忆列表时出错")
+            self._fail_status(i18n.tr("memory_read_failed"))
+            return
+        self._render_memories(items)
+
+    def _render_memories(self, items: Optional[List[Tuple[str, str, str]]] = None) -> None:
+        """把列表重画一遍。没给 ``items`` 就用上次拿到的（换语言时用）。"""
+        if self._memory_list is None:
+            return
+        if items is not None:
+            self._memory_items = [(str(mid), kind, text) for mid, kind, text in items]
+        for row in self._memory_rows:
+            self._memory_list.box.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self._memory_rows.clear()
+        rows = [self._memory_row(*item) for item in self._memory_items]
+        if not rows:
+            empty, empty_row = self._bare_row()
+            empty_row.addWidget(self._note(i18n.tr("memory_empty")), 1)
+            rows.append(empty)
+        for row in rows:
+            self._memory_list.box.addWidget(row)
+        self._memory_rows = rows
+        if self._forget_all is not None:
+            self._forget_all.setVisible(bool(self._memory_items))
+        self._align_tags()
+        self._memory_list.fit_height()
+
+    def _memory_row(self, memory_id: str, kind: str, content: str) -> QFrame:
+        """一条记忆：类型小牌 + 内容 + 「忘掉」。文案不进重译表——换语言时整张表重画。"""
+        frame, row = self._bare_row()
+        row.setSpacing(12)
+        # 内容长了会折成好几行：小牌和按钮都留在行的中间，不跟着内容被拉长
+        center = Qt.AlignmentFlag.AlignVCenter
+        tag = QLabel(i18n.tr(MEMORY_KIND_KEYS.get(kind, "memory_kind_fact")))
+        tag.setObjectName("tag")
+        row.addWidget(tag, 0, center)
+        text = QLabel(content)
+        text.setWordWrap(True)
+        row.addWidget(text, 1, center)
+        if self._forget_memory is not None:
+            button = QPushButton(i18n.tr("memory_forget"))
+            button.clicked.connect(lambda _checked=False, mid=memory_id: self._on_forget(mid))
+            row.addWidget(button, 0, center)
+        return frame
+
+    def _align_tags(self) -> None:
+        """四种类型的小牌取一样宽，内容那一列才对得齐（英文里 Name 比 To-do 短）。
+
+        小牌的宽度是样式表给的，得等行摆进列表、窗口也显示出来之后才量得准，
+        所以用四个临时的小牌问一遍当前语言里最宽的词，再把所有小牌拉到那么宽。
+        窗口还没显示时样式表管不到，量出来偏窄，那就不动——显示时列表会重画一遍。
+        """
+        tags = [tag for row in self._memory_rows for tag in row.findChildren(QLabel, "tag")]
+        if not tags or not self.isVisible():
+            return
+        widest = 0
+        for key in MEMORY_KIND_KEYS.values():
+            probe = QLabel(i18n.tr(key), self._memory_list)
+            probe.setObjectName("tag")
+            widest = max(widest, probe.sizeHint().width())
+            probe.deleteLater()
+        for tag in tags:
+            tag.setMinimumWidth(widest)
+
+    def _on_forget(self, memory_id: str) -> None:
+        if self._forget_memory is None:
+            return
+        try:
+            self._forget_memory(memory_id)
+        except Exception:  # noqa: BLE001 - 删不掉只在状态条里说一声
+            log.exception("忘掉一条记忆时出错")
+            self._fail_status(i18n.tr("memory_delete_failed"))
+            return
+        self._load_memories()
+        self._flash_saved(i18n.tr("memory_forgotten"))
+
+    def _on_forget_all(self) -> None:
+        """「全部忘掉」：先问一句，点了确认才真的清。"""
+        if self._clear_memories is None or not self._memory_items:
+            return
+        if not _confirm(
+            self, "memory_forget_all_title", "memory_forget_all_text", "memory_forget_all"
+        ):
+            return
+        try:
+            self._clear_memories()
+        except Exception:  # noqa: BLE001
+            log.exception("清空记忆时出错")
+            self._fail_status(i18n.tr("memory_delete_failed"))
+            return
+        self._load_memories()
+        self._flash_saved(i18n.tr("memory_forgotten_all"))
 
     # ------------------------------------------------------------ AI 页
     def _ai_page(self, config: AppConfig) -> QWidget:
@@ -958,7 +1430,7 @@ class SettingsDialog(QDialog):
 
     # ------------------------------------------------------------ 小工具
     def _spin(
-        self, lo: int, hi: int, value: float, unit_key: str = "", width: int = 84
+        self, lo: int, hi: int, value: float, unit_key: str = "", width: int = FIELD_WIDTH
     ) -> QSpinBox:
         """数字框：没有上下小箭头（皮肤下系统的箭头会退化成黑角），直接键入、滚轮、方向键。
 
@@ -974,6 +1446,21 @@ class SettingsDialog(QDialog):
         if unit_key:
             self._put(lambda text: spin.setSuffix(f" {text}"), unit_key)
         return spin
+
+    def _time_edit(self, value: str, fallback: str) -> _TimeEdit:
+        """一个时间框：摆出存好的 "HH:mm"，没存（或写坏了）就摆 ``fallback``。
+
+        改动和数字框一样走半秒防抖再落盘。
+        """
+        moment = _parse_hhmm(value) or _parse_hhmm(fallback) or QTime(0, 0)
+        edit = _TimeEdit(moment)
+        edit.timeChanged.connect(lambda _time: self._queue_save())
+        return edit
+
+    @staticmethod
+    def _quiet_value(edit: _TimeEdit, on: bool) -> str:
+        """免打扰的两个时间：开关关着就存空串（配置里用空串表示「没开」）。"""
+        return edit.hhmm() if on else ""
 
     def _avatar(self, character: Optional[str], variant: Optional[str]) -> Optional[QLabel]:
         """用桌宠自己的绘制代码画一张小像。画不出来就不放，别挡着设置本身。"""
@@ -1091,25 +1578,47 @@ class SettingsDialog(QDialog):
         return not self.sound.isChecked()
 
     def values(self) -> AppConfig:
-        """按界面上的内容拼出一份新配置。api_key 来自输入框。"""
+        """按界面上的内容拼出一份新配置。
+
+        以打开窗口那一刻的配置为底（``settings_values``），只拿界面上有的值去盖对应的
+        键：配置里以后多出来的项、界面还没跟上的，原样留着，不会被默认值冲掉。
+        api_key 来自输入框。最后走 ``config_from_dict``，和读文件是同一套规整与范围。
+        """
         lo, hi = sorted((self.nap_min.value(), self.nap_max.value()))
-        return config_from_values(
+        raw = copy.deepcopy(settings_values(self._original))
+        raw["ai"].update(
             api_base=self.api_base.text().strip() or self._original.ai.api_base,
             model=self.model.text().strip() or self._original.ai.model,
             api_key=self.api_key.text().strip(),
+            reply_max_chars=self.reply_max_chars.value(),
             daily_lines_enabled=self.daily_lines.isChecked(),
             daily_lines_count=self.daily_count.value(),
-            reply_max_chars=self.reply_max_chars.value(),
-            auto_min=lo,
-            auto_max=hi,
-            idle_sleep_sec=float(self.idle_sleep.value()),
+        )
+        raw["sleep"].update(auto_min=lo, auto_max=hi, idle_sleep_sec=float(self.idle_sleep.value()))
+        quiet_on = self.quiet.isChecked()
+        raw["behavior"].update(
             nap_chance=self.nap_chance.value() / 100.0,
             random_call_interval=float(self.call_interval.value()),
             festivals_enabled=self.festivals.isChecked(),
-            language=self.current_language(),
-            update_auto_check=self.update_auto.isChecked(),
-            packs_enabled=self.packs_enabled(),
+            hourly_line_budget=self.hourly_budget.value(),
+            line_dedup_enabled=self.line_dedup.isChecked(),
+            quiet_hours_start=self._quiet_value(self.quiet_start, quiet_on),
+            quiet_hours_end=self._quiet_value(self.quiet_end, quiet_on),
+            focus_mode=self.focus_mode.isChecked(),
+            return_ritual=self.return_ritual.isChecked(),
+            bedtime_enabled=self.bedtime.isChecked(),
+            bedtime_weekday=self.bedtime_weekday.hhmm(),
+            bedtime_weekend=self.bedtime_weekend.hhmm(),
+            memory_enabled=self.memory.isChecked(),
         )
+        raw["ui"]["language"] = self.current_language()
+        raw["update"]["auto_check"] = self.update_auto.isChecked()
+        raw["packs"]["enabled"] = list(self.packs_enabled())
+        raw["sound"]["volume"] = self.volume.value() / 100.0
+        raw["pomodoro"].update(
+            work_min=self.pomodoro_work.value(), break_min=self.pomodoro_break.value()
+        )
+        return config_from_dict(raw, env={})
 
     # ------------------------------------------------------------ 测试连接
     def _test_connection(self) -> None:

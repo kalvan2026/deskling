@@ -90,7 +90,10 @@ def test_prepare_home_migrates_old_files_and_creates_the_folder(tmp_path, monkey
 @pytest.fixture
 def silent_app(home, monkeypatch):
     """不出声的完整应用。否则测试和 CI 里会真的喵出来。"""
-    monkeypatch.setattr("deskling.platform.play_file", lambda path: True)
+    monkeypatch.setattr("deskling.platform.play_file", lambda path, volume=1.0: True)
+    # 屏幕一律当「亮着、没锁」：这台机器跑测试的时候锁没锁，不该影响结果
+    monkeypatch.setattr(pet_platform, "screen_locked", lambda: False)
+    monkeypatch.setattr(pet_platform, "screen_off", lambda: False)
     pet_window._GUARD_ERRORS.clear()
 
     def build(**kwargs):
@@ -167,7 +170,7 @@ def test_second_instance_in_the_same_home_exits_without_starting(home, qapp, cap
 
 
 def test_lock_is_released_after_the_app_exits(home, qapp, monkeypatch):
-    monkeypatch.setattr("deskling.platform.play_file", lambda path: True)
+    monkeypatch.setattr("deskling.platform.play_file", lambda path, volume=1.0: True)
     assert (
         app.run_pet(home, config_from_dict({}, env={}), app._parse_args(["--smoke-test", "600"]))
         == 0
@@ -184,7 +187,7 @@ def test_a_crash_inside_the_animation_loop_is_logged_and_survived(qapp, home, mo
     from deskling.ui.pet_window import PetWindow
 
     sim = PetSim("cat", "f")
-    window = PetWindow(sim, SoundPlayer(play=lambda path: True))
+    window = PetWindow(sim, SoundPlayer(play=lambda path, volume=1.0: True))
 
     def boom(*args, **kwargs):
         raise RuntimeError("这一拍炸了")
@@ -226,7 +229,7 @@ def test_murmurs_do_not_overwrite_the_last_reply(qapp):
     conversation = Conversation(config_from_dict({}, env={}), role_name=lambda: "猫")
     window = PetWindow(
         PetSim("cat", "f"),
-        SoundPlayer(play=lambda path: True),
+        SoundPlayer(play=lambda path, volume=1.0: True),
         conversation=conversation,
     )
     try:

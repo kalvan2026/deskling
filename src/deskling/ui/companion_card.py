@@ -43,22 +43,27 @@ def card_text(
         stats.hours(year),
         stats.interactions(year),
     )
+    pomodoros = stats.pomodoros(year)  # 一起专注过的番茄钟；一个都没有就不提
     if english:
         heading = f"{pet_name} · {year}" if year else f"{pet_name} · since day one"
         lines = [
             f"{days} day{'' if days == 1 else 's'} together",
             f"{hours} hours by your side",
             f"{moments} little moments",
-            "Thank you for keeping me on your desk.",
         ]
+        if pomodoros:
+            lines.append(f"{pomodoros} pomodoro{'' if pomodoros == 1 else 's'} focused together")
+        lines.append("Thank you for keeping me on your desk.")
     else:
         heading = f"{pet_name} · {year} 年" if year else f"{pet_name} · 自从你来"
         lines = [
             f"在一起 {days} 天",
             f"安静陪着 {hours} 小时",
             f"互动了 {moments} 次",
-            "谢谢你让我住在屏幕边上。",
         ]
+        if pomodoros:
+            lines.append(f"一起专注了 {pomodoros} 个番茄钟")
+        lines.append("谢谢你让我住在屏幕边上。")
     return heading, lines
 
 
@@ -94,7 +99,7 @@ def render_companion_card(
     for i, line in enumerate(lines):
         last = i == len(lines) - 1
         if last:
-            y += 14  # 最后一句是道别的小字，和上面的数字隔开一点
+            y += 14 if len(lines) <= 4 else 6  # 最后一句是道别的小字，和上面的数字隔开一点
             p.setPen(HINT)
             p.setFont(ui_font(12))
         else:

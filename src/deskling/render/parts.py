@@ -1,5 +1,7 @@
 """表情部件与装饰：眼睛、腮红、四肢、蝴蝶结、项圈、睫毛。"""
 
+import math
+
 from PySide6.QtCore import QLineF, QRectF, Qt
 from PySide6.QtGui import QColor, QPen
 
@@ -8,6 +10,10 @@ from deskling.render.primitives import ell, no_pen, pen
 BOW_PINK = (255, 122, 156)  # 蝴蝶结粉
 BOW_BLUE = (108, 146, 255)  # 领结 / 项圈蓝
 BELL_GOLD = (255, 202, 88)  # 铃铛金
+
+# 前爪握道具的落点（画面坐标）。角色的近侧前爪往前伸到这儿（姿态键 reach = 1），
+# 手持道具也以它为握点跟着转，见 render/compose.py 的 draw_prop。
+GRIP = (98.0, 80.0)
 
 
 def eye(p, cx, cy, mode, pal, rx=5.4, ry=7.0, gaze=None):
@@ -52,6 +58,24 @@ def blush(p, cx, cy, pal, a=95):
     c.setAlpha(a)
     p.setBrush(c)
     ell(p, cx, cy, 6.2, 3.5)
+
+
+def turn(p, px, py, deg):
+    """让接下来画的东西绕 (px, py) 转 deg 度。QPainter.rotate 绕的是原点，所以先挪到
+    转轴上、转完再挪回来。正数和 rotate 一样是顺时针（屁股往下坐是负数）。"""
+    p.translate(px, py)
+    p.rotate(deg)
+    p.translate(-px, -py)
+
+
+def turned(x, y, px, py, deg):
+    """点 (x, y) 绕 (px, py) 转 deg 度之后落在哪儿。给不跟着转、只要挪一下起点的东西用。"""
+    rad = math.radians(deg)
+    dx, dy = x - px, y - py
+    return (
+        px + dx * math.cos(rad) - dy * math.sin(rad),
+        py + dx * math.sin(rad) + dy * math.cos(rad),
+    )
 
 
 def limb(p, hx, hy, fx, fy, w, color, outline, paw_rx=4.3, paw_ry=3.0):

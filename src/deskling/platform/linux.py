@@ -1,33 +1,40 @@
-"""Linux 后端（实验性，社区维护）：X11 查键鼠空闲，pipewire / pulse / alsa 放叫声。
+"""Linux 后端（实验性，社区维护）：X11 查键鼠空闲和息屏，pipewire / pulse / alsa 放叫声。
 
-Wayland 下没有统一的键鼠空闲接口，idle_seconds() 会返回 0.0，
-「主人离开自动睡」功能因此不生效，其它功能不受影响。
+Wayland 下没有统一的键鼠空闲和息屏接口，idle_seconds() 会返回 0.0、screen_off()
+返回 False，「主人离开自动睡」功能因此不生效，其它功能不受影响。
 """
 
 import ctypes
 import logging
+import math
 import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from deskling import APP_NAME, BUNDLE_ID
 from deskling.core import paths
 
 log = logging.getLogger(__name__)
 
-_x11 = None  # (XOpenDisplay 句柄, Xss 查询函数) 缓存；False 表示不可用
+_x11 = None  # (XOpenDisplay 句柄, Xss 查询函数, 根窗口) 缓存；False 表示不可用
+
+
+def _x11_session():
+    """打开好的 X11 连接和 XScreenSaver 查询函数；不可用返回 False。"""
+    global _x11
+    if _x11 is None:
+        _x11 = _load_xss()
+    return _x11
 
 
 def idle_seconds() -> float:
     """X11 下用 XScreenSaver 扩展查空闲秒数。不可用时返回 0.0。"""
-    global _x11
-    if _x11 is None:
-        _x11 = _load_xss()
-    if not _x11:
+    session = _x11_session()
+    if not session:
         return 0.0
-    display, query, root = _x11
+    display, query, root = session
     info = _XScreenSaverInfo()
     try:
         if query(display, root, ctypes.byref(info)):
@@ -92,13 +99,52 @@ def tune_window(widget) -> bool:
     return False
 
 
-# (命令, wav 之前是否要 --) —— 按常见程度排序，用到哪个算哪个
-_PLAYERS: List[Tuple[Tuple[str, ...], bool]] = [
-    (("paplay",), True),
-    (("aplay", "-q"), True),
-    (("canberra-gtk-play", "-f"), False),
-    (("ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"), True),
+def _paplay_volume(volume: float) -> List[str]:
+    # --volume=VOLUME：0（静音）到 65536（原声）。短选项 -v 是 --verbose，只能写长选项
+    return ["--volume=" + str(int(round(volume * 65536)))]
+
+
+def _canberra_volume(volume: float) -> List[str]:
+    # -V 是分贝：0 原声，-6 大约一半响，不到 -60 的都按 -60 算（基本听不见）。
+    # 小写的 -v 是版本号，别写错。
+    decibels = max(-60.0, 20.0 * math.log10(volume)) if volume > 0.0 else -60.0
+    return ["-V", f"{decibels:.1f}"]
+
+
+def _ffplay_volume(volume: float) -> List[str]:
+    # -volume：0 静音，100 不衰减不放大
+    return ["-volume", str(int(round(volume * 100)))]
+
+
+# (命令, wav 前面是否要 --, 音量参数怎么写) —— 按常见程度排序，用到哪个算哪个。
+# 第三项是 None 表示这个播放器不认音量，只能照原声放。
+_PLAYERS: List[Tuple[Tuple[str, ...], bool, Optional[Callable[[float], List[str]]]]] = [
+    (("paplay",), True, _paplay_volume),
+    (("aplay", "-q"), True, None),
+    (("canberra-gtk-play", "-f"), False, _canberra_volume),
+    (("ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet"), True, _ffplay_volume),
 ]
+
+
+def _command(entry, volume: float, path: Path) -> List[str]:
+    """拼出播放器的完整命令行。音量参数紧跟在程序名后面，路径永远排在最后。
+    音量是 1.0（原声）时不带任何音量参数，和不支持音量时的命令行一模一样。"""
+    cmd, sep, volume_of = entry
+    args = list(cmd[:1])
+    if volume_of is not None and volume != 1.0:
+        args += volume_of(volume)
+    return args + list(cmd[1:]) + (["--"] if sep else []) + [str(path)]
+
+
+def _spawn(args: List[str]) -> Optional[subprocess.Popen]:
+    """起一个播放器进程。没装这个播放器或者起不来返回 None。"""
+    if shutil.which(args[0]) is None:
+        return None
+    try:
+        return subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError) as e:
+        log.debug("%s 启动失败: %s", args[0], e)
+        return None
 
 
 def ui_font_family() -> str:
@@ -118,20 +164,11 @@ def open_file(path: Path) -> bool:
         return False
 
 
-def play_file(path: Path) -> bool:
-    for cmd, sep in _PLAYERS:
-        if shutil.which(cmd[0]) is None:
-            continue
-        try:
-            subprocess.Popen(
-                list(cmd) + (["--"] if sep else []) + [str(path)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            return True
-        except (OSError, ValueError) as e:
-            log.debug("%s 启动失败: %s", cmd[0], e)
-    return False
+def play_file(path: Path, volume: float = 1.0) -> bool:
+    """起第一个找得到的播放器。volume 是 0 到 1 的音量：只有部分播放器生效
+    （paplay、canberra-gtk-play、ffplay），aplay 不认音量，照原声放。"""
+    volume = min(1.0, max(0.0, float(volume)))
+    return any(_spawn(_command(entry, volume, path)) is not None for entry in _PLAYERS)
 
 
 _loop_proc = None  # 循环播放中的播放器进程（呼噜声）；None 表示没有
@@ -139,21 +176,15 @@ _loop_proc = None  # 循环播放中的播放器进程（呼噜声）；None 表
 
 def play_file_looping(path: Path, volume: float = 1.0) -> bool:
     """循环播放。这些播放器都不会循环，所以放的是一段很长的录音（近一分钟），
-    放完由 SoundPlayer 负责再起一次。``volume`` 在这里不起作用。"""
+    放完由 SoundPlayer 负责再起一次。volume 和 play_file 一样：只有部分播放器生效。"""
     global _loop_proc
     stop_audio()
-    for cmd, sep in _PLAYERS:
-        if shutil.which(cmd[0]) is None:
-            continue
-        try:
-            _loop_proc = subprocess.Popen(
-                list(cmd) + (["--"] if sep else []) + [str(path)],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+    volume = min(1.0, max(0.0, float(volume)))
+    for entry in _PLAYERS:
+        proc = _spawn(_command(entry, volume, path))
+        if proc is not None:
+            _loop_proc = proc
             return True
-        except (OSError, ValueError) as e:
-            log.debug("%s 启动失败: %s", cmd[0], e)
     _loop_proc = None
     return False
 
@@ -177,6 +208,83 @@ def stop_audio() -> None:
 
 def audio_loops_natively() -> bool:
     return False
+
+
+# ---------------------------------------------------------------- 锁屏 / 息屏
+DPMS_MODE_ON = 0  # X11 的 DPMSModeOn；1 standby、2 suspend、3 off 都算息屏
+
+_dpms = None  # (DPMSQueryExtension, DPMSInfo) 两个函数的缓存；False 表示不可用
+
+
+def _dpms_api():
+    """Xext 里查 DPMS 的两个函数，装好原型。不可用返回 False。"""
+    global _dpms
+    if _dpms is None:
+        try:
+            xext = ctypes.cdll.LoadLibrary("libXext.so.6")
+        except OSError as e:
+            _dpms = False
+            log.debug("Xext 库不可用，息屏检测不可用: %s", e)
+        else:
+            xext.DPMSQueryExtension.restype = ctypes.c_int  # Bool
+            xext.DPMSQueryExtension.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            xext.DPMSInfo.restype = ctypes.c_int  # Status
+            xext.DPMSInfo.argtypes = [
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint16),
+                ctypes.POINTER(ctypes.c_int),
+            ]
+            _dpms = (xext.DPMSQueryExtension, xext.DPMSInfo)
+    return _dpms
+
+
+def _dpms_level() -> Optional[Tuple[int, int]]:
+    """问 X 服务器：DPMS 开没开、现在是什么电平。没有 X11、没有 DPMS 扩展返回 None。"""
+    session = _x11_session()
+    api = _dpms_api()
+    if not session or not api:
+        return None
+    display = session[0]
+    query_extension, info = api
+    major, minor = ctypes.c_int(), ctypes.c_int()
+    if not query_extension(display, ctypes.byref(major), ctypes.byref(minor)):
+        return None  # 这个 X 服务器没有 DPMS 扩展
+    level, enabled = ctypes.c_uint16(), ctypes.c_int()
+    if not info(display, ctypes.byref(level), ctypes.byref(enabled)):
+        return None
+    return enabled.value, level.value
+
+
+def screen_locked() -> bool:
+    """屏幕是不是锁着。Linux 上拿不到可靠的答案，一律返回 False。
+
+    X11 没有「锁屏了」这个标准状态（每个桌面环境各有各的锁屏程序），Wayland 下
+    更是每个合成器一套协议。现成的办法要么引第三方的 D-Bus 库，要么每次轮询都
+    起一个子进程去问桌面环境，都太重；拿不到就当作没锁。
+    """
+    return False
+
+
+def screen_off(query=None) -> bool:
+    """显示器是不是息屏了（X11 的 DPMS 电平）。纯查询，不需要任何权限。
+
+    Wayland、X11 服务器没有 DPMS 扩展、出错都返回 False，含义是「当作亮着」。
+    锁屏软件自己画出来的黑屏不经过 DPMS，这里看不出来。
+    没有在真机上验证过。
+
+    query 可以替换（测试时用假的）：它去问 X 服务器，返回 (DPMS 开没开, 电平)
+    或者 None。
+    """
+    try:
+        result = (_dpms_level if query is None else query)()
+        return result is not None and result[1] != DPMS_MODE_ON
+    except Exception:  # noqa: BLE001 - 检测失败按亮着处理
+        log.debug("息屏检测失败", exc_info=True)
+        return False
 
 
 # ---------------------------------------------------------------- 开机自启

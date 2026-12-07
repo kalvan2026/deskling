@@ -7,11 +7,15 @@
     python scripts/behavior_trace.py record build/after.json     # 改之后
     python scripts/behavior_trace.py compare build/behavior-trace.json build/after.json
 
-compare 逐拍比对七个场景（走路、发呆、睡觉、被拎、指令……），打印每一处不同。
+compare 逐拍比对九个场景（走路、发呆、睡觉、被拎、指令、剧情、专注……），打印每一处不同。
 行为一点没变就全部一致，退出码 0。如果你是有意改手感，对着差异确认它就是
 你想要的效果，然后重新 record 一份当作新的基准。
 
 纯计算，不需要窗口和显示器，一两秒跑完。
+
+录制时时区固定成 UTC：轨迹里的时钟起点换算过来是 1970-01-12（周一）下午，
+按日期、按星期、按作息走的行为在这里都不会被触发，换一台别的时区的机器
+录出来的轨迹也一样。
 
 有些功能按设计就会改变行为轨迹（心情让它走得快慢不同、起跳前先蹲一下）。
 你改的东西不该碰这些的时候，用 ``--plain`` 录一份：它把这两样的影响关掉，
@@ -22,14 +26,17 @@ compare 逐拍比对七个场景（走路、发呆、睡觉、被拎、指令…
 
 import argparse
 import json
+import os
 import random
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
 from deskling.behavior.sim import Bounds, PetSim  # noqa: E402
+from deskling.behavior.story import StoryPlayer, load_stories  # noqa: E402
 from deskling.core.config import config_from_dict  # noqa: E402
 
 SEED = 20261204  # 换了种子，轨迹就全变了。要和旧轨迹比就别动它。
@@ -76,6 +83,16 @@ class Recorder:
 
     def call(self):
         self.events.append("叫")
+
+    def npc_enter(self, npc):
+        self.events.append("上场:" + npc)
+        return 40  # 站在屏幕左边
+
+    def npc_say(self, npc, text):
+        self.events.append(f"{npc}说:" + text)
+
+    def npc_exit(self, npc):
+        self.events.append("退场:" + npc)
 
 
 def segments(*pieces):
@@ -229,6 +246,43 @@ SCENARIOS = [
             "behavior": {"nap_chance": 0.5, "random_call_interval": 10},
         },
     ),
+    # 剧情：三封来信按顺序放（选项一出来就替玩家点一个）、回看、放到一半被打断。
+    # choose 写的是「问到的时候替玩家选哪个」；不写的片段就一直不选，等到超时。
+    dict(
+        name="剧情·来信与选项",
+        character="cat",
+        variant="f",
+        muted=False,
+        ticks=3700,
+        idle=always(5.0),
+        script={
+            100: [["story", "ch2_blank"]],
+            1000: [["story", "ch2_report"]],
+            1900: [["story", "ch2_edge"]],
+            2700: [["replay", "ch2_blank"]],
+            3400: [["story", "spring_letter"]],
+            3500: [["interrupt"]],
+        },
+        cfg=None,
+        story=True,
+        choose={"ch2_blank": "write", "ch2_report": "great", "spring_letter": "visit"},
+    ),
+    # 专注：托盘上手动打开（它去角落看书，摸它也不接话）→ 关掉 → 回到平常。
+    dict(
+        name="专注·托盘手动开关",
+        character="cat",
+        variant="f",
+        muted=False,
+        ticks=2000,
+        idle=always(5.0),
+        script={
+            100: [["focus", True]],
+            700: [["pat", BODY_X, BODY_Y]],
+            1100: [["focus", False]],
+            1500: [["pat", BODY_X, BODY_Y]],
+        },
+        cfg=None,
+    ),
 ]
 
 
@@ -269,6 +323,17 @@ def perform(sim, action, now):
         sim.manual_sleep(now)
     elif kind == "walk":
         sim.start_walk(now)
+    elif kind == "story":
+        beat = sim.story.find(action[1]) if sim.story is not None else None
+        if beat is None or not sim.start_scene(beat, now):
+            raise ValueError(f"剧情 {action[1]!r} 没能开始")
+    elif kind == "replay":
+        if not sim.replay_story(action[1], now):
+            raise ValueError(f"剧情 {action[1]!r} 没法回看")
+    elif kind == "interrupt":
+        sim.interrupt(now)
+    elif kind == "focus":
+        sim.set_focus_manual(action[1], now)  # 托盘上开 / 关专注模式
     else:
         raise ValueError(f"不认识的脚本动作: {kind!r}")
 
@@ -279,6 +344,9 @@ def record(plain=False):
     ``plain=True`` 把心情（走路快慢、心情台词）和起跳前的预备关掉，
     用来验证别的改动没有碰原有的手感。
     """
+    os.environ["TZ"] = "UTC"  # 固定时区，见模块说明
+    if hasattr(time, "tzset"):
+        time.tzset()
     out = {
         "_meta": {
             "seed": SEED,
@@ -297,9 +365,11 @@ def record(plain=False):
             sink=rec,
             rng=random.Random(SEED),
             clock=clock,
+            story=StoryPlayer(load_stories(lang="zh")) if sc.get("story") else None,
         )
         if plain:
             make_plain(sim)
+        picks = sc.get("choose") or {}
         sim.place_at(SCREEN.right - 10, FLOOR)
         sim.set_state("walk", now=clock())
         sim.speak(sim.character.lines.greeting)
@@ -309,6 +379,9 @@ def record(plain=False):
             clock.now += TICK
             for action in sc["script"].get(tick, []):
                 perform(sim, action, clock())
+            playing = sim.story.playing if sim.story is not None else None
+            if sim.choice_pending and playing is not None and playing.id in picks:
+                sim.choose(picks[playing.id], clock())
             sim.step(clock(), SCREEN, sc["idle"](tick))
             events, rec.events = rec.events, []
             rows.append(

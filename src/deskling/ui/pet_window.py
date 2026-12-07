@@ -5,12 +5,19 @@
 
 这个窗口认识好几块屏幕：桌宠在哪块屏幕上，活动的范围就是那块的可用区域；
 被拖到另一块上、拔掉了显示器、换了分辨率，它都不会丢。
+
+它还替 sim 照看屏幕上的另外几样东西，都是「sim 说一声，这里照做」：
+
+- 配角蜗牛（``NpcWindow``）：剧情里 ``npc_enter / npc_say / npc_exit``，从屏幕左边爬进来
+- 剧情里的选项（``ChoiceBubble``）：两个小药丸，点一个把 id 交回给 sim
+- 屏幕角上的节日小物（``DecorWindow``）：灯笼、福字
+- 锁屏 / 息屏（``ScreenWatch``）：没人看的时候主循环停下，回来了接着来
 """
 
 import functools
 import logging
 import time
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Tuple, Union
 
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen
@@ -22,6 +29,7 @@ from deskling.audio.player import SoundPlayer
 from deskling.behavior.idle_actions import IdleActionScheduler
 from deskling.behavior.sim import Bounds, PetSim, clamp_to_bounds, pick_screen_rect
 from deskling.core import i18n
+from deskling.core.events import EventBus
 from deskling.layout import (
     BUBBLE_AREA,
     FEET_IN_WINDOW,
@@ -44,8 +52,13 @@ from deskling.render.particles import heart_path
 from deskling.render.speech import draw_bubble, draw_floats, float_color
 from deskling.render.sprites import sprites
 from deskling.ui.chat_panel import ChatPanel
+from deskling.ui.choice_bubble import ChoiceBubble
+from deskling.ui.decor_window import KINDS as DECOR_KINDS
+from deskling.ui.decor_window import DecorWindow
 from deskling.ui.fonts import BUBBLE_FONT_SIZE, FLOAT_FONT_SIZE, ui_font
 from deskling.ui.menu import PetMenuBuilder
+from deskling.ui.npc_window import NpcWindow
+from deskling.ui.screen_watch import ScreenWatch
 from deskling.ui.upkeep import Upkeep
 
 log = logging.getLogger(__name__)
@@ -53,6 +66,18 @@ log = logging.getLogger(__name__)
 HEART_FILL = (255, 100, 130)
 HEART_STROKE = (210, 60, 90)
 BLINK_STATES = ("idle", "walk")
+KEEPSAKE_SEC = 4.0  # 收到纪念物之后，那个小图标往上飘多久
+KEEPSAKE_TINT = (120, 96, 84)  # 飘起来的小图标带的淡色（emoji 本身有颜色，只描个底）
+NPC = "snail"  # 现在只有蜗牛邮递员「慢慢」一个配角
+
+# 摆姿势（看书、点头、拥抱、打哈欠）的时候，帧由这个窗口自己数：姿势名 -> 几拍换一帧。
+# 不用 sim 的帧号：那是按发呆的节拍转的、六帧一圈，拿它去数十二帧的点头只能看到前一半，
+# 数四帧的看书还会在同一帧上磕一下。点头要在一秒里点完，所以一拍一帧；别的是慢慢的。
+POSE_TICKS = {"nod": 1, "yawn": 3, "hug": 5, "read": 5}
+
+# 右键菜单里「模式和工具」那一组：PetMenuBuilder 的参数名 -> 回调。由外面（app）拼好传进来，
+# 托盘用的是同一组，所以两处永远一致
+MenuHooks = Dict[str, Callable]
 
 # 造型坐标里的脚底 (62, GROUND) 对应到窗口里的这一点：身体缩放（落地压扁、起跳下蹲）以它为轴
 BODY_PIVOT = (PAD + SW // 2, FEET_IN_WINDOW - FEET_LIFT)
@@ -95,6 +120,15 @@ def _guarded(min_interval: float = 60.0):
     return decorator
 
 
+def _as_effects(value: Union[None, str, Iterable[str]]) -> Tuple[str, ...]:
+    """把「环境效果」统一成元组：写一个名字（"snow"）或者几个名字（("lantern", "snow")）都行。"""
+    if not value:
+        return ()
+    if isinstance(value, str):
+        return (value,)
+    return tuple(str(name) for name in value if name)
+
+
 def _scale_about(p: QPainter, pivot: Tuple[int, int], scale: Tuple[float, float]) -> None:
     """让画笔以 pivot 为轴缩放。scale 是 (1.0, 1.0) 时什么都不做——画出来的和
     没有动画时一模一样。"""
@@ -124,9 +158,27 @@ class PetWindow(QWidget):
         clock: Callable[[], float] = time.time,
         idle_actions: Optional[IdleActionScheduler] = None,
         accessory_for: Optional[Callable[[], Optional[str]]] = None,
-        effect_for: Optional[Callable[[], Optional[str]]] = None,
+        effect_for: Optional[Callable[[], Union[None, str, Iterable[str]]]] = None,
         show_companion_card: Optional[Callable[[], None]] = None,
+        bus: Optional[EventBus] = None,
+        menu_hooks: Optional[Callable[[], MenuHooks]] = None,
+        actions_for: Optional[Callable[[], Iterable[str]]] = None,
+        watch: Optional[ScreenWatch] = None,
+        npc: Optional[NpcWindow] = None,
+        decor: Optional[DecorWindow] = None,
+        fu: Optional[DecorWindow] = None,
+        choice: Optional[ChoiceBubble] = None,
     ) -> None:
+        """``effect_for`` 返回此刻生效的环境效果（一个名字，或者几个名字的元组）：
+        ``snow`` 由这个窗口自己画，``lantern`` / ``fu_sticker`` 交给 ``DecorWindow``
+        （各占一个屏幕角，所以一件一个窗口：除夕那天灯笼和福字是一起挂的）。
+        ``actions_for`` 返回「只在某段时间有」的发呆小动作（年味期的扫尘）。
+
+        ``bus`` 用来接 sim 发出来的四件事：剧情里的选项、一段剧情放完或搁下、收到纪念物。
+        ``watch``（锁屏 / 息屏的监视器）不传就一直走，和以前一样。
+        ``menu_hooks`` 每次右键时调一次，返回右键菜单里额外那几项的回调。
+        ``npc`` / ``decor`` / ``fu`` / ``choice`` 一般不用传（自己建）；测试里可以换成拨得动时钟的。
+        """
         super().__init__(None, platform.pet_window_flags())
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
@@ -169,9 +221,37 @@ class PetWindow(QWidget):
         self._accessory_for = accessory_for
         self._effect_for = effect_for
         self._accessory: Optional[str] = None
-        self._effect: Optional[str] = None
+        self._effects: Tuple[str, ...] = ()
+        self._extra_actions: Tuple[str, ...] = ()  # 此刻才有的发呆小动作（扫尘）
+        self._actions_for = actions_for
         self._festival_checked = float("-inf")
         self._reduced_motion = platform.reduce_motion_enabled()
+        self._keepsake: Optional[Tuple[str, float, float]] = None  # (图标, 从何时, 到何时)
+        self._pose: Optional[str] = None  # 正在摆的姿势（和上一拍同一个就接着数）
+        self._pose_ticks = 0  # 这个姿势已经摆了几拍
+
+        # ---- 剧情的舞台：配角、选项、纪念物 ----
+        self.npc = npc if npc is not None else NpcWindow(carrying="letter")
+        # 屏幕角上的节日小物：灯笼在右上角，福字在左上角，各是一个窗口
+        self.decor = decor if decor is not None else DecorWindow()
+        self.fu = fu if fu is not None else DecorWindow()
+        self.choice = (
+            choice if choice is not None else ChoiceBubble(timeout_sec=sim.CHOICE_WAIT_SEC)
+        )
+        self.choice.chosen.connect(self._on_choice)
+        self.choice.dismissed.connect(self._on_choice_dismissed)
+        self._quiet = False  # 上一拍是不是「安静陪着」（变了才去动装饰和配角）
+        if bus is not None:
+            bus.subscribe("pet.choices", self._on_choices)
+            bus.subscribe("pet.story_ended", self._on_story_over)
+            bus.subscribe("pet.story_cancelled", self._on_story_over)
+            bus.subscribe("pet.item_given", self._on_item_given)
+        self._menu_hooks = menu_hooks
+
+        # ---- 锁屏 / 息屏 ----
+        self._watch = watch
+        poll_ms = int(round((watch.interval if watch is not None else 3.0) * 1000))
+        self._lock_timer = QTimer(self, interval=poll_ms, timeout=self._poll_while_locked)
 
         self.show_companion_card = show_companion_card
 
@@ -186,18 +266,73 @@ class PetWindow(QWidget):
     # ------------------------------------------------------------ 生命周期
     def start(self) -> None:
         """显示窗口、开始动画、做平台调校。"""
-        self.anim_timer.start()
+        self._sync_running(self._clock())
         self.show()
         platform.tune_window(self)
+        self._festival_checked = float("-inf")  # 刚露面：今天的装扮和小物马上对一遍
 
     def stop(self) -> None:
+        """停下主循环，把舞台收干净（藏起来、退出的时候）。没放完的那段剧情先搁下：
+        不算看过，以后重新讲——反正也没人看着它放。"""
         self.anim_timer.stop()
+        self._lock_timer.stop()
         if self.chat is not None:
             self.chat.close()
         if self._purring:
             self._purring = False
             self.sim.stop_purr()
         self.player.purr(0.0)  # 藏起来的时候不能还在打呼噜
+        self.sim.cancel_scene(self._clock())
+        self.dismiss_stage()
+
+    def _sync_running(self, now: float) -> None:
+        """主循环该跑就跑。屏幕锁着（或者黑着）的时候不跑，只留一个很慢的定时器等它回来。"""
+        locked = self._watch is not None and self._watch.locked
+        if locked:
+            self.anim_timer.stop()
+            self._lock_timer.start()
+        else:
+            self._lock_timer.stop()
+            self.anim_timer.start()
+
+    @_guarded()
+    def _poll_while_locked(self) -> None:
+        """屏幕锁着的时候每几秒问一次：回来了没有。"""
+        watch = self._watch
+        if watch is None or not watch.locked:
+            self._lock_timer.stop()
+            return
+        now = self._clock()
+        if watch.check(now) is False:
+            self._on_screen_back(now)
+
+    def _on_screen_gone(self, now: float) -> None:
+        """屏幕锁上 / 黑了：它停下来，什么都不做。手里还按着的鼠标就当松开了——
+        锁屏之后再松手，这个窗口是收不到的。"""
+        self._release_hold()
+        self.sim.pause()
+        self.dismiss_stage()
+        self.player.purr(0.0)
+        self._sync_running(now)
+        log.debug("屏幕锁了，桌宠先歇着")
+
+    def _on_screen_back(self, now: float) -> None:
+        """屏幕亮了、也解锁了：接着来。刚才不在多久告诉 sim，回来那一下迎接照常。"""
+        away = self._watch.away_sec(now) if self._watch is not None else 0.0
+        self.sim.resume(now, away_sec=away)
+        self._festival_checked = float("-inf")  # 可能隔了一天：节日装扮重新对一遍
+        self._sync_running(now)
+        log.debug("屏幕回来了，刚才不在 %.0f 秒", away)
+
+    def _release_hold(self) -> None:
+        self._purr_timer.stop()
+        was_drag, was_purr = self._dragging, self._purring
+        self._pressed = self._dragging = self._purring = False
+        self._hold_ended = was_purr
+        if was_drag:
+            self.sim.drop()
+        elif was_purr:
+            self.sim.stop_purr()
 
     def set_hidden(self, hidden: bool) -> None:
         """藏起来：不画也不走，但托盘里还在。再显示时从停下的地方接着来。"""
@@ -267,6 +402,37 @@ class PetWindow(QWidget):
     def bubble_showing(self) -> bool:
         return bool(self.bubble) and self._clock() < self.bubble_until
 
+    def npc_enter(self, npc: str) -> Optional[int]:
+        """配角上场。返回它站着的屏幕 x：sim 让桌宠转过身，朝它来的方向看。"""
+        if npc != NPC or not self.isVisible():
+            return None
+        if not self.npc.on_stage:
+            self.npc.enter(self.screen_rect(), self.sim.y)
+        return self.npc.feet_pos().x()
+
+    def npc_say(self, npc: str, text: str) -> None:
+        if npc != NPC or not text:
+            return
+        if not self.npc.on_stage:
+            self.npc_enter(npc)  # 桌宠刚才藏过一会儿：先把配角请回来
+        self.npc.say(text)
+
+    def npc_exit(self, npc: str) -> None:
+        if npc == NPC:
+            self.npc.leave()
+
+    def dismiss_stage(self) -> None:
+        """把配角、选项、节日小物都收掉。桌宠藏起来或者屏幕锁上的时候，屏幕上不该留着它们。"""
+        self.choice.cancel()
+        self.npc.hide_now()
+        self.decor.hide_decor()
+        self.fu.hide_decor()
+        self._keepsake = None
+
+    def decor_for(self, kind: str) -> DecorWindow:
+        """某一件节日小物住在哪个窗口里。"""
+        return self.fu if kind == "fu_sticker" else self.decor
+
     # ------------------------------------------------------------ 坐标
     @staticmethod
     def _window_pos_for_feet(x: int, y: int):
@@ -276,6 +442,15 @@ class PetWindow(QWidget):
     @_guarded()
     def tick(self) -> None:
         now = self._clock()
+        if self._watch is not None:
+            self._watch.beat(now)
+            changed = self._watch.check(now)
+            if changed is True:
+                self._on_screen_gone(now)
+            elif changed is False:
+                self._on_screen_back(now)
+            if self._watch.locked:
+                return  # 没人看：这一拍什么都不做
         bounds = Bounds.from_rect(self.screen_rect())
         self.sim.step(now, bounds, self._idle_fn)
         self._keep_on_screen(bounds)
@@ -284,40 +459,98 @@ class PetWindow(QWidget):
         if self.upkeep is not None:
             self.upkeep.tick(now)
         self._update_look(now)
+        self._count_pose(now)
         self.move(*self._window_pos_for_feet(self.sim.x, self.sim.y))
         self._place_chat()
         self.update()
 
+    def _count_pose(self, now: float) -> None:
+        """这一拍按姿势画的话，记下是第几拍。放在 tick 里数而不是 paintEvent 里：
+        重画可能一拍好几次，不能拿它当节拍。"""
+        pose = self._visual_state(now)
+        if pose in POSE_TICKS:
+            self._pose_ticks = self._pose_ticks + 1 if pose == self._pose else 0
+            self._pose = pose
+        else:
+            self._pose = None
+            self._pose_ticks = 0
+
+    def pose_frame(self, now: float, count: int) -> Optional[int]:
+        """摆姿势的时候该画第几帧（``count`` 是这个姿势一共几帧）。不是在摆姿势，
+        返回 None：那就照常用 sim 的帧号。姿势从头一帧开始，一次点头、一个哈欠才是完整的。"""
+        pose = self._pose
+        if pose is None or pose != self._visual_state(now):
+            return None
+        return (self._pose_ticks // POSE_TICKS[pose]) % max(1, count)
+
     def _update_look(self, now: float) -> None:
-        """每一拍算一次「画面上该有什么」：小动作、眼神、节日装扮。
+        """每一拍算一次「画面上该有什么」：小动作、眼神、节日装扮、屏幕角上的小物。
         决策放在这里而不是 paintEvent 里——重画可能一拍好几次，不能拿它当节拍。"""
         sim = self.sim
+        quiet = sim.is_quiet
+        if now - self._festival_checked >= self.FESTIVAL_POLL_SEC:
+            self.refresh_festivals()  # 先对一遍今天的小物和小动作，露面后的第一拍就齐全
+
         self._idle_action = None
         if self._idle_actions is not None:
-            _visual, started = self._idle_actions.tick(sim.state, now)
+            # 安静陪着（专注、番茄钟）或者在摆姿势（看书、点头）的时候不做小动作：
+            # 追蝴蝶、伸懒腰都不像「在一旁守着」。调度器收到一个不是 idle 的状态就会作废
+            pose = sim.overlay is not None
+            _visual, started = self._idle_actions.tick(
+                "still" if (quiet or pose) else sim.state, now, self._extra_actions
+            )
             self._idle_action = self._idle_actions.current
             if started is not None:
                 sim.on_idle_action(started, now)
 
         self._gaze = (0, 0)
-        if sim.state == "idle" and self._idle_action is None:
+        if sim.state == "idle" and self._idle_action is None and sim.overlay is None:
             local = self.mapFromGlobal(QCursor.pos())
             dx, dy = eye_gaze_offset(EYE_SPOT[0], EYE_SPOT[1], local.x(), local.y())
             self._gaze = quantize_gaze(dx, dy)
 
-        if now - self._festival_checked >= self.FESTIVAL_POLL_SEC:
-            self._festival_checked = now
-            self._accessory = self._accessory_for() if self._accessory_for is not None else None
-            self._effect = self._effect_for() if self._effect_for is not None else None
+        if quiet != self._quiet:  # 变了才去说一声，不用每拍都碰别的窗口
+            self._quiet = quiet
+            self.decor.set_focus(quiet)
+            self.fu.set_focus(quiet)
+            self.npc.set_sway(not quiet)
+
+    def refresh_festivals(self) -> None:
+        """对一遍今天的装扮、环境效果和「此刻才有的」小动作。平时半分钟一次；
+        设置里刚打开 / 关掉节日模式的时候，外面也可以直接调。"""
+        self._festival_checked = self._clock()
+        self._accessory = self._accessory_for() if self._accessory_for is not None else None
+        self._effects = _as_effects(self._effect_for() if self._effect_for is not None else None)
+        self._extra_actions = (
+            tuple(self._actions_for() or ()) if self._actions_for is not None else ()
+        )
+        if not self.isVisible():
+            return  # 桌宠藏着：屏幕上什么都不摆
+        for kind in DECOR_KINDS:
+            window = self.decor_for(kind)
+            if kind in self._effects:
+                window.show_decor(kind, self.screen_rect())
+            else:
+                window.hide_decor()
 
     def _visual_state(self, now: float) -> str:
-        """这一帧按哪个状态画。平时就是 sim 的状态；发呆时换成小动作，眨眼时换成眨眼。"""
+        """这一帧按哪个状态画。平时就是 sim 的状态；发呆时换成小动作，眨眼时换成眨眼；
+        摆着姿势（看书、点头、拥抱、打哈欠）就按姿势画。姿势没画帧的角色照原来的样子，
+        不会少画。"""
         state = self.sim.state
+        if state == "idle":
+            pose = self.sim.overlay
+            if pose is not None and pose in sprites(self._dpr()).states():
+                return pose  # 摆着姿势的时候不眨眼：姿势没有眨眼的那一帧，换过去会闪一下
+            if self._idle_action is not None:
+                return self._idle_action
         if state in BLINK_STATES and now < self.sim.blink_until:
             return "blink"
-        if state == "idle" and self._idle_action is not None:
-            return self._idle_action
         return state
+
+    def _dpr(self) -> float:
+        """屏幕的缩放倍数。Windows 125% / 150% 下也按同样的倍数取帧。"""
+        return max(1.0, float(self.devicePixelRatioF()))
 
     def _body_scale(self, now: float) -> Tuple[float, float]:
         """身体的缩放：落地的挤压回弹、起跳前的下蹲、趴下 / 站起来的缓冲。
@@ -336,20 +569,28 @@ class PetWindow(QWidget):
     @_guarded()
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
+        try:
+            self._paint(p)
+        finally:
+            # 画到一半出错也要把画笔收掉：留着一个没收的 QPainter 迟早出事
+            p.end()
+
+    def _paint(self, p: QPainter) -> None:
         p.setRenderHint(QPainter.Antialiasing, True)
         now = self._clock()
         sim = self.sim
         flipped = sim.flip
 
         visual_state = self._visual_state(now)
-        dpr = max(1.0, float(self.devicePixelRatioF()))  # Windows 125% / 150% 缩放下也清楚
+        dpr = max(1.0, float(self.devicePixelRatioF()))
         bank = sprites(dpr)
         pool = bank.frames(
             sim.character_id, sim.variant, visual_state, flipped, accessory=self._accessory
         )
         frame = None
         if pool:
-            index = sim.frame_i % len(pool)
+            posed = self.pose_frame(now, len(pool))
+            index = sim.frame_i % len(pool) if posed is None else posed
             frame = pool[index]
             if visual_state == "idle" and self._gaze != (0, 0):
                 # 发呆时眼珠朝鼠标的方向偏一点。朝左的帧是镜像出来的，所以横向要反过来
@@ -383,8 +624,16 @@ class PetWindow(QWidget):
             draw_floats(p, glyph, color, now, self._float_font)
 
         # 节日的飘雪（在气泡下面）
-        if self._effect == "snow":
+        if "snow" in self._effects:
             draw_snow(p, 0.0, 0.0, float(self.width()), 96.0, now)
+
+        # 刚收到一件纪念物：它的小图标往上飘一会儿
+        if self._keepsake is not None:
+            emoji, _since, until = self._keepsake
+            if now >= until:
+                self._keepsake = None
+            else:
+                draw_floats(p, emoji, QColor(*KEEPSAKE_TINT), now, self._float_font)
 
         # 气泡：长出来、收回去，不是闪现
         if self.bubble and now < self.bubble_until:
@@ -409,7 +658,6 @@ class PetWindow(QWidget):
             p.setPen(QPen(QColor(*HEART_STROKE[:3], int(200 * alpha)), 1))
             p.setBrush(QColor(*HEART_FILL[:3], int(220 * alpha)))
             p.drawPath(heart_path(h.x, h.y, h.size))
-        p.end()
 
     # ------------------------------------------------------------ 聊天
     def toggle_chat(self) -> None:
@@ -470,7 +718,14 @@ class PetWindow(QWidget):
 
     def _open_menu(self, global_pos: QPoint) -> None:
         self.sim.interrupt()  # 点开菜单就是来找它了：正在放的剧情不用接着放
-        builder = PetMenuBuilder(
+        builder = self.menu_builder()
+        menu = builder.build(self, self.sim.character, self.sim.variant, self.sim.muted)
+        menu.exec(global_pos)
+        menu.deleteLater()
+
+    def menu_builder(self) -> PetMenuBuilder:
+        """右键菜单的内容。每次现搭，所以永远是此刻的角色、形态和状态。"""
+        return PetMenuBuilder(
             set_character=lambda cid: self._change(lambda: self.sim.set_character(cid)),
             set_variant=lambda vid: self._change(lambda: self.sim.set_variant(vid)),
             toggle_chat=self.toggle_chat,
@@ -490,10 +745,39 @@ class PetWindow(QWidget):
             replay_story=self.sim.replay_story,
             story_beats=self.story_menu(),
             show_companion_card=self.show_companion_card,
+            **(self._menu_hooks() if self._menu_hooks is not None else {}),
         )
-        menu = builder.build(self, self.sim.character, self.sim.variant, self.sim.muted)
-        menu.exec(global_pos)
-        menu.deleteLater()
+
+    # ------------------------------------------------------------ 剧情的舞台
+    def _on_choices(self, event) -> None:
+        """剧情停在了选项上：脚下冒出两个小药丸。"""
+        options = [(str(i), str(t)) for i, t in list(event.data.get("options") or ())]
+        if not options or not self.isVisible():
+            return
+        wx, wy = self._window_pos_for_feet(self.sim.x, self.sim.y)
+        anchor = QPoint(wx + self.width() // 2, wy + self.height() - 10)
+        self.choice.offer(anchor, options, screen_rect=self.screen_rect())
+
+    def _on_choice(self, choice_id: str) -> None:
+        self.sim.choose(choice_id)
+
+    def _on_choice_dismissed(self) -> None:
+        self.sim.skip_choice()
+
+    def _on_story_over(self, _event) -> None:
+        """一段剧情放完了（或者被打断、先搁下）：选项收起来。"""
+        self.choice.cancel()
+
+    def _on_item_given(self, event) -> None:
+        """它把一件纪念物送给了你：让那个小图标往上飘一会儿。"""
+        story = self.sim.story
+        item = story.find_item(str(event.data.get("item") or "")) if story is not None else None
+        if item is None or not self.isVisible():
+            return
+        now = self._clock()
+        self._keepsake = (item.emoji, now, now + KEEPSAKE_SEC)
+        if item.id == "fu_sticker":
+            self._festival_checked = float("-inf")  # 福字是贴上去的：下一拍就摆到屏幕角上
 
     def _copy_last_reply(self) -> None:
         """把上一句回答的全文复制进剪贴板。气泡只显示前三行，长回答从这里拿全文。"""
@@ -531,6 +815,7 @@ class PetWindow(QWidget):
         self._purr_timer.stop()
         self._pressed = False
         self._purring = False
+        self.dismiss_stage()  # 谢幕的路上不该还挂着蜗牛、药丸和灯笼
         # 已经在谢幕中的话，这一句会让它立刻结束（见 PetSim.begin_exit）
         self.sim.begin_exit(Bounds.from_rect(self.screen_rect()), on_done=quit_fn)
 

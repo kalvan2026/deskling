@@ -1,4 +1,4 @@
-"""存档：当前角色和形态、静音、领养时间。文件是主目录下的 pet.json。
+"""存档：当前角色和形态、静音、领养时间，以及它慢慢攒下的东西。文件是主目录下的 pet.json。
 
 格式（schema 2）::
 
@@ -7,8 +7,18 @@
       "adopted_at": "2026-12-04T20:30:00",      第一次运行的时间，「领养纪念日」
       "updated_at": "2026-12-04T21:00:00",
       "pet":    {"character": "cat", "variant": "f"},
-      "sound":  {"muted": false}
+      "sound":  {"muted": false},
+      "bond":   {...},                          羁绊
+      "mood":   {...},                          心情
+      "stats":  {"days": {...}},                陪伴统计
+      "story":  {"seen": [...], "flags": {...}, "items": [...],
+                 "seen_at": {...}, "choices": {...}},   剧情进度、纪念物、你做过的选择
+      "respond": {"seen_day": "...", "seen_lines": [...]},  今天说过的主动台词（去重用）
+      "memory": {"items": [...]},               它记得的你说过的事（设置里能看、能删）
+      "festivals": {...}                        年货、红包、拜过年的日子
     }
+
+后面几段都是有了才写。全部只存在这一份本地文件里，不上传、不联网。
 
 0.1 之前的格式是平铺的 {"species": "cat", "sex": "f", "muted": false}，
 读取时照样认。以后加字段只需要在这里加，老存档缺的字段用默认值补上。
@@ -59,6 +69,9 @@ class PetState:
     mood: Dict[str, object] = field(default_factory=dict)
     stats: Dict[str, object] = field(default_factory=dict)
     story: Dict[str, object] = field(default_factory=dict)
+    respond: Dict[str, object] = field(default_factory=dict)
+    memory: Dict[str, object] = field(default_factory=dict)
+    festivals: Dict[str, object] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         data: dict = {
@@ -76,6 +89,10 @@ class PetState:
             data["stats"] = dict(self.stats)
         if self.story:
             data["story"] = dict(self.story)
+        for name in ("respond", "memory", "festivals"):
+            section = getattr(self, name)
+            if section:
+                data[name] = dict(section)
         return data
 
     @classmethod
@@ -102,6 +119,11 @@ class PetState:
             mood=dict(data["mood"]) if isinstance(data.get("mood"), Mapping) else {},
             stats=dict(data["stats"]) if isinstance(data.get("stats"), Mapping) else {},
             story=dict(data["story"]) if isinstance(data.get("story"), Mapping) else {},
+            **{
+                name: dict(data[name])
+                for name in ("respond", "memory", "festivals")
+                if isinstance(data.get(name), Mapping)
+            },
         )
 
 

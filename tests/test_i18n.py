@@ -4,9 +4,26 @@
 自己显式 set_language，不依赖夹具的初始值。
 """
 
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from deskling.core import i18n
+
+UI_SOURCES = Path(__file__).resolve().parent.parent / "src" / "deskling" / "ui"
+
+
+def _catalogs():
+    """zh / en 两份词条表。"""
+    from deskling.core import paths
+
+    folder = paths.resource("i18n")
+    return {
+        lang: json.loads((folder / f"{lang}.json").read_text(encoding="utf-8"))
+        for lang in ("zh", "en")
+    }
 
 
 def test_default_language_is_chinese():
@@ -130,3 +147,266 @@ def test_builtin_languages_cannot_be_shadowed():
         i18n.register_language("zh", {"status_saved": "hack"})
     with pytest.raises(ValueError):
         i18n.register_language("", {})
+
+
+# ---------------------------------------------------------------- 界面取过的词都得有
+NEW_KEYS = {
+    # 常规页：音量
+    "volume",
+    "volume_hint",
+    # 作息页：深夜作息
+    "sect_bedtime",
+    "bedtime",
+    "bedtime_hint",
+    "bedtime_note",
+    "bedtime_weekday",
+    "bedtime_weekend",
+    # 陪伴页
+    "tab_company",
+    "sect_restraint",
+    "set_hourly_budget",
+    "set_hourly_budget_hint",
+    "set_line_dedup",
+    "sect_quiet",
+    "set_quiet",
+    "set_quiet_start",
+    "set_quiet_end",
+    "set_quiet_hint",
+    "set_quiet_note",
+    "sect_focus",
+    "set_focus",
+    "set_focus_hint",
+    "set_return_ritual",
+    "set_pomodoro_work",
+    "set_pomodoro_break",
+    "set_pomodoro_hint",
+    "unit_min",
+    # 记忆页
+    "tab_memory",
+    "sect_memory",
+    "set_memory",
+    "set_memory_hint",
+    "set_memory_hint_off",
+    "memory_kind_name",
+    "memory_kind_todo",
+    "memory_kind_preference",
+    "memory_kind_fact",
+    "memory_empty",
+    "memory_forget",
+    "memory_forget_all",
+    "memory_forget_all_title",
+    "memory_forget_all_text",
+    "memory_forgotten",
+    "memory_forgotten_all",
+    "memory_delete_failed",
+    "memory_read_failed",
+    "cancel",
+    # 右键菜单 / 托盘
+    "menu_focus",
+    "menu_pomodoro_start",
+    "menu_pomodoro_stop",
+    "menu_festivals",
+    "menu_feed",
+    "menu_pocket",
+    "tray_focus",
+    "tray_pomodoro_start",
+    "tray_pomodoro_stop",
+    "tray_festivals",
+    "tray_focus_tip",
+}
+
+
+def test_every_key_written_down_in_the_ui_code_exists():
+    """代码里直接写出来的词条，zh 和 en 里都得有。取词缺了会静默回退，这一步把
+    拼写错误拦在测试里（尤其是「保存失败」这种平时走不到的分支）。"""
+    zh, en = _catalogs()["zh"], _catalogs()["en"]
+    calls = re.compile(
+        r"""(?:i18n\.tr|_put|_row_block|_row|_hint_row|_sect)\((?:[^,()]+,\s*)?"([a-z][a-z_0-9]*)\""""
+    )
+    hints = re.compile(
+        r"""(?:hint_key|label_key|confirm_key|text_key|title_key)="([a-z][a-z_0-9]*)\""""
+    )
+    missing = []
+    for name in ("settings", "menu", "tray"):
+        code = (UI_SOURCES / f"{name}.py").read_text(encoding="utf-8")
+        for key in calls.findall(code) + hints.findall(code):
+            if key not in zh or key not in en:
+                missing.append(f"{name}.py: {key}")
+    assert missing == []
+
+
+def test_every_new_key_is_really_used_by_the_ui(qtbot, tmp_path, monkeypatch, autostart):
+    """界面走一遍：设置窗口的每一页、右键菜单、托盘菜单在各种状态下取过的词，
+    两种语言里都得有，占位符也要对得上；新加的那几十个词也都要真的被界面取过
+    （没有哪个是写进词条表了却忘了接到界面上）。"""
+    from deskling import platform
+    from deskling.characters import get
+    from deskling.core.config import config_from_dict
+    from deskling.ui import settings as settings_module
+    from deskling.ui.menu import PetMenuBuilder
+    from deskling.ui.settings import SettingsDialog
+    from deskling.ui.tray import TrayIcon
+
+    monkeypatch.setattr(platform, "open_file", lambda path: True)
+
+    class FakeBox:
+        """确认框的替身：``pick`` 说点哪颗就点哪颗。"""
+
+        pick = "cancel"
+        Icon = settings_module.QMessageBox.Icon
+        ButtonRole = settings_module.QMessageBox.ButtonRole
+
+        def __init__(self, parent=None):
+            self.added = []
+
+        def setIcon(self, icon):
+            pass
+
+        def setWindowTitle(self, text):
+            pass
+
+        def setText(self, text):
+            pass
+
+        def addButton(self, text, role):
+            self.added.append(text)
+            return text
+
+        def setDefaultButton(self, button):
+            pass
+
+        def setEscapeButton(self, button):
+            pass
+
+        def exec(self):
+            return 0
+
+        def clickedButton(self):
+            return self.added[-1] if FakeBox.pick == "confirm" else self.added[0]
+
+    monkeypatch.setattr(settings_module, "QMessageBox", FakeBox)
+    zh, en = _catalogs()["zh"], _catalogs()["en"]
+    asked = []  # (词条, 取回来的文案, 带没带参数)
+    real = i18n.tr
+
+    def spy(key, **kw):
+        text = real(key, **kw)
+        asked.append((key, text, bool(kw)))
+        return text
+
+    monkeypatch.setattr(i18n, "tr", spy)
+
+    def noop(*args, **kwargs):
+        return None
+
+    memories = [
+        ("m1", "name", "叫我阿茶"),
+        ("m2", "todo", "交周报"),
+        ("m3", "preference", "乌龙茶"),
+        ("m4", "fact", "薄荷"),
+        ("m5", "不认识的类型", "别的"),
+    ]
+    broken = {"on": False}  # 打开它，三个回调一起出故障
+
+    def list_memories():
+        if broken["on"]:
+            raise OSError("磁盘只读")
+        return list(memories)
+
+    def forget(memory_id):
+        if broken["on"]:
+            raise OSError("磁盘只读")
+        memories[:] = [item for item in memories if item[0] != memory_id]
+
+    def clear():
+        if broken["on"]:
+            raise OSError("磁盘只读")
+        memories.clear()
+
+    dialog = SettingsDialog(
+        config_from_dict({"ai": {"api_key": "k"}}, env={}),
+        home=tmp_path,
+        muted=False,
+        on_save=noop,
+        memories=list_memories,
+        forget_memory=forget,
+        clear_memories=clear,
+    )
+    qtbot.addWidget(dialog)
+    for index in range(dialog._content.count()):
+        dialog._content.setCurrentIndex(index)
+    broken["on"] = True
+    dialog._on_forget("m1")  # 删不掉
+    dialog._on_forget_all()  # 先问一句，点了取消
+    broken["on"] = False
+    dialog._load_memories()
+    broken["on"] = True
+    dialog._load_memories()  # 读不出来
+    broken["on"] = False
+    dialog._on_forget("m2")  # 忘掉一条
+    FakeBox.pick = "confirm"
+    dialog._on_forget_all()  # 全部忘掉 → 列表空了
+    FakeBox.pick = "cancel"
+    dialog.memory.setChecked(False)
+
+    def menus(running):
+        PetMenuBuilder(
+            set_character=noop,
+            set_variant=noop,
+            toggle_chat=noop,
+            chat_enabled=True,
+            set_muted=noop,
+            speak_random=noop,
+            sleep=noop,
+            walk=noop,
+            dance=noop,
+            quit_app=noop,
+            open_settings=noop,
+            show_companion_card=noop,
+            toggle_focus=noop,
+            is_focus=lambda: True,
+            toggle_pomodoro=noop,
+            pomodoro_active=lambda: running,
+            pomodoro_remaining=lambda: 1505,
+            toggle_festivals=noop,
+            festivals_enabled=lambda: True,
+            pocket_items=lambda: [("🍂", "落叶")],
+            feed_items=lambda: [("fish", "一条鱼")],
+            feed=noop,
+        ).build(None, get("cat"), "f", False)
+        tray = TrayIcon(
+            is_hidden=lambda: False,
+            set_hidden=noop,
+            is_muted=lambda: False,
+            set_muted=noop,
+            quit_app=noop,
+            open_settings=noop,
+            toggle_focus=noop,
+            is_focus=lambda: True,
+            toggle_pomodoro=noop,
+            pomodoro_active=lambda: running,
+            pomodoro_remaining=lambda: 1505,
+            toggle_festivals=noop,
+            festivals_enabled=lambda: True,
+        )
+        tray.set_awake(False)
+        tray._rebuild_menu()
+        tray.set_focus(False)
+
+    try:
+        for lang in ("zh", "en"):
+            i18n.set_language(lang)
+            dialog._retranslate()
+            for running in (False, True):
+                menus(running)
+    finally:
+        i18n.set_language("zh")
+
+    asked_keys = {key for key, _text, _kw in asked}
+    assert asked_keys >= NEW_KEYS, sorted(NEW_KEYS - asked_keys)
+    missing = sorted(key for key in asked_keys if key not in zh or key not in en)
+    assert missing == []
+    for key, text, had_args in asked:
+        assert text != key, f"没有这个词: {key}"  # 缺词时 tr 会把 key 原样还回来
+        if had_args:
+            assert "{" not in text and "}" not in text, f"占位符对不上: {key}"

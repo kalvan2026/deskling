@@ -46,11 +46,27 @@ KNOWN_KEYS = {
         "daily_lines_count",
         "extra_body",
     },
-    "behavior": {"nap_chance", "random_call_interval", "festivals_enabled"},
+    "behavior": {
+        "nap_chance",
+        "random_call_interval",
+        "festivals_enabled",
+        "hourly_line_budget",
+        "line_dedup_enabled",
+        "quiet_hours_start",
+        "quiet_hours_end",
+        "focus_mode",
+        "return_ritual",
+        "bedtime_enabled",
+        "bedtime_weekday",
+        "bedtime_weekend",
+        "memory_enabled",
+    },
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "ui": {"language"},
     "update": {"auto_check"},
     "packs": {"enabled"},
+    "sound": {"volume"},
+    "pomodoro": {"work_min", "break_min"},
 }
 # 0.1 之前的配置是平铺的，这些键现在归到 ai 段。
 LEGACY_FLAT_KEYS = {
@@ -154,7 +170,36 @@ class AIConfig:
 class BehaviorConfig:
     nap_chance: float = 0.2  # 发呆结束后睡着的概率（0~1）
     random_call_interval: float = 150.0  # 随机自言自语叫声的最小间隔（秒）
-    festivals_enabled: bool = True  # 节日彩蛋开关（冬至/圣诞/元旦）
+    festivals_enabled: bool = True  # 节日模式总开关（配饰、氛围、节日剧情、节日互动）
+    # ---- 回应策略：什么时候该说、什么时候闭嘴 ----
+    hourly_line_budget: int = 2  # 每小时最多主动冒泡几次；0 = 不限
+    line_dedup_enabled: bool = True  # 同一句话一天只说一次
+    quiet_hours_start: str = ""  # 免打扰时段（"HH:MM"，留空关闭）：不冒泡、不出声
+    quiet_hours_end: str = ""
+    focus_mode: bool = True  # 主人连续工作时自动安静下来（专注模式）
+    # 主人回来时按离开时长迎接。关掉只是它不迎上来；pet.owner_returned 事件照发
+    return_ritual: bool = True
+    # ---- 深夜作息 ----
+    bedtime_enabled: bool = True  # 关掉之后深夜的行为和白天完全一样
+    bedtime_weekday: str = "23:30"  # 工作日就寝时间（"HH:MM"）
+    bedtime_weekend: str = "00:30"  # 周末就寝时间（周五、周六晚上）
+    # ---- 记忆 ----
+    memory_enabled: bool = True  # 记住主人说过的事（只存本地）
+
+
+@dataclass(frozen=True)
+class SoundConfig:
+    """叫声与呼噜的音量（0~1）。免打扰时段里一律不出声，和音量无关。"""
+
+    volume: float = 1.0
+
+
+@dataclass(frozen=True)
+class PomodoroConfig:
+    """番茄钟时长（分钟）。"""
+
+    work_min: int = 25
+    break_min: int = 5
 
 
 @dataclass(frozen=True)
@@ -197,6 +242,8 @@ class AppConfig:
     ui: UIConfig = field(default_factory=UIConfig)
     update: UpdateConfig = field(default_factory=UpdateConfig)
     packs: PacksConfig = field(default_factory=PacksConfig)
+    sound: SoundConfig = field(default_factory=SoundConfig)
+    pomodoro: PomodoroConfig = field(default_factory=PomodoroConfig)
     source: str = "<defaults>"  # 配置文件路径；没找到文件时是 <defaults>
     warnings: tuple = ()  # 加载时发现的问题
 
@@ -216,6 +263,16 @@ def settings_values(cfg: AppConfig) -> dict:
             "nap_chance": cfg.behavior.nap_chance,
             "random_call_interval": cfg.behavior.random_call_interval,
             "festivals_enabled": cfg.behavior.festivals_enabled,
+            "hourly_line_budget": cfg.behavior.hourly_line_budget,
+            "line_dedup_enabled": cfg.behavior.line_dedup_enabled,
+            "quiet_hours_start": cfg.behavior.quiet_hours_start,
+            "quiet_hours_end": cfg.behavior.quiet_hours_end,
+            "focus_mode": cfg.behavior.focus_mode,
+            "return_ritual": cfg.behavior.return_ritual,
+            "bedtime_enabled": cfg.behavior.bedtime_enabled,
+            "bedtime_weekday": cfg.behavior.bedtime_weekday,
+            "bedtime_weekend": cfg.behavior.bedtime_weekend,
+            "memory_enabled": cfg.behavior.memory_enabled,
         },
         "ai": {
             "api_base": cfg.ai.api_base,
@@ -232,6 +289,13 @@ def settings_values(cfg: AppConfig) -> dict:
         },
         "packs": {
             "enabled": list(cfg.packs.enabled),
+        },
+        "sound": {
+            "volume": cfg.sound.volume,
+        },
+        "pomodoro": {
+            "work_min": cfg.pomodoro.work_min,
+            "break_min": cfg.pomodoro.break_min,
         },
     }
 
@@ -255,15 +319,51 @@ def _sleep_config(raw: Mapping) -> SleepConfig:
     return SleepConfig(auto_min=lo, auto_max=hi, idle_sleep_sec=idle)
 
 
+def _hhmm(value: Any, default: str) -> str:
+    """把 "23:30" / "9:05" 规整成 "HH:MM"；空串原样返回（表示关闭）；写得不合法用默认值。"""
+    text = str(value or "").strip()
+    if not text:
+        return default if default else ""
+    parts = text.split(":")
+    if len(parts) != 2 or not all(p.isdigit() for p in parts):
+        return default
+    hour, minute = int(parts[0]), int(parts[1])
+    if hour > 23 or minute > 59:
+        return default
+    return f"{hour:02d}:{minute:02d}"
+
+
 def _behavior_config(raw: Mapping) -> BehaviorConfig:
     sec = _section(raw, "behavior")
     nap = min(max(0.0, _float(sec.get("nap_chance"), 0.2)), 1.0)
     interval = min(max(0.0, _float(sec.get("random_call_interval"), 150.0)), 86400.0)
-    festivals = _bool(sec.get("festivals_enabled"), True)
     return BehaviorConfig(
         nap_chance=nap,
         random_call_interval=interval,
-        festivals_enabled=festivals,
+        festivals_enabled=_bool(sec.get("festivals_enabled"), True),
+        hourly_line_budget=_int(sec.get("hourly_line_budget"), 2, 0, 20),
+        line_dedup_enabled=_bool(sec.get("line_dedup_enabled"), True),
+        quiet_hours_start=_hhmm(sec.get("quiet_hours_start"), ""),
+        quiet_hours_end=_hhmm(sec.get("quiet_hours_end"), ""),
+        focus_mode=_bool(sec.get("focus_mode"), True),
+        return_ritual=_bool(sec.get("return_ritual"), True),
+        bedtime_enabled=_bool(sec.get("bedtime_enabled"), True),
+        bedtime_weekday=_hhmm(sec.get("bedtime_weekday"), "23:30"),
+        bedtime_weekend=_hhmm(sec.get("bedtime_weekend"), "00:30"),
+        memory_enabled=_bool(sec.get("memory_enabled"), True),
+    )
+
+
+def _sound_config(raw: Mapping) -> SoundConfig:
+    sec = _section(raw, "sound")
+    return SoundConfig(volume=round(min(max(_float(sec.get("volume"), 1.0), 0.0), 1.0), 2))
+
+
+def _pomodoro_config(raw: Mapping) -> PomodoroConfig:
+    sec = _section(raw, "pomodoro")
+    return PomodoroConfig(
+        work_min=_int(sec.get("work_min"), 25, 5, 120),
+        break_min=_int(sec.get("break_min"), 5, 1, 60),
     )
 
 
@@ -322,46 +422,67 @@ def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
     )
 
 
+# 设置面板里新增的项：平铺的参数名 -> (段, 键)。config_from_values 认这些名字。
+_FLAT_EXTRA_KEYS = {
+    "hourly_line_budget": ("behavior", "hourly_line_budget"),
+    "line_dedup_enabled": ("behavior", "line_dedup_enabled"),
+    "quiet_hours_start": ("behavior", "quiet_hours_start"),
+    "quiet_hours_end": ("behavior", "quiet_hours_end"),
+    "focus_mode": ("behavior", "focus_mode"),
+    "return_ritual": ("behavior", "return_ritual"),
+    "bedtime_enabled": ("behavior", "bedtime_enabled"),
+    "bedtime_weekday": ("behavior", "bedtime_weekday"),
+    "bedtime_weekend": ("behavior", "bedtime_weekend"),
+    "memory_enabled": ("behavior", "memory_enabled"),
+    "volume": ("sound", "volume"),
+    "pomodoro_work_min": ("pomodoro", "work_min"),
+    "pomodoro_break_min": ("pomodoro", "break_min"),
+}
+
+
 def config_from_values(**values) -> AppConfig:
     """按设置面板上的值拼一份配置。走和读文件一样的规整与取值范围，所以不用另外校验。
 
     认这些参数：api_base、model、api_key、reply_max_chars、
     daily_lines_enabled、
     daily_lines_count、auto_min、auto_max、idle_sleep_sec、nap_chance、
-    random_call_interval、festivals_enabled、language、update_auto_check、packs_enabled。
+    random_call_interval、festivals_enabled、language、update_auto_check、packs_enabled，
+    以及 ``_FLAT_EXTRA_KEYS`` 里的那些（hourly_line_budget、quiet_hours_start、
+    focus_mode、bedtime_weekday、volume、pomodoro_work_min……）。没传的用默认值。
     """
-    return config_from_dict(
-        {
-            "ai": {
-                "api_base": values.get("api_base", DEFAULT_API_BASE),
-                "model": values.get("model", DEFAULT_MODEL),
-                "api_key": values.get("api_key", ""),
-                "reply_max_chars": values.get("reply_max_chars", 100),
-                "daily_lines_enabled": values.get("daily_lines_enabled", True),
-                "daily_lines_count": values.get("daily_lines_count", 15),
-            },
-            "sleep": {
-                "auto_min": values.get("auto_min", 12),
-                "auto_max": values.get("auto_max", 20),
-                "idle_sleep_sec": values.get("idle_sleep_sec", 300),
-            },
-            "behavior": {
-                "nap_chance": values.get("nap_chance", 0.2),
-                "random_call_interval": values.get("random_call_interval", 150),
-                "festivals_enabled": values.get("festivals_enabled", True),
-            },
-            "ui": {
-                "language": values.get("language", "auto"),
-            },
-            "update": {
-                "auto_check": values.get("update_auto_check", False),
-            },
-            "packs": {
-                "enabled": values.get("packs_enabled", ()),
-            },
+    raw: dict = {
+        "ai": {
+            "api_base": values.get("api_base", DEFAULT_API_BASE),
+            "model": values.get("model", DEFAULT_MODEL),
+            "api_key": values.get("api_key", ""),
+            "reply_max_chars": values.get("reply_max_chars", 100),
+            "daily_lines_enabled": values.get("daily_lines_enabled", True),
+            "daily_lines_count": values.get("daily_lines_count", 15),
         },
-        env={},
-    )
+        "sleep": {
+            "auto_min": values.get("auto_min", 12),
+            "auto_max": values.get("auto_max", 20),
+            "idle_sleep_sec": values.get("idle_sleep_sec", 300),
+        },
+        "behavior": {
+            "nap_chance": values.get("nap_chance", 0.2),
+            "random_call_interval": values.get("random_call_interval", 150),
+            "festivals_enabled": values.get("festivals_enabled", True),
+        },
+        "ui": {
+            "language": values.get("language", "auto"),
+        },
+        "update": {
+            "auto_check": values.get("update_auto_check", False),
+        },
+        "packs": {
+            "enabled": values.get("packs_enabled", ()),
+        },
+    }
+    for name, (section, key) in _FLAT_EXTRA_KEYS.items():
+        if name in values:
+            raw.setdefault(section, {})[key] = values[name]
+    return config_from_dict(raw, env={})
 
 
 def _unknown_keys(raw):
@@ -407,6 +528,8 @@ def config_from_dict(
         ui=_ui_config(raw),
         update=_update_config(raw),
         packs=_packs_config(raw),
+        sound=_sound_config(raw),
+        pomodoro=_pomodoro_config(raw),
         source=source,
         warnings=warnings,
     )

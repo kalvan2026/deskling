@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import random
 
+import pytest
+
 from deskling.audio import synth
 from deskling.audio.player import SoundPlayer
 from deskling.behavior.sim import Bounds, PetSim
@@ -87,6 +89,30 @@ def test_purr_streak_increases_intensity():
     assert i2 > i1
 
 
+def _recording_player(tmp_path, events, loops_natively=False, **kwargs):
+    """把交给平台的每一步（放、循环、停）连同音量记进 events 的 SoundPlayer。"""
+    clock = _Clock()
+
+    def play(path, volume):
+        events.append(("play", path.name, volume))
+        return True
+
+    def loop(path, volume):
+        events.append(("loop", path.name, volume))
+        return True
+
+    player = SoundPlayer(
+        cache_dir=tmp_path / "cache",
+        clock=clock,
+        play=play,
+        loop=loop,
+        stop=lambda: events.append(("stop",)),
+        loops_natively=loops_natively,
+        **kwargs,
+    )
+    return player, clock
+
+
 def test_purr_synth_and_player(tmp_path):
     assert synth.has_recipe("purr")
     assert synth.has_recipe("purr_mid")
@@ -98,8 +124,8 @@ def test_purr_synth_and_player(tmp_path):
     player = SoundPlayer(
         cache_dir=tmp_path / "cache",
         clock=lambda: t[0],
-        play=lambda p: (played.append(("play", p.name)), True)[1],
-        loop=lambda p: (played.append(("loop", p.name)), True)[1],
+        play=lambda p, volume: (played.append(("play", p.name)), True)[1],
+        loop=lambda p, volume: (played.append(("loop", p.name)), True)[1],
         stop=lambda: stopped.append(1),
     )
     assert player.purr(0.4)
@@ -110,3 +136,51 @@ def test_purr_synth_and_player(tmp_path):
     assert played[1][1].startswith("purr_loud-v")
     assert not player.purr(0.0)
     assert stopped
+
+
+def test_purr_is_scaled_by_the_volume(tmp_path):
+    events = []
+    player, _clock = _recording_player(tmp_path, events, volume=0.5)
+    assert player.purr(0.9)  # 最响的一档
+    assert player.purr(0.4)  # 最轻的一档
+    loops = [e for e in events if e[0] == "loop"]
+    assert loops[0][1].startswith("purr_loud-v")
+    assert loops[0][2] == pytest.approx(0.45)  # 0.9 × 0.5
+    assert loops[1][1].startswith("purr-v")
+    assert loops[1][2] == pytest.approx(0.2)  # 0.4 × 0.5
+
+
+@pytest.mark.parametrize("loops_natively", [False, True])  # True 相当于 Windows
+def test_changing_the_volume_restarts_the_purr(tmp_path, loops_natively):
+    events = []
+    player, _clock = _recording_player(tmp_path, events, loops_natively=loops_natively)
+    assert player.purr(0.4)
+    assert player.purr(0.4)  # 同一档、同一音量：什么都不做
+    player.volume = 0.8
+    assert player.purr(0.4)
+    assert player.purr(0.4)
+    assert [e[0] for e in events] == ["loop", "stop", "loop"]
+    assert events[2][2] == pytest.approx(0.32)  # 0.4 × 0.8：新音量立刻生效
+
+
+def test_zero_volume_stops_the_purr_and_skips_the_tail(tmp_path):
+    events = []
+    player, _clock = _recording_player(tmp_path, events)
+    assert player.purr(0.4)
+    player.volume = 0.0
+    assert not player.purr(0.4)  # 静音 = 停
+    assert not player.purr(0.0)
+    assert [e[0] for e in events] == ["loop", "stop"]  # 尾音也不放
+    player.volume = 1.0
+    assert player.purr(0.4)
+    assert [e[0] for e in events] == ["loop", "stop", "loop"]
+
+
+def test_tail_fades_at_the_current_volume(tmp_path):
+    events = []
+    player, _clock = _recording_player(tmp_path, events, volume=0.6)
+    assert player.purr(0.4)
+    player.stop_purr()
+    assert [e[0] for e in events] == ["loop", "stop", "play"]
+    assert events[2][1].startswith(synth.PURR_FADE_ID)
+    assert events[2][2] == pytest.approx(0.6)

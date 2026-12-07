@@ -1,0 +1,115 @@
+{
+  "_说明": "春节限定篇「回家？」。只在节日表（festivals.json）里对应的档期内排：上篇在 spring_letter 的档期里（腊月里寄信的那几天），除夕那段在 spring_eve，带糖回来那段在 spring_daily 的档期里。过了档期就让路，不挡主线；没看过上篇的人，除夕那段照样看得懂（按标记走不同的台词，没有标记就是普通的那一句）。上篇的两个选择——留下、回去看看——都没有惩罚，各自记下标记。它不会真的离开屏幕：说「回去看看」只是走到屏幕边上，故事里不安排它消失。每句台词不超过 14 个字。",
+  "id": "spring",
+  "title": {"zh": "回家？", "en": "Home for New Year?"},
+  "items": {
+    "fu_sticker": {"emoji": "🧧", "zh": "福字贴", "en": "A Fu sticker"},
+    "outside_candy": {"emoji": "🍭", "zh": "桌外的糖", "en": "Candy from outside"}
+  },
+  "beats": [
+    {
+      "id": "spring_letter",
+      "title": {"zh": "那边的信", "en": "A word from home"},
+      "trigger": {"festival": "spring_letter", "moments": ["rest", "startup", "return"]},
+      "scene": [
+        {"do": "look_left", "say": {"zh": "咦，慢慢来了", "en": "Oh, Manman's here"}},
+        {"do": "npc_enter", "npc": "snail"},
+        {
+          "who": "snail",
+          "say": {"zh": "那边捎句话：今年回去吗", "en": "They ask: coming home this year?"}
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "那边…是我来的地方", "en": "That's… where I came from"}
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "你说，我要回去看看吗？", "en": "Should I go back for a look?"},
+          "choices": [
+            {
+              "id": "stay",
+              "label": {"zh": "留下一起过", "en": "Stay here with me"},
+              "flag": "spring_stay",
+              "reply": {"zh": "好，今年就在这儿", "en": "Okay, I'll stay this year"}
+            },
+            {
+              "id": "visit",
+              "label": {"zh": "回去看看吧", "en": "Go and have a look"},
+              "flag": "spring_visit",
+              "reply": {"zh": "嗯，我去去就回", "en": "Mm, I'll be right back"}
+            }
+          ]
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "那我给那边写春联", "en": "Then I'll write them couplets"},
+          "if_flag": "spring_stay"
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "看一眼，我就回来", "en": "One look, and I'm back"},
+          "if_flag": "spring_visit"
+        },
+        {
+          "do": "idle",
+          "give": "fu_sticker",
+          "say": {"zh": "先贴张福字在这儿", "en": "First, a Fu sticker right here"}
+        },
+        {
+          "do": "npc_exit",
+          "npc": "snail",
+          "say": {"zh": "慢慢，帮我回个话", "en": "Manman, take my answer back"}
+        }
+      ]
+    },
+    {
+      "id": "spring_eve",
+      "title": {"zh": "守岁", "en": "New Year's Eve"},
+      "trigger": {"festival": "spring_eve", "moments": ["rest", "startup", "return"]},
+      "scene": [
+        {
+          "do": "idle",
+          "say": {"zh": "说好了，今晚一起守岁", "en": "As promised, we see the New Year in"},
+          "if_flag": "spring_stay"
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "我去那边拜个年，很快回", "en": "I'll go wish them well, back soon"},
+          "if_flag": "spring_visit"
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "今晚是除夕，我陪你守岁", "en": "New Year's Eve — I'll stay up too"},
+          "if_not_flag": ["spring_stay", "spring_visit"]
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "困了就靠一会儿，我盯着", "en": "Doze off if you like, I'll keep watch"}
+        },
+        {"do": "hop", "say": {"zh": "零点有句话跟你说", "en": "At midnight I have something to say"}}
+      ]
+    },
+    {
+      "id": "spring_back",
+      "title": {"zh": "带糖回来", "en": "Back with candy"},
+      "trigger": {
+        "festival": "spring_daily",
+        "needs_flag": "spring_visit",
+        "moments": ["rest", "startup", "return"]
+      },
+      "scene": [
+        {"do": "hop", "say": {"zh": "我回来啦", "en": "I'm back"}},
+        {
+          "do": "hearts",
+          "give": "outside_candy",
+          "say": {"zh": "桌外的糖，给你一颗", "en": "A candy from outside, for you"}
+        },
+        {
+          "do": "idle",
+          "say": {"zh": "那边这几天可热闹了", "en": "It's been so lively over there"}
+        },
+        {"do": "idle", "say": {"zh": "还是这儿自在", "en": "But it's nicer here"}}
+      ]
+    }
+  ]
+}

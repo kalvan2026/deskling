@@ -5,20 +5,44 @@ sim 只负责发事件，不关心谁在听。订阅者的异常会被隔离，�
 
 事件名用 ``域.动作``，目前有（data 为关键字参数）：
 
-======================  ==========================================================
-事件                    data
-======================  ==========================================================
-``pet.state_changed``   ``old`` 旧状态, ``new`` 新状态, ``kind`` 睡眠种类（仅入睡时）
-``pet.said``            ``text`` 说的那句话
-``pet.patted``          ``x`` ``y`` 点击位置（窗口坐标）
-``pet.picked_up``       （无）
-``pet.dropped``         （无）
-``pet.landed``          （无）
-``pet.commanded``       ``action`` 指令名
-``pet.character_changed`` ``character`` 新角色 id
-``pet.variant_changed`` ``variant`` 新形态 id
-``pet.mute_changed``    ``muted`` 当前是否静音
-======================  ==========================================================
+=========================  ==========================================================
+事件                       data
+=========================  ==========================================================
+``pet.state_changed``      ``old`` 旧状态, ``new`` 新状态, ``kind`` 睡眠种类（仅入睡时）
+``pet.said``               ``text`` 说的那句话
+``pet.patted``             ``x`` ``y`` 点击位置（窗口坐标）
+``pet.picked_up``          （无）
+``pet.dropped``            （无）
+``pet.landed``             ``x`` 落地的屏幕 x
+``pet.commanded``          ``action`` 指令名
+``pet.character_changed``  ``character`` 新角色 id
+``pet.variant_changed``    ``variant`` 新形态 id
+``pet.mute_changed``       ``muted`` 当前是否静音
+``pet.entered``            （无）开机走进来，走到了老地方
+``pet.exited``             （无）谢幕走完了
+``pet.owner_back``         （无）主人离开后回来了
+``pet.owner_returned``     ``away_sec`` 离开了多久, ``tier`` short / medium / long / day
+``pet.bond_level_up``      ``level`` 新等级, ``name`` 等级名
+``pet.purr_started``       ``streak`` 一分钟里连着摸到第几次（最多 6）
+``pet.purr_stopped``       （无）
+``pet.focus_changed``      ``on`` 进入还是退出专注模式
+``pet.pomodoro``           ``kind`` started / work_done / break_done / stopped,
+                           ``remaining`` 还剩几秒, ``completed`` 一共完成了几个
+``pet.story_started``      ``beat`` 片段 id, ``replay`` 是不是回看
+``pet.story_ended``        ``beat``, ``replay``, ``skipped`` 是不是被打断的
+``pet.story_cancelled``    ``beat`` 先搁下的那段（不算看过，以后还会放）
+``pet.choices``            ``beat``, ``options`` ``[(id, 文字), …]``, ``timeout`` 等几秒
+``pet.choice_made``        ``beat``, ``choice`` 选的哪个, ``flag`` 记下的标记
+``pet.npc``                ``npc`` 配角 id, ``on`` 上场还是退场
+``pet.item_given``         ``item`` 纪念物 id
+``pet.clock_shifted``      ``seconds`` 时针往回跳了多少秒（负数）
+``owner.context_changed``  ``state`` 主人状态, ``slot`` 时段, ``late_night``, ``idle_sec``
+=========================  ==========================================================
+
+事件里只带时间、状态和它自己的动作，**不带**任何主人的内容：没有按键、没有鼠标
+轨迹、没有屏幕和窗口信息，也没有对话原文。
+
+事件什么时候发、带什么，都记在 ``docs/EXTENSION.md`` 里；要加新事件先去那里看一眼。
 """
 
 from __future__ import annotations

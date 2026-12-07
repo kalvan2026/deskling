@@ -1,18 +1,26 @@
 """节日：按日期触发的节日表。节日是数据，不写在代码里。
 
 内置的表在 ``resources/festivals.json``；主目录下再放一份 ``festivals.json``
-可以覆盖同 id 的节日、或者加自己的（比如只过其中一个节）。
+可以覆盖同 id 的节日、或者加自己的（比如只过其中一个节）。日期写错了、
+或者换了一年，改数据就行，不用改代码。
 
-一个节日长这样::
+一个节日长这样（全部可选，除了 ``id`` 和日期）::
 
     {
-      "id": "winter_solstice",
-      "name": "冬至",
-      "start": "12-21", "end": "12-21",      // 月份-日期；跨年的区间也认
-      "accessory": "santa_hat",              // 配饰（render/accessories.py 里有的）
-      "effect": "snow",                      // 环境效果
-      "lines": {"zh": ["今晚最长，我陪你"], "en": [...]}
+      "id": "spring_eve", "name": "除夕", "start": "02-05", "end": "02-05",
+      "accessory": "red_scarf",            // 配饰（render/accessories.py 里画得出来的）
+      "effect": "fu_sticker",              // 环境效果（灯笼、福字、雪……）
+      "reaction": "hearts",                // 打招呼时顺带的小动效：hop | hearts | dance
+      "lines": {"zh": ["今晚我陪你守岁"], "en": ["…"]},
+      "collect": [ … ],                    // 这段时间里，每天有互动就置办一样（年货）
+      "gifts": [ … ],                      // 这段时间里，每天第一次摸头给一个（红包）
+      "feed": { … },                       // 右键菜单里多出来的投喂项（年夜饭）
+      "daily": {"02-06": {"zh": "…", "en": "…"}},   // 每天一句（拜年）
+      "wish": {"zh": "新年快乐", "en": "…"}, "wish_window": "00:00-06:00"  // 跨年那一刻
     }
+
+只用来给剧情定档期、什么效果都没有的条目也可以写（不写 lines / accessory / effect）：
+剧情的 ``trigger.festival`` 指到它，那段故事就只在这几天里排。
 
 设置里可以一键关掉所有节日（``behavior.festivals_enabled``）。关了之后
 这里所有查询都返回「什么都没有」：没有帽子，没有雪，没有台词，不留残留。
@@ -30,8 +38,9 @@ from typing import Dict, List, Mapping, Optional, Tuple
 log = logging.getLogger(__name__)
 
 FESTIVALS_FILE = "festivals.json"
-ACCESSORIES = ("santa_hat",)  # 画得出来的配饰；表里写了别的名字会被忽略
-EFFECTS = ("snow",)
+ACCESSORIES = ("santa_hat", "red_scarf")  # 画得出来的配饰；表里写了别的名字会被忽略
+EFFECTS = ("snow", "lantern", "fu_sticker")
+REACTIONS = ("hop", "hearts", "dance")
 
 
 def _is_en(lang: str) -> bool:
@@ -40,6 +49,10 @@ def _is_en(lang: str) -> bool:
 
 def month_day(now: float) -> str:
     return time.strftime("%m-%d", time.localtime(now))
+
+
+def full_day(now: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(now))
 
 
 def in_window(today: str, start: str, end: str) -> bool:
@@ -51,6 +64,63 @@ def in_window(today: str, start: str, end: str) -> bool:
     return today >= start or today <= end
 
 
+def in_day_window(now: float, window: str) -> bool:
+    """此刻在不在 ``"HH:MM-HH:MM"`` 这段时间里（比如零点到早上六点）。写得不合法算不在。"""
+    try:
+        start_raw, end_raw = str(window or "").split("-")
+        start_h, start_m = (int(x) for x in start_raw.strip().split(":"))
+        end_h, end_m = (int(x) for x in end_raw.strip().split(":"))
+    except ValueError:
+        return False
+    if not (0 <= start_h <= 23 and 0 <= start_m <= 59 and 0 <= end_h <= 23 and 0 <= end_m <= 59):
+        return False
+    lt = time.localtime(now)
+    cur = lt.tm_hour * 60 + lt.tm_min
+    start, end = start_h * 60 + start_m, end_h * 60 + end_m
+    if start <= end:
+        return start <= cur < end
+    return cur >= start or cur < end
+
+
+@dataclass(frozen=True)
+class Good:
+    """一样拿得到手的小东西（年货、红包里的小玩意）：说什么、口袋里长什么样。"""
+
+    id: str
+    line_zh: str = ""
+    line_en: str = ""
+    emoji: str = ""
+    label_zh: str = ""
+    label_en: str = ""
+
+    def line(self, lang: str = "zh") -> str:
+        return self.line_en if _is_en(lang) else self.line_zh
+
+    def label(self, lang: str = "zh") -> str:
+        return self.label_en if _is_en(lang) and self.label_en else self.label_zh or self.id
+
+    def pocket(self, lang: str = "zh") -> Tuple[str, str]:
+        """(图标, 名字)，给菜单里的「口袋」用。"""
+        return self.emoji or "🎁", self.label(lang)
+
+
+@dataclass(frozen=True)
+class Food:
+    """投喂菜单里的一样吃的。"""
+
+    id: str
+    line_zh: str = ""
+    line_en: str = ""
+    label_zh: str = ""
+    label_en: str = ""
+
+    def line(self, lang: str = "zh") -> str:
+        return self.line_en if _is_en(lang) and self.line_en else self.line_zh
+
+    def label(self, lang: str = "zh") -> str:
+        return self.label_en if _is_en(lang) and self.label_en else self.label_zh or self.id
+
+
 @dataclass(frozen=True)
 class Festival:
     id: str
@@ -60,12 +130,75 @@ class Festival:
     accessory: Optional[str] = None
     effect: Optional[str] = None
     lines: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    reaction: str = ""  # 打招呼时的小动效：hop | hearts | dance
+    collect: Tuple[Good, ...] = ()  # 每天有互动就置办一样
+    gifts: Tuple[Good, ...] = ()  # 每天第一次摸头给一个
+    feed: Mapping[str, Food] = field(default_factory=dict)  # 投喂菜单
+    daily: Mapping[str, Tuple[str, str]] = field(default_factory=dict)  # 月-日 -> (zh, en)
+    wish: Tuple[str, str] = ()  # 跨年那一刻的一句 (zh, en)
+    wish_window: str = ""
 
     def lines_for(self, lang: str = "zh") -> Tuple[str, ...]:
         """这个节日的台词。要的语言没配就说中文的。"""
         if _is_en(lang):
             return self.lines.get("en") or self.lines.get("zh") or ()
         return self.lines.get("zh") or self.lines.get("en") or ()
+
+
+def _pairs(value: object) -> Dict[str, Tuple[str, str]]:
+    """``{"02-06": {"zh": "…", "en": "…"}}`` → ``{"02-06": ("…", "…")}``。写坏的条目跳过。"""
+    out: Dict[str, Tuple[str, str]] = {}
+    if not isinstance(value, Mapping):
+        return out
+    for key, item in value.items():
+        if not isinstance(item, Mapping):
+            continue
+        zh, en = str(item.get("zh") or "").strip(), str(item.get("en") or "").strip()
+        if zh or en:
+            out[str(key).strip()] = (zh, en)
+    return out
+
+
+def _goods(value: object) -> Tuple[Good, ...]:
+    goods: List[Good] = []
+    seen: set = set()
+    for item in value if isinstance(value, list) else ():
+        if not isinstance(item, Mapping):
+            continue
+        gid = str(item.get("id") or "").strip()
+        if not gid or gid in seen:
+            continue
+        seen.add(gid)
+        goods.append(
+            Good(
+                id=gid,
+                line_zh=str(item.get("zh") or "").strip(),
+                line_en=str(item.get("en") or "").strip(),
+                emoji=str(item.get("emoji") or "").strip(),
+                label_zh=str(item.get("label_zh") or item.get("label") or "").strip(),
+                label_en=str(item.get("label_en") or "").strip(),
+            )
+        )
+    return tuple(goods)
+
+
+def _foods(value: object) -> Dict[str, Food]:
+    foods: Dict[str, Food] = {}
+    if not isinstance(value, Mapping):
+        return foods
+    for key, item in value.items():
+        if not isinstance(item, Mapping):
+            continue
+        fid = str(key).strip()
+        if fid:
+            foods[fid] = Food(
+                id=fid,
+                line_zh=str(item.get("zh") or "").strip(),
+                line_en=str(item.get("en") or "").strip(),
+                label_zh=str(item.get("label_zh") or fid).strip(),
+                label_en=str(item.get("label_en") or "").strip(),
+            )
+    return foods
 
 
 def _parse_festival(item: object) -> Optional[Festival]:
@@ -76,6 +209,7 @@ def _parse_festival(item: object) -> Optional[Festival]:
         return None
     accessory = str(item.get("accessory")).strip() if item.get("accessory") else ""
     effect = str(item.get("effect")).strip() if item.get("effect") else ""
+    reaction = str(item.get("reaction") or "").strip()
     lines: Dict[str, Tuple[str, ...]] = {}
     raw_lines = item.get("lines")
     if isinstance(raw_lines, Mapping):
@@ -84,6 +218,11 @@ def _parse_festival(item: object) -> Optional[Festival]:
                 clean = tuple(str(v).strip() for v in values if str(v).strip())
                 if clean:
                     lines[str(lang)] = clean
+    raw_wish = item.get("wish") if isinstance(item.get("wish"), Mapping) else {}
+    wish = (
+        str(raw_wish.get("zh") or "").strip(),
+        str(raw_wish.get("en") or "").strip(),
+    )
     return Festival(
         id=fid,
         name=str(item.get("name") or fid),
@@ -92,10 +231,17 @@ def _parse_festival(item: object) -> Optional[Festival]:
         accessory=accessory if accessory in ACCESSORIES else None,
         effect=effect if effect in EFFECTS else None,
         lines=lines,
+        reaction=reaction if reaction in REACTIONS else "",
+        collect=_goods(item.get("collect")),
+        gifts=_goods(item.get("gifts")),
+        feed=_foods(item.get("feed")),
+        daily=_pairs(item.get("daily")),
+        wish=wish if (wish[0] or wish[1]) else (),
+        wish_window=str(item.get("wish_window") or "").strip(),
     )
 
 
-def _read_table(path: Path) -> Tuple[str, ...]:
+def _read_table(path: Path) -> Tuple[Festival, ...]:
     """读一份节日表。读不到、不是 JSON、不是对象，都当成空的并记一条日志。"""
     try:
         with open(str(path), encoding="utf-8") as f:
@@ -113,8 +259,14 @@ def _read_table(path: Path) -> Tuple[str, ...]:
     return tuple(found)
 
 
+def _clean_list(raw: object) -> List[str]:
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [str(x) for x in raw if isinstance(x, str)]
+
+
 class FestivalEngine:
-    """按日期查今天过什么节、戴什么、说什么。"""
+    """按日期查今天过什么节、戴什么、说什么、能玩什么。"""
 
     def __init__(
         self,
@@ -125,7 +277,15 @@ class FestivalEngine:
     ) -> None:
         self.enabled = bool(enabled)
         self._events: Tuple[Festival, ...] = ()
-        self._greeted: Dict[str, str] = {}  # 节日 id -> 上次问候的日期
+        self._greeted: Dict[str, str] = {}  # 节日 id -> 上次问候的完整日期
+        self._reacted: Dict[str, str] = {}  # 节日 id -> 上次做小动效的完整日期
+        self.spring_goods: List[str] = []  # 攒到的年货（今年的）
+        self.red_packets: List[str] = []  # 拆到的红包小玩意（今年的）
+        self._midnight_years: List[str] = []
+        self._daily_greeted: List[str] = []
+        self._goods_days: List[str] = []  # 哪些天置办过年货（一天只置办一样）
+        self._packet_days: List[str] = []  # 哪些天拆过红包（一天只拆一个）
+        self._season_year = 0  # 年货和红包是哪一年的；换了一年重新攒
         if events is not None:
             self._events = tuple(events)
         else:
@@ -148,7 +308,7 @@ class FestivalEngine:
         self.enabled = bool(enabled)
 
     def active(self, now: float) -> Tuple[Festival, ...]:
-        """今天生效的节日。节日关着的话永远是空的。"""
+        """今天生效的节日（包括只定档期、没有台词的条目）。节日关着的话永远是空的。"""
         if not self.enabled:
             return ()
         today = month_day(now)
@@ -160,11 +320,18 @@ class FestivalEngine:
                 return ev.accessory
         return None
 
-    def effect(self, now: float) -> Optional[str]:
+    def effects(self, now: float) -> Tuple[str, ...]:
+        """此刻全部生效的环境效果（除夕可能同时有灯笼和福字）。"""
+        out: List[str] = []
         for ev in self.active(now):
-            if ev.effect:
-                return ev.effect
-        return None
+            if ev.effect and ev.effect not in out:
+                out.append(ev.effect)
+        return tuple(out)
+
+    def effect(self, now: float) -> Optional[str]:
+        """第一个生效的环境效果（兼容老调用）；要看全用 ``effects()``。"""
+        effects = self.effects(now)
+        return effects[0] if effects else None
 
     def lines(self, now: float, lang: str = "zh") -> List[str]:
         out: List[str] = []
@@ -172,11 +339,222 @@ class FestivalEngine:
             out.extend(ev.lines_for(lang))
         return out
 
+    def find(self, festival_id: str) -> Optional[Festival]:
+        for ev in self._events:
+            if ev.id == festival_id:
+                return ev
+        return None
+
+    def reaction_for(self, festival_id: str) -> str:
+        """这个节日打招呼时的小动效（hop / hearts / dance）；没有就返回 ""。"""
+        ev = self.find(festival_id)
+        return ev.reaction if ev is not None else ""
+
     def take_greeting(self, now: float) -> Optional[Festival]:
-        """今天还没打过招呼的第一个节日，取走并记下（一天只主动说一次节日话）。"""
-        today = month_day(now)
-        for ev in self.active(now):
+        """今天还没打过招呼的第一个节日，取走并记下（一天只主动说一次节日话）。
+        同一天叠着好几个节日（除夕那天还有年味和团圆）：说了排在前面那个的，
+        重启也不换成另一个再说一遍。按完整日期记，所以明年同一天还会再打招呼。"""
+        today = full_day(now)
+        active = self.active(now)
+        if any(ev.lines_for() and self._greeted.get(ev.id) == today for ev in active):
+            return None
+        for ev in active:
             if ev.lines_for() and self._greeted.get(ev.id) != today:
                 self._greeted[ev.id] = today
                 return ev
         return None
+
+    # ------------------------------------------------------------ 春节限定互动
+    def take_reaction(self, now: float) -> Optional[str]:
+        """今天还没做过的第一个节日小动效（初五迎财神蹦两下），取走并记下。"""
+        today = full_day(now)
+        for ev in self.active(now):
+            if ev.reaction and self._reacted.get(ev.id) != today:
+                self._reacted[ev.id] = today
+                return ev.reaction
+        return None
+
+    def in_spring_season(self, now: float) -> bool:
+        """年味期（有年货可置办的那段时间，内置表里是 01-26 ~ 02-20）；节日关闭时永远 False。"""
+        if not self.enabled:
+            return False
+        return any(ev.collect for ev in self.active(now))
+
+    def idle_actions(self, now: float) -> Tuple[str, ...]:
+        """年味期里发呆时多出来的小动作（拿小扫帚扫尘）。画面上的事，不碰行为：
+        和平时的小动作一起抽，所以是「偶尔多出来的一下」。节日关着就是空的。"""
+        return ("sweep",) if self.in_spring_season(now) else ()
+
+    def _roll_year(self, now: float) -> None:
+        year = time.localtime(now).tm_year
+        if year > self._season_year:  # 只往前翻：时间被拨回去年，不重新发一遍
+            self._season_year = year
+            self.spring_goods = []
+            self.red_packets = []
+            self._goods_days = []
+            self._packet_days = []
+
+    def collect_spring_good(self, now: float, lang: str = "zh") -> Optional[str]:
+        """年货：每天有互动（聊天、摸头）就置办一样，五样攒满就不再发。攒不齐没有任何损失。
+        返回它说的一句话；今天已经置办过、或者不在年味期，返回 None。"""
+        if not self.enabled:
+            return None
+        active = [ev for ev in self.active(now) if ev.collect]
+        if not active:
+            return None
+        self._roll_year(now)
+        today = full_day(now)
+        if today in self._goods_days:
+            return None
+        for ev in active:
+            for good in ev.collect:
+                if good.id not in self.spring_goods:
+                    self.spring_goods.append(good.id)
+                    self._goods_days.append(today)
+                    return good.line(lang) or None
+        return None
+
+    def open_red_packet(self, now: float, lang: str = "zh") -> Optional[str]:
+        """红包：发红包的那几天（内置表里是除夕到初四），每天第一次摸头拆一个，
+        里面是五样小玩意里的一样。返回它说的一句话；今天拆过了、或者不在档期，返回 None。"""
+        if not self.enabled:
+            return None
+        active = [ev for ev in self.active(now) if ev.gifts]
+        if not active:
+            return None
+        self._roll_year(now)
+        today = full_day(now)
+        if today in self._packet_days:
+            return None
+        for ev in active:
+            for gift in ev.gifts:
+                if gift.id not in self.red_packets:
+                    self.red_packets.append(gift.id)
+                    self._packet_days.append(today)
+                    return gift.line(lang) or None
+        return None
+
+    def feed_line(self, food: str, now: float, lang: str = "zh") -> Optional[str]:
+        """年夜饭投喂：鱼 / 汤圆 / 饺子。不在饭点返回 None。"""
+        if not self.enabled:
+            return None
+        for ev in self.active(now):
+            item = ev.feed.get(food)
+            if item is not None:
+                return item.line(lang) or None
+        return None
+
+    def feed_reunion(self, food: str, now: float, lang: str = "zh") -> Optional[str]:
+        """年夜饭投喂（老名字，和 ``feed_line`` 一样）。"""
+        return self.feed_line(food, now, lang)
+
+    def menu_foods(self, now: float, lang: str = "zh") -> List[Tuple[str, str]]:
+        """右键菜单里此刻该出现的投喂项：``[(id, 名字), …]``。"""
+        out: List[Tuple[str, str]] = []
+        for ev in self.active(now):
+            for food in ev.feed.values():
+                out.append((food.id, food.label(lang)))
+        return out
+
+    def take_wish(self, now: float, lang: str = "zh") -> Optional[str]:
+        """跨年那一刻的一句「新年快乐」：只在除夕过后的那一小段时间里（内置表里是
+        初一 00:00~06:00），每年只说一次。来回改系统时间也不会说第二遍。"""
+        if not self.enabled:
+            return None
+        for ev in self.active(now):
+            if not ev.wish:
+                continue
+            if ev.wish_window and not in_day_window(now, ev.wish_window):
+                continue
+            year = str(time.localtime(now).tm_year)
+            if year in self._midnight_years:
+                return None
+            self._midnight_years.append(year)
+            self._trim_years()
+            return ev.wish[1] if _is_en(lang) and ev.wish[1] else ev.wish[0]
+        return None
+
+    # 老名字：零点的那句
+    take_midnight_wish = take_wish
+
+    def _wished_today(self, now: float) -> bool:
+        """今天那句拜年已经被跨年那一句顶替了：刚说过「新年快乐」，不隔二十秒再拜一遍年。
+        只认「一整天只有一个节日、它带着跨年那句」的那一天；半夜没开着桌宠、
+        错过了那一句，白天的拜年照常说。"""
+        if str(time.localtime(now).tm_year) not in self._midnight_years:
+            return False
+        today = month_day(now)
+        return any(ev.wish and ev.start == ev.end == today for ev in self._events)
+
+    def take_daily(self, now: float, lang: str = "zh") -> Optional[str]:
+        """拜年：节日期间每天一句（初一到初七），一天只说一次。"""
+        if not self.enabled or self._wished_today(now):
+            return None
+        md = month_day(now)
+        for ev in self.active(now):
+            pair = ev.daily.get(md)
+            if pair is None:
+                continue
+            key = full_day(now) + ":" + ev.id
+            if key in self._daily_greeted:
+                return None
+            self._daily_greeted.append(key)
+            self._trim_years()
+            return pair[1] if _is_en(lang) and pair[1] else pair[0]
+        return None
+
+    # 老名字：初一到初七的每日一句
+    take_new_year_daily_line = take_daily
+
+    def pocket(self, lang: str = "zh") -> List[Tuple[str, str]]:
+        """口袋里的年货和红包小玩意：``[(图标, 名字), …]``。"""
+        out: List[Tuple[str, str]] = []
+        for owned, kind in ((self.spring_goods, "collect"), (self.red_packets, "gifts")):
+            for gid in owned:
+                good = next(
+                    (g for ev in self._events for g in getattr(ev, kind) if g.id == gid), None
+                )
+                if good is not None:
+                    out.append(good.pocket(lang))
+        return out
+
+    def _trim_years(self) -> None:
+        """只留最近几年的记录（跨年那句、每日拜年），存档不至于越长越长。"""
+        years = sorted(set(self._midnight_years))[-3:]
+        self._midnight_years = [y for y in self._midnight_years if y in years]
+        self._daily_greeted = self._daily_greeted[-40:]
+
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "spring_goods": list(self.spring_goods),
+            "red_packets": list(self.red_packets),
+            "midnight_years": list(self._midnight_years),
+            "daily_greeted": list(self._daily_greeted[-40:]),
+            "greeted": dict(self._greeted),
+            "reacted": dict(self._reacted),
+            "goods_days": list(self._goods_days[-40:]),
+            "packet_days": list(self._packet_days[-40:]),
+            "season_year": self._season_year,
+        }
+
+    def load_dict(self, data: Optional[Mapping]) -> None:
+        if not isinstance(data, Mapping):
+            return
+        for attr, key in (
+            ("spring_goods", "spring_goods"),
+            ("red_packets", "red_packets"),
+            ("_midnight_years", "midnight_years"),
+            ("_daily_greeted", "daily_greeted"),
+        ):
+            setattr(self, attr, _clean_list(data.get(key)))
+        for attr, key in (("_greeted", "greeted"), ("_reacted", "reacted")):
+            raw = data.get(key)
+            if isinstance(raw, Mapping):
+                setattr(self, attr, {str(k): str(v) for k, v in raw.items()})
+        # 记的是「哪些天」而不是「上一次是哪天」：来回改系统时间，同一天也拿不到第二样
+        self._goods_days = _clean_list(data.get("goods_days"))[-40:]
+        self._packet_days = _clean_list(data.get("packet_days"))[-40:]
+        try:
+            self._season_year = int(data.get("season_year") or 0)
+        except (TypeError, ValueError):
+            self._season_year = 0

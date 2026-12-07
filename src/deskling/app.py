@@ -11,22 +11,26 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import logging
 import os
 import platform as _system
 import sys
+import time
+from dataclasses import is_dataclass, replace
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from deskling import APP_NAME, VERSION
 from deskling import platform as pet_platform
-from deskling.core import events, i18n, logging_setup, paths
-from deskling.core.config import AppConfig, load_config
+from deskling.core import events, i18n, logging_setup, paths, update
+from deskling.core.config import AppConfig, load_config, write_config
 
 log = logging.getLogger(__name__)
 
 DEFAULT_PREVIEW = "build/preview.png"
 CHECK_REPORT = "check-report.txt"  # 打包版跑 --check 时，诊断报告写在这里
+ARRIVAL_STORY_DELAY_SEC = 3.0  # 走进来站定之后，隔这么久再开讲开场的剧情（先喘口气）
 
 
 # ---------------------------------------------------------------- 命令行
@@ -151,8 +155,25 @@ def describe(home: Path, config: AppConfig) -> str:
                 state.adopted_at or "未知",
             )
         )
+        memories = state.memory.get("items") if isinstance(state.memory, dict) else None
+        seen = state.story.get("seen") if isinstance(state.story, dict) else None
+        count = len(memories) if isinstance(memories, list) else 0
+        watched = len(seen) if isinstance(seen, list) else 0
+        lines.append(f"陪伴: 记忆 {count} 条（只存本地，内容不写在这里）；看过的剧情 {watched} 段")
     else:
         lines.append("存档: 还没有（第一次运行时创建）")
+    lines.append(
+        "设置: 节日模式 {}；自动专注 {}；记忆 {}；音量 {:.0%}；番茄钟 {} 分钟 + 休息 {} 分钟；免打扰 {}~{}".format(
+            "开" if config.behavior.festivals_enabled else "关",
+            "开" if config.behavior.focus_mode else "关",
+            "开" if config.behavior.memory_enabled else "关",
+            config.sound.volume,
+            config.pomodoro.work_min,
+            config.pomodoro.break_min,
+            config.behavior.quiet_hours_start or "没设",
+            config.behavior.quiet_hours_end or "没设",
+        )
+    )
 
     player = SoundPlayer(
         home / "sounds",
@@ -243,6 +264,7 @@ class PetApp:
         from deskling.behavior.sim import Bounds, PetSim
         from deskling.behavior.story import StoryPlayer, load_stories
         from deskling.ui.pet_window import PetWindow
+        from deskling.ui.screen_watch import ScreenWatch
         from deskling.ui.upkeep import Upkeep
 
         self.app = QApplication.instance() or QApplication([])  # 测试里复用已有的
@@ -272,6 +294,7 @@ class PetApp:
         linebook = LineBook(home / paths.LINES_DIR)
         self.bus = events.EventBus()
         self.festivals = FestivalEngine(enabled=config.behavior.festivals_enabled, home=self.home)
+        self.festivals.load_dict(state.festivals)  # 攒到的年货、说过的拜年……接着上次来
         self.signals = OwnerSignals(away_sec=config.sleep.idle_sleep_sec or 300.0)
         story_player = StoryPlayer(load_stories(lang=i18n.language()), progress=state.story)
         self.sim = PetSim(
@@ -286,17 +309,23 @@ class PetApp:
             stats=state.stats,
             story=story_player,
             reduced_motion=pet_platform.reduce_motion_enabled(),
+            respond=state.respond,  # 今天说过哪些话：重启之后也不重复
+            memory=state.memory,
+            festivals=self.festivals,
         )
         self.sim.adopted_at = state.adopted_at
+        # 「过来」的时候看一眼鼠标在哪：只在你喊它的那一刻读一次，不记录轨迹
+        self.sim.set_cursor_provider(self._cursor_pos)
         player = SoundPlayer(
             home / "sounds",
             paths.resource("sounds"),
             home / paths.CACHE_DIR / "sounds",
-            play=(lambda path: True) if silent else None,
-            loop=(lambda path: True) if silent else None,
+            play=(lambda path, volume=1.0: True) if silent else None,
+            loop=(lambda path, volume=1.0: True) if silent else None,
             stop=(lambda: None) if silent else None,
             pack_dirs=packs.sound_dirs(),
         )  # 冒烟模式不出声
+        player.volume = config.sound.volume
         self.player = player
         self.conversation = Conversation(
             config,
@@ -304,6 +333,7 @@ class PetApp:
             persona=lambda: self.sim.character.persona,
             context=self._chat_context,
         )
+        self.conversation.on_ask = self._on_ask  # 你说的每一句话，它先看看有没有值得记的
         self.daily_lines = DailyLinesService(home, config)
         upkeep = Upkeep(
             self.sim,
@@ -317,8 +347,6 @@ class PetApp:
             on_new_year_card=self.show_companion_card,
         )
 
-        import time as _time
-
         self.window = PetWindow(
             self.sim,
             player,
@@ -328,21 +356,29 @@ class PetApp:
             upkeep=upkeep,
             open_settings=self.open_settings,
             idle_actions=IdleActionScheduler(),
-            accessory_for=lambda: self.festivals.accessory(_time.time()),
-            effect_for=lambda: self.festivals.effect(_time.time()),
+            accessory_for=lambda: self.festivals.accessory(time.time()),
+            effect_for=lambda: self._effects(time.time()),
+            actions_for=lambda: self.festivals.idle_actions(time.time()),
             show_companion_card=self.show_companion_card,
+            bus=self.bus,
+            menu_hooks=self._menu_hooks,
+            watch=ScreenWatch(self._screen_is_off),  # 锁屏、息屏的时候停下来
         )
         self.sim.attach_sink(self.window)
         self.settings: Optional[object] = None
         self._card_dialog: Optional[object] = None
-        self._update_timer = None
+        self._update_timer = None  # 排着的那一次自动检查（单次定时器，到点才联网）
         self._update_worker = None
         self.tray = self._build_tray()
         if config.update.auto_check:
             self._sync_update_watch(True, False)
 
-        # 主人回来时检查有没有「return」时刻的剧情
+        # 主人回来时检查有没有「return」时刻的剧情；走进来站定之后看「startup」时刻的
         self.bus.subscribe("pet.owner_back", self._on_owner_back)
+        self.bus.subscribe("pet.entered", self._on_entered)
+        # 托盘上的专注、番茄钟跟着真实状态走
+        self.bus.subscribe("pet.focus_changed", self._on_focus_changed)
+        self.bus.subscribe("pet.pomodoro", self._on_pomodoro)
 
         screen = self.app.primaryScreen()
         rect = screen.availableGeometry() if screen is not None else QRect(0, 0, 800, 600)
@@ -351,18 +387,105 @@ class PetApp:
         self.window.move(*PetWindow._window_pos_for_feet(self.sim.x, self.sim.y))
 
     def _chat_context(self) -> str:
-        """拼给 AI 对话的当前处境：对主人的称呼 + 此刻的心情。"""
+        """拼给 AI 对话的当前处境：怎么称呼主人 + 此刻的心情 + 它记得的事。
+
+        称呼优先用主人自己说过的名字；没说过就用当前羁绊等级的称呼。"""
         lang = i18n.language()
-        addr = self.sim.bond.level.address(lang)
-        mood = self.sim.mood_prompt()
+        addr = self.sim.owner_name or self.sim.bond.level.address(lang)
+        parts = []
         if lang.startswith("en"):
-            return f"Call the user '{addr}'. {mood}"
-        return f"称呼用户为「{addr}」。{mood}"
+            parts.append(f"Call the user '{addr}'.")
+        else:
+            parts.append(f"称呼用户为「{addr}」。")
+        parts.append(self.sim.mood_prompt())
+        memory = self.sim.memory_prompt()
+        if memory:
+            parts.append(memory)
+        return " ".join(parts)
+
+    def _on_ask(self, text: str) -> None:
+        """你刚对它说了一句话：试着从里面记下名字、要做的事、偏好（只在本地）。"""
+        self.sim.remember(text)
+
+    def _cursor_pos(self) -> Optional[Tuple[int, int]]:
+        """鼠标此刻在屏幕上的位置。拿不到（或者还没有 QApplication）就是 None。"""
+        from PySide6.QtGui import QCursor
+
+        try:
+            pos = QCursor.pos()
+            return int(pos.x()), int(pos.y())
+        except Exception:  # noqa: BLE001 - 只是锦上添花，拿不到就照常
+            return None
+
+    def _screen_is_off(self) -> bool:
+        """屏幕是不是锁着或者黑着。平台层拿不到答案、或者出了错，都当「还亮着」。"""
+        try:
+            return bool(pet_platform.screen_locked() or pet_platform.screen_off())
+        except Exception:  # noqa: BLE001 - 不能因为问不出来把桌宠冻住
+            return False
+
+    def _effects(self, now: float) -> Tuple[str, ...]:
+        """屏幕上此刻该有的节日小物（飘雪、灯笼、福字）。
+
+        福字多一个来路：春节篇里它送给你的那张，贴上了就一直贴到年味散了。
+        """
+        effects = list(self.festivals.effects(now))
+        story = self.sim.story
+        if (
+            "fu_sticker" not in effects
+            and story is not None
+            and "fu_sticker" in story.items
+            and self.festivals.enabled
+            and self.festivals.in_spring_season(now)
+        ):
+            effects.append("fu_sticker")
+        return tuple(effects)
 
     def _on_owner_back(self, event) -> None:
         beat = self.sim.story_due("return", event.at)
         if beat is not None:
             self.sim.start_scene(beat, event.at)
+
+    def _on_entered(self, _event) -> None:
+        """走进来、到了老地方：过一会儿（先把见面那口气喘匀）再开讲开场剧情。"""
+        from PySide6.QtCore import QTimer
+
+        # 先包好防护再交给定时器：到点真的会跑一遍（包在 lambda 里只是把包装好又扔了）
+        QTimer.singleShot(int(ARRIVAL_STORY_DELAY_SEC * 1000), self._guarded(self._after_arrival))
+
+    def _after_arrival(self) -> None:
+        """站定之后的事：过节的话蹦一下；有该在开场讲的剧情就开讲。
+        这会儿窗口已经藏起来了（比如你点了托盘的「藏起来」）就先不讲，留着。"""
+        if not self.window.isVisible() or self.sim.is_paused:
+            return
+        now = time.time()
+        self.sim.festival_reaction(now)
+        beat = self.sim.story_due("startup", now)
+        if beat is not None:
+            self.sim.start_scene(beat, now)
+
+    def _on_focus_changed(self, event) -> None:
+        if self.tray is not None:
+            self.tray.set_focus(bool(event.data.get("on")))
+
+    def _on_pomodoro(self, event) -> None:
+        if self.tray is not None:
+            self.tray.set_pomodoro(
+                event.data.get("kind") in ("started", "work_done"),
+                int(event.data.get("remaining") or 0),
+            )
+
+    @staticmethod
+    def _guarded(fn: Callable[[], None]) -> Callable[[], None]:
+        """包住定时器回调：出错只记日志，不让它穿到 Qt 那一层。"""
+
+        def run():
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                log.exception("%s 出错，已忽略", getattr(fn, "__name__", fn))
+
+        return run
 
     def show_companion_card(self) -> None:
         """打开陪伴卡窗口（非模态）。"""
@@ -405,7 +528,113 @@ class PetApp:
         self.state.stats = self.sim.stats.to_dict()
         if self.sim.story is not None and self.sim.story.has_progress():
             self.state.story = self.sim.story.progress()
+        self.state.respond = self.sim.policy.to_dict()  # 今天说过的话（重启后也不重复）
+        self.state.memory = self.sim.memory.to_dict()
+        self.state.festivals = self.festivals.to_dict()
         self.store.save(self.state)
+
+    # ------------------------------------------------------------ 菜单、托盘、设置共用的回调
+    def _hooks(self) -> Dict[str, Callable]:
+        """右键菜单和托盘共用的开关。每次都现问真实状态，不另存一份。"""
+        return {
+            "toggle_focus": self.set_focus,
+            "is_focus": lambda: self.sim.focus_mode,
+            "toggle_pomodoro": self.toggle_pomodoro,
+            "pomodoro_active": lambda: self.sim.pomodoro.active,
+            "pomodoro_remaining": lambda: self.sim.pomodoro_left,
+            "toggle_festivals": self.set_festivals,
+            "festivals_enabled": lambda: self.festivals.enabled,
+        }
+
+    def _menu_hooks(self) -> Dict[str, Callable]:
+        """右键菜单比托盘多三样：口袋、能喂的东西、喂。"""
+        hooks = self._hooks()
+        hooks["pocket_items"] = self.pocket_items
+        hooks["feed_items"] = self.feed_items
+        hooks["feed"] = self.feed
+        return hooks
+
+    def set_focus(self, on: bool) -> bool:
+        """菜单、托盘上的「专注模式」：勾上是强制专注，取消勾选是这一次先不专注
+        （等你停下手里的事，自动判断就恢复了）。"""
+        return self.sim.set_focus_manual(bool(on))
+
+    def toggle_pomodoro(self) -> bool:
+        """开始 / 停止番茄钟，返回现在是不是在计时。"""
+        return self.sim.toggle_pomodoro()
+
+    def pocket_items(self) -> List[Tuple[str, str]]:
+        """口袋里的东西：剧情里送你的纪念物，加年味期攒到的年货和红包小玩意。"""
+        lang = i18n.language()
+        items = list(self.sim.story.keepsakes(lang)) if self.sim.story is not None else []
+        return items + list(self.festivals.pocket(lang))
+
+    def feed_items(self) -> List[Tuple[str, str]]:
+        """此刻能喂的：过年那几天才有（鱼、汤圆、饺子）。"""
+        return self.festivals.menu_foods(time.time(), i18n.language())
+
+    def feed(self, food: str) -> None:
+        self.sim.feed(food)
+
+    def set_festivals(self, on: bool) -> bool:
+        """菜单、托盘上的「节日模式」。它是一项设置：写进配置文件，下次启动还记得。
+        返回有没有写成功（没写成功的话这一次运行里照样生效）。"""
+        return self._patch_config("behavior", "festivals_enabled", bool(on))
+
+    def _patch_config(self, section: str, key: str, value: Any) -> bool:
+        """改一项设置并立刻生效，和设置窗口保存走同一条路。配置文件写不进去
+        （目录只读、权限不够）就只改内存里的这一份，这一次运行里照样生效。"""
+        written = write_config(self.home / paths.CONFIG_FILE, {section: {key: value}})
+        if written:
+            config = load_config(self.home)
+        else:
+            part = getattr(self.config, section, None)
+            if is_dataclass(part) and hasattr(part, key):
+                config = replace(self.config, **{section: replace(part, **{key: value})})
+            else:
+                config = self.config
+        self.apply_settings(config, self.sim.muted)
+        return written
+
+    def _on_festivals_toggled(self, on: bool) -> None:
+        """节日模式的开关变了：屏幕上的小物、戴着的配饰、托盘上的勾，都立刻跟上。
+        关掉的时候，节日篇放了一半的那段先搁下——不算看过，等你再打开（或者明年）还会讲。"""
+        if not on:
+            story = self.sim.story
+            playing = story.playing if story is not None else None
+            if playing is not None and playing.seasonal and not story.is_replay:
+                self.sim.cancel_scene()
+            self.window.npc.hide_now()
+        self.window.refresh_festivals()
+        if self.tray is not None:
+            self.tray.set_festivals(on)
+
+    def memories(self) -> List[Tuple[str, str, str]]:
+        """设置窗口「记忆」页的清单：[(id, 类型, 内容), …]。"""
+        return [(it.id, it.kind, it.content) for it in self.sim.memory.items]
+
+    def forget_memory(self, memory_id: str) -> None:
+        """忘掉一件事：马上落盘，重启之后也不会又想起来。"""
+        if self.sim.forget(memory_id):
+            self._persist()
+
+    def forget_all_memories(self) -> None:
+        self.sim.forget_all()
+        self._persist()
+
+    def _reload_stories(self) -> None:
+        """换了界面语言：剧情换成新语言的台词。看过的、选过的、拿到的都留着；
+        正在放的那段先搁下，以后用新语言从头讲。"""
+        from deskling.behavior.story import StoryPlayer, load_stories
+
+        story = self.sim.story
+        if story is None:
+            return
+        progress = story.progress()
+        self.sim.cancel_scene()
+        self.sim.story = StoryPlayer(load_stories(lang=i18n.language()), progress=progress)
+        if self.sim.story.has_progress():
+            self.state.story = self.sim.story.progress()
 
     def _build_tray(self):
         """托盘图标。系统没有托盘（比如 offscreen、有些 Linux 桌面）就返回 None。"""
@@ -426,6 +655,7 @@ class PetApp:
             quit_app=self.window.request_quit,
             character=self.sim.character_id,
             variant=self.sim.variant,
+            **self._hooks(),
         )
         self.bus.subscribe(
             "pet.state_changed",
@@ -461,6 +691,9 @@ class PetApp:
                 variant=self.sim.variant,
                 companion=self._companion_summary,
                 show_card=self.show_companion_card,
+                memories=self.memories,
+                forget_memory=self.forget_memory,
+                clear_memories=self.forget_all_memories,
             )
             self.settings.finished.connect(self._forget_settings)
         self.settings.show()
@@ -476,6 +709,8 @@ class PetApp:
         """设置窗口保存之后调用：让正在跑的这只立刻按新设置来，不用重启。"""
         update_was_on = self.config.update.auto_check
         packs_were = self.config.packs.enabled
+        lang_was = i18n.language()
+        festivals_were = self.festivals.enabled
         self.config = config
         lang = i18n.set_language(
             config.ui.language
@@ -483,7 +718,10 @@ class PetApp:
         self.sim.set_language(lang)  # 它嘴里的台词也跟着换
         self.window.chat.refresh_language()
         self.sim.apply_config(config)
+        self.player.volume = config.sound.volume
         self.festivals.set_enabled(config.behavior.festivals_enabled)
+        if self.festivals.enabled != festivals_were:
+            self._on_festivals_toggled(self.festivals.enabled)
         if muted != self.sim.muted:
             self.set_muted(muted)
         self.conversation.config = config
@@ -491,6 +729,8 @@ class PetApp:
         self._sync_update_watch(config.update.auto_check, update_was_on)
         if config.packs.enabled != packs_were:
             self._apply_packs(config)
+        if lang != lang_was:
+            self._reload_stories()
 
     def _apply_packs(self, config: AppConfig) -> None:
         """资源包的启用清单变了：重装包、重建精灵图，正在跑的这只立刻跟上。"""
@@ -506,48 +746,87 @@ class PetApp:
         self.player.pack_dirs = tuple(packs.sound_dirs())
 
     def _sync_update_watch(self, now: bool, was: bool) -> None:
-        """自动检查更新的开关变了：开了就挂上定时器（启动稍后查一次，之后每
-        24 小时一次）；关了就停。联网与否完全跟着设置走。"""
+        """自动检查更新的开关变了：开了就排一次检查，关了就取消。联网与否完全跟着设置走。"""
         if now == was:
             return
+        if now:
+            self._schedule_update_check()
+        else:
+            self._stop_update_timer()
+
+    def _update_stamp_path(self) -> Path:
+        return self.home / paths.CACHE_DIR / update.AUTO_CHECK_FILE
+
+    def _stop_update_timer(self) -> None:
+        """把排着的那一次取消掉。排着的定时器留着不取消的话，关掉开关之后它还会联网一次。"""
+        timer, self._update_timer = self._update_timer, None
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
+
+    def _schedule_update_check(self) -> None:
+        """排下一次自动检查：离上一次问 GitHub 够 24 小时才问，从没问过（或刚打开开关）
+        就等两分钟。按「上一次是什么时候问的」算，不从现在起数一天——电脑挂了好几天，
+        重启多少次都只问该问的那一次。"""
         from PySide6.QtCore import QTimer
 
-        if now:
-            QTimer.singleShot(120_000, self._auto_update_check)
-            if self._update_timer is None:
-                timer = QTimer(self.app)
-                timer.setInterval(24 * 3600 * 1000)
-                timer.timeout.connect(self._auto_update_check)
-                timer.start()
-                self._update_timer = timer
-        elif self._update_timer is not None:
-            self._update_timer.stop()
-            self._update_timer = None
+        self._stop_update_timer()
+        if not self.config.update.auto_check:
+            return
+        last = update.read_last_attempt(self._update_stamp_path())
+        delay = update.auto_check_delay(last, time.time())
+        timer = QTimer(self.app)
+        timer.setSingleShot(True)
+        timer.timeout.connect(self._auto_update_check)
+        timer.start(int(delay * 1000))
+        self._update_timer = timer
 
     def _auto_update_check(self) -> None:
+        """到点了，问一句。先记账再联网：这次成不成，今天都算问过了——断网、GitHub
+        忙，都不该让它一天里反复去试。"""
         from deskling.ui.update import UpdateWorker
 
+        self._update_timer = None  # 单次定时器，到点就没了
+        if not self.config.update.auto_check:
+            return  # 排着的时候你把开关关了
+        stamp = self._update_stamp_path()
+        now = time.time()
+        if not update.auto_check_due(update.read_last_attempt(stamp), now):
+            self._schedule_update_check()  # 时针动过，还没到点：按现在的时刻重排
+            return
+        update.write_last_attempt(stamp, now)
         worker = UpdateWorker(self.app)
         worker.done.connect(self._on_update_checked)
+        worker.finished.connect(worker.deleteLater)
         worker.start()
         self._update_worker = worker  # 引用保住，线程才不会被回收
 
     def _on_update_checked(self, result: object, ok: bool) -> None:
-        """自动检查很安静：有新版本才在托盘菜单里多一行，其余什么都不做。"""
+        """自动检查很安静：有新版本才在托盘菜单里多一行，其余什么都不做。
+        问完了（成没成都一样）排下一次；开关已经关了就什么都不排。"""
+        self._update_worker = None
         if ok and result.has_update:
             if self.tray is not None:
                 self.tray.set_update_available(result.latest, result.url)
         elif not ok:
             log.info("自动检查更新失败: %s", result)
+        if self.config.update.auto_check:
+            self._schedule_update_check()
+
+    def _walk_in(self, now: Optional[float] = None) -> None:
+        """走到屏幕上。过节的话，见面第一句换成节日的那句——它一天只说一次，
+        所以说过了就记着落盘，同一天重启不再说第二遍。"""
+        now = time.time() if now is None else now
+        fest = self.festivals.take_greeting(now)
+        if fest is not None:
+            self.sim.progress_dirty = True
+        greeting = fest.lines_for(i18n.language())[0] if fest is not None else None
+        self.sim.begin_entrance(self._start_bounds, now=now, greeting=greeting)
 
     def run(self, smoke_ms: Optional[int] = None) -> int:
         import threading
-        import time as _time
 
-        now = _time.time()
-        fest = self.festivals.take_greeting(now)
-        fest_greeting = fest.lines_for(i18n.language())[0] if fest is not None else None
-        self.sim.begin_entrance(self._start_bounds, now=now, greeting=fest_greeting)
+        self._walk_in()
         self.window.start()
         if self.tray is not None:
             self.tray.show()
@@ -562,15 +841,24 @@ class PetApp:
             self._schedule_smoke(smoke_ms)
         code = self.app.exec()
         if smoke_ms is not None:
-            from deskling.ui import pet_window
+            from deskling.ui import choice_bubble, decor_window, npc_window, pet_window
 
             errors = pet_window.guard_errors()
+            for mod in (choice_bubble, decor_window, npc_window):
+                errors += [(f"{mod.__name__}.{where}", exc) for where, exc in mod.guard_errors()]
             for where, exc in errors[:5]:
                 log.error("冒烟测试期间 %s 出错: %s", where, exc)
             return 1 if errors else 0
         return code
 
     def _on_quit(self) -> None:
+        self._stop_update_timer()
+        worker, self._update_worker = self._update_worker, None
+        if worker is not None:
+            # 还在问 GitHub 的话等它问完：线程跑着的时候进程退出，Qt 会报错。
+            # 已经问完、对象也销毁了的话 wait 会抛 RuntimeError，那种情况本来就没什么可等的。
+            with contextlib.suppress(RuntimeError):
+                worker.wait(int((update.TIMEOUT_SEC + 2) * 1000))
         self.player.purr(0.0)
         if self.sim.progress_dirty:
             self.sim.progress_dirty = False
@@ -578,12 +866,13 @@ class PetApp:
         self.conversation.shutdown()
 
     def _schedule_smoke(self, total_ms: int) -> None:
-        """按比例安排一串互动：摸、跳舞、拎起松手、睡觉摸醒、换角色换形态。
+        """按比例安排一串互动：摸、跳舞、拎起松手、睡觉摸醒、换角色换形态，
+        再把专注、番茄钟、配角、选项、节日小物、右键菜单各走一遍。
 
         设置窗口和托盘也各走一遍，确认打包之后它们还能建出来。设置窗口只打开再取消，
-        不会写任何东西，更不会碰系统里的开机自启。
+        不会写任何东西，更不会碰系统里的开机自启；节日模式的开关要写配置文件，所以冒烟里不碰它。
         """
-        from PySide6.QtCore import QTimer
+        from PySide6.QtCore import QPoint, QTimer
 
         from deskling.characters import registered
 
@@ -619,7 +908,42 @@ class PetApp:
             self.tray._rebuild_menu()
             self.tray.set_awake(False)
             self.tray.set_awake(True)
+            self.tray.set_focus(True)
+            self.tray.set_focus(False)
+            self.tray.set_pomodoro(True, 1500)
+            self.tray.set_pomodoro(False)
+            self.tray.set_festivals(False)
+            self.tray.set_festivals(True)
+            self.tray._rebuild_menu()
             self.tray.hide()
+
+        def stage_roundtrip():
+            # 配角上场说句话、脚下冒出两个选项、角落摆上灯笼：只看它们建不建得出来、画不画得出
+            window = self.window
+            window.npc_enter("snail")
+            window.npc_say("snail", "我是慢慢，来送信")
+            window.npc.grab()
+            window.choice.offer(
+                QPoint(window.x() + window.width() // 2, window.y() + window.height() - 10),
+                [("a", "你留着写"), ("b", "折成星星")],
+            )
+            window.choice.grab()
+            for deco, kind in ((window.decor, "lantern"), (window.fu, "fu_sticker")):
+                deco.show_decor(kind, self.window.screen_rect())
+                deco.grab()
+
+        def stage_off():
+            self.window.choice.cancel()
+            self.window.npc_exit("snail")
+            self.window.decor.hide_decor()
+            self.window.fu.hide_decor()
+
+        def menu_roundtrip():
+            # 右键菜单整个搭一遍再画出来（不弹出）：口袋、年夜饭、专注、番茄钟这几项都在
+            builder = self.window.menu_builder()
+            menu = builder.build(self.window, self.sim.character, self.sim.variant, self.sim.muted)
+            menu.grab()
+            menu.deleteLater()
 
         last = registered()[-1]
         at(0.02, open_and_cancel_settings)
@@ -635,7 +959,14 @@ class PetApp:
         at(0.72, lambda: self.sim.set_muted(not self.sim.muted))
         at(0.78, lambda: self.sim.set_character(last.id))
         at(0.84, lambda: self.sim.set_variant(last.variant_ids[0]))
+        at(0.60, stage_roundtrip)
+        at(0.62, menu_roundtrip)
+        at(0.64, stage_off)
+        at(0.84, lambda: self.set_focus(True))
+        at(0.88, lambda: self.set_focus(False))
         at(0.90, lambda: self.sim.speak_random())
+        at(0.91, self.toggle_pomodoro)
+        at(0.94, self.toggle_pomodoro)
         at(1.0, self.app.quit)
 
 

@@ -1,9 +1,11 @@
 """对照图：把所有角色、形态、状态的动画帧排到一张图上（调美术用）。
 
-除了基本帧，末尾还多两段，都是按需渲染、启动时不画的那些：
+除了基本帧，末尾还有几段，都是按需渲染、启动时不画的那些：
 
 - **节日配饰**：每个角色形态戴圣诞帽的发呆帧（``make preview`` 时要能看到
   戴帽子的样子）；
+- **红围巾**：每个角色形态戴红围巾的发呆帧，外加戴着围巾做新姿势的关键帧
+  （头低下去、仰起来的时候最容易穿帮，要能一眼看到）；
 - **眼神跟随**：每个角色发呆的第一帧，眼珠朝八个方向各偏一点的样子。
 """
 
@@ -13,6 +15,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 
 from deskling.characters import registered
 from deskling.layout import SH, SW
+from deskling.render.accessories import scarf_neck
 from deskling.render.gaze import GAZE_DIRECTIONS
 from deskling.render.poses import STATES
 from deskling.render.sprites import SpriteBank
@@ -22,10 +25,14 @@ CELL_W, CELL_H = SW * 2 + 20, SH * 2 + 34
 SHEET_BG = (228, 224, 232)
 LABEL = (50, 40, 46)
 PREVIEW_ACCESSORY = "santa_hat"
+PREVIEW_SCARF = "red_scarf"
+SCARF_IDLE_FRAMES = 2  # 每个形态戴围巾的发呆帧取几帧（四个形态正好一行）
+# 戴着围巾看一遍的新姿势关键帧：头低下去、仰起来的时候最容易和围巾穿帮
+SCARF_CHECKS = (("yawn", 3), ("nod", 2), ("read", 0), ("hug", 1), ("sweep", 2))
 
 
 def sheet_cells(bank: SpriteBank) -> list:
-    """对照图上的每一格：(标签, 位图)。先基本帧，再配饰帧，再眼神帧。"""
+    """对照图上的每一格：(标签, 位图)。先基本帧，再配饰帧，再围巾帧，再眼神帧。"""
     cells = []
     characters = registered()
     for ch in characters:
@@ -42,6 +49,19 @@ def sheet_cells(bank: SpriteBank) -> list:
                 bank.frames(ch.id, variant.id, "idle", accessory=PREVIEW_ACCESSORY)
             ):
                 cells.append((f"{ch.id}:{variant.id} idle +{PREVIEW_ACCESSORY} #{j}", frame))
+
+        if scarf_neck(ch.hat_anchor[0], ch.hat_anchor[1]) is None:
+            continue  # 这个角色没登记脖子在哪儿，围巾戴不上
+        # 红围巾：发呆帧每个形态都看，新姿势只看第一个形态
+        for variant in ch.variants:
+            scarf = bank.frames(ch.id, variant.id, "idle", accessory=PREVIEW_SCARF)
+            for j, frame in enumerate(scarf[:SCARF_IDLE_FRAMES]):
+                cells.append((f"{ch.id}:{variant.id} idle +{PREVIEW_SCARF} #{j}", frame))
+        variant = ch.variant_ids[0]
+        for state, j in SCARF_CHECKS:
+            scarf = bank.frames(ch.id, variant, state, accessory=PREVIEW_SCARF)
+            if j < len(scarf):
+                cells.append((f"{ch.id}:{variant} {state} #{j} +{PREVIEW_SCARF}", scarf[j]))
 
     for ch in characters:
         variant = ch.variant_ids[0]

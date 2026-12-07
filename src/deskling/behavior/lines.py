@@ -25,7 +25,7 @@ import json
 import os
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -106,6 +106,7 @@ class SharedLines:
     mood: Mapping[str, Tuple[str, ...]]
     bond: Mapping[str, Tuple[str, ...]]
     bye: Tuple[str, ...]
+    care: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 关心你的那几句
 
     def timed_lines(self, tags: Sequence[str]) -> Tuple[str, ...]:
         out: List[str] = []
@@ -118,6 +119,10 @@ class SharedLines:
 
     def bond_lines(self, level: int) -> Tuple[str, ...]:
         return self.bond.get(str(level), ())
+
+    def care_lines(self, key: str) -> Tuple[str, ...]:
+        """关心你的话：夜深了、专注结束、你不在的时候……没有这一类就是空的。"""
+        return self.care.get(key, ())
 
 
 EMPTY_SHARED = SharedLines(timed={}, mood={}, bond={}, bye=())
@@ -138,6 +143,8 @@ def shared_lines(lang: str = "zh") -> SharedLines:
         out: Dict[str, Tuple[str, ...]] = {}
         if isinstance(section, Mapping):
             for k, items in section.items():
+                if isinstance(items, str):
+                    items = [items]  # 只有一句时可以直接写成字符串，不必包成列表
                 if isinstance(items, list):
                     values = tuple(str(s).strip() for s in items if str(s).strip())
                     if values:
@@ -163,6 +170,7 @@ def shared_lines(lang: str = "zh") -> SharedLines:
                 bye=tuple(str(s).strip() for s in bye if str(s).strip())
                 if isinstance(bye, list)
                 else (),
+                care=group(section, "care"),
             )
     _shared_cache[key] = result
     return result

@@ -372,7 +372,8 @@ register_voice("cat", CAT_MEOW, ((0.02, 1.0),))
 register_voice("duck", DUCK_QUACK, ((0.0, 1.0), (0.39, 1.0), (0.84, 0.9)))
 
 # 呼噜声三档响度 + 一段尾音。它们不是哪个角色的叫声，是独立的几个「音色」，
-# 走同一套查找顺序和缓存（想换掉呼噜声，往主目录 sounds/ 里放 purr.wav 就行）。
+# 走同一套查找顺序和缓存。想换成自己录的，往主目录 sounds/ 里按音色 id 放：
+# purr.wav、purr_mid.wav、purr_loud.wav（只放 purr.wav 的话，中档和响档还是合成的）。
 PURR_LEVELS = {"purr": 0.55, "purr_mid": 0.8, "purr_loud": 1.0}  # id -> 响度
 PURR_FADE_ID = "purr_fade"  # 松手以后那半秒越来越轻的尾音
 for _purr_id, _purr_gain in PURR_LEVELS.items():

@@ -1,4 +1,4 @@
-"""macOS 后端：CoreGraphics 查键鼠空闲、objc 调 NSWindow、afplay 放叫声。
+"""macOS 后端：CoreGraphics 查键鼠空闲、锁屏和息屏、objc 调 NSWindow、afplay 放叫声。
 
 这部分只在这台 Mac 上验证过。改动 window 相关代码后，务必在真机上确认：
 切到别的桌面 Space、进全屏应用，桌宠仍然可见；窗口周围没有系统阴影框。
@@ -227,10 +227,21 @@ def open_file(path: Path) -> bool:
         return False
 
 
-def play_file(path: Path) -> bool:
-    """afplay 异步播放。"""
+def _volume_args(volume: float) -> list:
+    """afplay 的音量参数。音量是 1.0 时不加任何参数，命令行和没有音量这个功能时
+    一模一样。"""
+    volume = min(1.0, max(0.0, float(volume)))
+    return [] if volume == 1.0 else ["-v", f"{volume:.2f}"]
+
+
+def play_file(path: Path, volume: float = 1.0) -> bool:
+    """afplay 异步播放。volume 是 0 到 1 的音量（afplay -v）。"""
     try:
-        subprocess.Popen([AFPLAY, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.Popen(
+            [AFPLAY] + _volume_args(volume) + [str(path)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         return True
     except (OSError, ValueError) as e:
         log.debug("afplay 启动失败: %s", e)
@@ -244,13 +255,10 @@ def play_file_looping(path: Path, volume: float = 1.0) -> bool:
     """循环播放。afplay 自己不会循环，所以放的是一段很长的录音（近一分钟），
     放完由 SoundPlayer 负责再起一次。再调一次会先停掉上一段。
 
-    ``volume`` 是 0 到 1 的音量，只给测试用（0 就是无声）。"""
+    volume 是 0 到 1 的音量。这一段放着的途中改不了，要变只能由 SoundPlayer 停掉重起。"""
     global _loop_proc
     stop_audio()
-    args = [AFPLAY]
-    if volume != 1.0:
-        args += ["-v", f"{min(1.0, max(0.0, volume)):.2f}"]
-    args.append(str(path))
+    args = [AFPLAY] + _volume_args(volume) + [str(path)]
     try:
         _loop_proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
@@ -279,6 +287,109 @@ def stop_audio() -> None:
 
 def audio_loops_natively() -> bool:
     return False  # afplay 不会循环，靠一段长录音
+
+
+# ---------------------------------------------------------------- 锁屏 / 息屏
+LOCK_KEY = b"CGSSessionScreenIsLocked"  # 锁屏时才会出现在会话字典里的那一项
+UTF8 = 0x08000100  # kCFStringEncodingUTF8
+
+
+class _ScreenApi:
+    """查锁屏、息屏要用的几个 C 函数，装好原型放在一起；测试时整个换成假的。
+
+    指针一律声明成 c_void_p：不设 restype / argtypes 的话 64 位指针会被截成 32 位。
+    """
+
+    def __init__(self) -> None:
+        cg = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"
+        )
+        cf = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
+        )
+        self.session_dict = cg.CGSessionCopyCurrentDictionary
+        self.session_dict.restype = ctypes.c_void_p
+        self.session_dict.argtypes = []
+        self.main_display = cg.CGMainDisplayID
+        self.main_display.restype = ctypes.c_uint32
+        self.main_display.argtypes = []
+        self.display_asleep = cg.CGDisplayIsAsleep
+        self.display_asleep.restype = ctypes.c_bool
+        self.display_asleep.argtypes = [ctypes.c_uint32]
+        self.string_create = cf.CFStringCreateWithCString
+        self.string_create.restype = ctypes.c_void_p
+        self.string_create.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+        self.dict_contains = cf.CFDictionaryContainsKey
+        self.dict_contains.restype = ctypes.c_bool
+        self.dict_contains.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        self.release = cf.CFRelease
+        self.release.restype = None
+        self.release.argtypes = [ctypes.c_void_p]
+
+
+_screen = None  # _ScreenApi 缓存；False 表示加载失败
+
+
+def _screen_api():
+    global _screen
+    if _screen is None:
+        try:
+            _screen = _ScreenApi()
+        except (OSError, AttributeError) as e:
+            _screen = False
+            log.warning("CoreGraphics / CoreFoundation 加载失败，锁屏和息屏检测不可用: %s", e)
+    return _screen
+
+
+def screen_locked(api=None) -> bool:
+    """屏幕是不是锁着。纯查询，不需要任何权限，可以隔几秒问一次。
+
+    问 CoreGraphics 的 CGSessionCopyCurrentDictionary：锁屏时这个字典里才会多出
+    CGSSessionScreenIsLocked 这一项，这里只看这一项在不在。字典里的其他内容
+    （用户名之类）一律不读、不记。没有图形会话（比如从 ssh 起的）、加载失败、
+    出错都返回 False，含义是「当作没锁」。
+
+    只在 macOS 上试过，而且只试到「锁屏」这一头：锁着的时候返回 True。
+    「亮屏未锁时返回 False」这一头只有测试里的对照（不带这一项的字典），还没有
+    在真机上复核。api 可以替换（测试时用假的）。
+    """
+    api = _screen_api() if api is None else api
+    if not api:
+        return False
+    try:
+        session = api.session_dict()
+        if not session:
+            return False  # 没有图形会话
+        key = api.string_create(None, LOCK_KEY, UTF8)
+        if not key:
+            api.release(session)
+            return False
+        try:
+            return bool(api.dict_contains(session, key))
+        finally:
+            api.release(key)
+            api.release(session)
+    except Exception:  # noqa: BLE001 - 检测失败按没锁处理
+        log.debug("锁屏检测失败", exc_info=True)
+        return False
+
+
+def screen_off(api=None) -> bool:
+    """主显示器是不是睡着了（CGDisplayIsAsleep）。纯查询，不需要任何权限。
+
+    拿不到一律 False，含义是「当作亮着」。
+    只在 macOS 上试过，而且只试到「息屏」这一头：显示器睡着时返回 True。
+    「亮着时返回 False」这一头只有测试里的对照，还没有在真机上复核。
+    api 可以替换（测试时用假的）。
+    """
+    api = _screen_api() if api is None else api
+    if not api:
+        return False
+    try:
+        return bool(api.display_asleep(api.main_display()))
+    except Exception:  # noqa: BLE001 - 检测失败按亮着处理
+        log.debug("息屏检测失败", exc_info=True)
+        return False
 
 
 # ---------------------------------------------------------------- 开机自启

@@ -1,4 +1,4 @@
-"""低频维护：台词热加载、每日台词、时段刷新、存档落盘、主人状态感知、剧情与元旦陪伴卡。"""
+"""低频维护：台词热加载、每日台词、时段刷新、存档落盘、主人状态感知、剧情、节日话与元旦陪伴卡。"""
 
 from __future__ import annotations
 
@@ -97,9 +97,11 @@ class Upkeep:
         lt = time.localtime(now)
         if lt.tm_hour == 0:
             self.sim.note_milestone("first_midnight", now)
-        # 节日里程碑
+        # 节日：第一次过节的纪念、到点的拜年和跨年那一句、一天一次的小动效
         if self._festivals is not None and self._festivals.active(now):
             self.sim.note_milestone("first_festival", now)
+            self.sim.festival_lines(now)
+            self.sim.festival_reaction(now)
 
         # 元旦陪伴卡（一年只弹一次）
         if self._on_new_year_card is not None and self.sim.stats.should_show_new_year_card(now):

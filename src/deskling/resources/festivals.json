@@ -1,5 +1,5 @@
 {
-  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（现在只有 santa_hat），effect 是环境效果（现在只有 snow），写了的才生效。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。日期每年要人工核对一遍，尤其是农历的节日。",
+  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。下划线开头的键是给人看的说明，程序不读。",
   "events": [
     {
       "id": "winter_solstice",
@@ -9,8 +9,14 @@
       "accessory": null,
       "effect": null,
       "lines": {
-        "zh": ["今晚最长，我陪你", "冬至啦，吃口热乎的"],
-        "en": ["Longest night — I'm with you", "Solstice! Eat something warm"]
+        "zh": [
+          "今晚最长，我陪你",
+          "冬至啦，吃口热乎的"
+        ],
+        "en": [
+          "Longest night — I'm with you",
+          "Solstice! Eat something warm"
+        ]
       }
     },
     {
@@ -21,8 +27,14 @@
       "accessory": "santa_hat",
       "effect": "snow",
       "lines": {
-        "zh": ["圣诞快乐，下雪啦", "帽子暖暖的，给你看"],
-        "en": ["Merry Christmas~ it's snowing", "Warm little hat, look!"]
+        "zh": [
+          "圣诞快乐，下雪啦",
+          "帽子暖暖的，给你看"
+        ],
+        "en": [
+          "Merry Christmas~ it's snowing",
+          "Warm little hat, look!"
+        ]
       }
     },
     {
@@ -33,8 +45,284 @@
       "accessory": null,
       "effect": null,
       "lines": {
-        "zh": ["新年好，今年也在一起", "新的一年，慢慢来"],
-        "en": ["Happy New Year! Together again", "New year, no rush"]
+        "zh": [
+          "新年好，今年也在一起",
+          "新的一年，慢慢来"
+        ],
+        "en": [
+          "Happy New Year! Together again",
+          "New year, no rush"
+        ]
+      }
+    },
+    {
+      "id": "laba",
+      "name": "腊八",
+      "start": "01-14",
+      "end": "01-16",
+      "accessory": null,
+      "effect": null,
+      "lines": {
+        "zh": [
+          "腊八啦，好想喝热粥",
+          "闻到甜甜的粥香了"
+        ],
+        "en": [
+          "Warm porridge day!",
+          "Smells like sweet porridge"
+        ]
+      }
+    },
+    {
+      "id": "spring_letter",
+      "name": "年关的信",
+      "start": "01-22",
+      "end": "02-04",
+      "accessory": null,
+      "effect": null,
+      "_note": "只给剧情定档期（上篇）；没有台词和效果"
+    },
+    {
+      "id": "spring_atmosphere",
+      "name": "年味",
+      "start": "01-26",
+      "end": "02-20",
+      "accessory": "red_scarf",
+      "effect": "lantern",
+      "lines": {
+        "zh": [
+          "快过年啦，围巾暖暖的",
+          "小灯笼亮起来了"
+        ],
+        "en": [
+          "Spring Festival vibe!",
+          "Little lantern is glowing"
+        ]
+      },
+      "collect": [
+        {
+          "id": "dumplings",
+          "zh": "置办了一袋饺子",
+          "en": "Got a bag of dumplings",
+          "emoji": "🥟",
+          "label_zh": "一袋饺子",
+          "label_en": "Dumplings"
+        },
+        {
+          "id": "lantern",
+          "zh": "买了一盏小灯笼",
+          "en": "Bought a little lantern",
+          "emoji": "🏮",
+          "label_zh": "小灯笼",
+          "label_en": "Lantern"
+        },
+        {
+          "id": "couplets",
+          "zh": "写了一副春联",
+          "en": "Wrote some couplets",
+          "emoji": "📜",
+          "label_zh": "一副春联",
+          "label_en": "Couplets"
+        },
+        {
+          "id": "candy",
+          "zh": "囤了一罐糖",
+          "en": "A jar of candy!",
+          "emoji": "🍬",
+          "label_zh": "一罐糖",
+          "label_en": "Candy jar"
+        },
+        {
+          "id": "tangerine",
+          "zh": "挑了一筐橘子",
+          "en": "A basket of tangerines",
+          "emoji": "🍊",
+          "label_zh": "一筐橘子",
+          "label_en": "Tangerines"
+        }
+      ]
+    },
+    {
+      "id": "spring_reunion",
+      "name": "团圆",
+      "start": "02-05",
+      "end": "02-08",
+      "accessory": null,
+      "effect": null,
+      "_note": "只给剧情定档期（下篇）"
+    },
+    {
+      "id": "spring_eve",
+      "name": "除夕",
+      "start": "02-05",
+      "end": "02-05",
+      "accessory": "red_scarf",
+      "effect": "fu_sticker",
+      "lines": {
+        "zh": [
+          "今晚我陪你守岁",
+          "年夜饭要吃饱饱的"
+        ],
+        "en": [
+          "Staying up with you tonight",
+          "Enjoy the reunion dinner!"
+        ]
+      }
+    },
+    {
+      "id": "reunion_dinner",
+      "name": "年夜饭",
+      "start": "02-04",
+      "end": "02-07",
+      "accessory": null,
+      "effect": null,
+      "feed": {
+        "fish": {
+          "zh": "年年有余，真香",
+          "en": "Fish! May surplus follow",
+          "label_zh": "一条鱼",
+          "label_en": "Fish"
+        },
+        "tangyuan": {
+          "zh": "甜甜的，团团圆圆",
+          "en": "Sweet! Together and round",
+          "label_zh": "一碗汤圆",
+          "label_en": "Tangyuan"
+        },
+        "dumpling": {
+          "zh": "热乎饺子，过年啦",
+          "en": "Warm dumplings! New year!",
+          "label_zh": "一盘饺子",
+          "label_en": "Dumplings"
+        }
+      }
+    },
+    {
+      "id": "red_packet",
+      "name": "红包",
+      "start": "02-05",
+      "end": "02-09",
+      "accessory": null,
+      "effect": null,
+      "gifts": [
+        {
+          "id": "bell",
+          "zh": "红包里是个小铃铛",
+          "en": "A tiny bell in the red packet!",
+          "emoji": "🔔",
+          "label_zh": "小铃铛",
+          "label_en": "Little bell"
+        },
+        {
+          "id": "ribbon",
+          "zh": "红包里是根红丝带",
+          "en": "A red ribbon inside!",
+          "emoji": "🎀",
+          "label_zh": "红丝带",
+          "label_en": "Red ribbon"
+        },
+        {
+          "id": "charm",
+          "zh": "红包里是枚幸运符",
+          "en": "A lucky charm inside!",
+          "emoji": "✨",
+          "label_zh": "幸运符",
+          "label_en": "Lucky charm"
+        },
+        {
+          "id": "tanghulu",
+          "zh": "红包里有串糖葫芦",
+          "en": "Candied haws inside!",
+          "emoji": "🍡",
+          "label_zh": "糖葫芦",
+          "label_en": "Candied haws"
+        },
+        {
+          "id": "coin",
+          "zh": "红包里是枚小铜钱",
+          "en": "A little coin inside!",
+          "emoji": "🪙",
+          "label_zh": "小铜钱",
+          "label_en": "Lucky coin"
+        }
+      ]
+    },
+    {
+      "id": "midnight",
+      "name": "跨年",
+      "start": "02-06",
+      "end": "02-06",
+      "accessory": null,
+      "effect": null,
+      "wish": {
+        "zh": "新年快乐",
+        "en": "Happy New Year!"
+      },
+      "wish_window": "00:00-06:00"
+    },
+    {
+      "id": "spring_daily",
+      "name": "拜年",
+      "start": "02-06",
+      "end": "02-12",
+      "accessory": null,
+      "effect": null,
+      "daily": {
+        "02-06": {
+          "zh": "大年初一，新年好呀",
+          "en": "Happy Lunar New Year!"
+        },
+        "02-07": {
+          "zh": "初二啦，多吃点好吃的",
+          "en": "Day 2, eat well!"
+        },
+        "02-08": {
+          "zh": "初三适合睡个懒觉",
+          "en": "Day 3, sleep in!"
+        },
+        "02-09": {
+          "zh": "初四，在桌边陪你发呆",
+          "en": "Day 4, chilling with you"
+        },
+        "02-10": {
+          "zh": "初五迎财神，好运来",
+          "en": "Day 5! Good fortune to you"
+        },
+        "02-11": {
+          "zh": "初六顺顺利利",
+          "en": "Day 6, smooth sailing!"
+        },
+        "02-12": {
+          "zh": "初七啦，我在老地方",
+          "en": "Day 7, right here with you"
+        }
+      }
+    },
+    {
+      "id": "wealth_day",
+      "name": "迎财神",
+      "start": "02-10",
+      "end": "02-10",
+      "accessory": "red_scarf",
+      "effect": "lantern",
+      "reaction": "hop"
+    },
+    {
+      "id": "lantern_festival",
+      "name": "元宵",
+      "start": "02-20",
+      "end": "02-20",
+      "accessory": "red_scarf",
+      "effect": "lantern",
+      "lines": {
+        "zh": [
+          "元宵节，吃汤圆啦",
+          "灯笼圆圆，人也团圆"
+        ],
+        "en": [
+          "Lantern Festival!",
+          "Round lanterns, together"
+        ]
       }
     }
   ]

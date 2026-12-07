@@ -12,8 +12,9 @@
     i18n.set_language("en")  # 切语言（应用启动和保存设置时调用）
 
 加一种语言：写一份 ``resources/i18n/<代码>.json``（key 和 zh.json 对齐），
-想随程序内置就在 ``_BUILTIN_CODES`` 里登记；想由插件或皮肤包提供，在包的
-入口调 :func:`register_language` 即可，界面代码不用改。
+想随程序内置就在 ``_BUILTIN_CODES`` 里登记；想由程序里别的代码提供，调
+:func:`register_language` 即可，界面代码不用改。资源包是纯数据、没有入口，
+带不了界面语言。
 """
 
 from __future__ import annotations
