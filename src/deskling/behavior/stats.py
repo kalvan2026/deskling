@@ -1,0 +1,147 @@
+"""陪伴统计：按天记下陪着的时间和互动的次数，全在本地。
+
+只用得上两样早就有的信息——空闲检测给出的秒数，和它自己收到的点击、对话。
+不采集任何新的信号，不联网，不做排名和比较（陪伴不是比赛）。
+
+存档里是 ``stats`` 一段::
+
+    {"days": {"2026-12-24": {"seconds": 3600.0, "pats": 3, "chats": 1}},
+     "shown_new_year": ["2027"]}
+
+``shown_new_year`` 记着哪几年的陪伴卡已经弹过，所以跨年那张卡一年只会出现一次。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Dict, Mapping, Tuple
+
+MAX_DAYS_KEPT = 400  # 只留最近这么多天；再多也没人回头看，存档不该无限长大
+
+
+def day_key(now: float) -> str:
+    return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def year_of(now: float) -> str:
+    return time.strftime("%Y", time.localtime(now))
+
+
+@dataclass
+class DayStat:
+    seconds: float = 0.0
+    pats: int = 0
+    chats: int = 0
+
+    def to_dict(self) -> dict:
+        return {
+            "seconds": round(float(self.seconds), 1),
+            "pats": int(self.pats),
+            "chats": int(self.chats),
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> DayStat:
+        def number(value, default):
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                return default
+            return max(0, value)
+
+        if not isinstance(data, Mapping):
+            return cls()
+        return cls(
+            seconds=float(number(data.get("seconds"), 0.0)),
+            pats=int(number(data.get("pats"), 0)),
+            chats=int(number(data.get("chats"), 0)),
+        )
+
+
+@dataclass
+class CompanionStats:
+    days: Dict[str, DayStat] = field(default_factory=dict)
+    shown_new_year: Tuple[str, ...] = ()
+
+    def _today(self, now: float) -> DayStat:
+        key = day_key(now)
+        stat = self.days.get(key)
+        if stat is None:
+            stat = DayStat()
+            self.days[key] = stat
+            self._trim()
+        return stat
+
+    def _trim(self) -> None:
+        if len(self.days) > MAX_DAYS_KEPT:
+            for key in sorted(self.days)[: len(self.days) - MAX_DAYS_KEPT]:
+                del self.days[key]
+
+    # ------------------------------------------------------------ 记一笔
+    def record_accompany(self, dt: float, now: float, active: bool = True) -> bool:
+        """主人在电脑前的时候累加陪伴时间。返回有没有变。"""
+        if not active or dt <= 0:
+            return False
+        self._today(now).seconds += float(dt)
+        return True
+
+    def record_pat(self, now: float) -> None:
+        self._today(now).pats += 1
+
+    def record_chat(self, now: float) -> None:
+        self._today(now).chats += 1
+
+    # ------------------------------------------------------------ 汇总
+    def _days(self, year: str = "") -> Dict[str, DayStat]:
+        if not year:
+            return self.days
+        return {k: v for k, v in self.days.items() if k.startswith(year + "-")}
+
+    def seconds(self, year: str = "") -> float:
+        return sum(d.seconds for d in self._days(year).values())
+
+    def hours(self, year: str = "") -> float:
+        return round(self.seconds(year) / 3600.0, 1)
+
+    def days_together(self, year: str = "") -> int:
+        """在一起待过的天数：那天有过陪伴，或者有过互动。"""
+        return sum(1 for d in self._days(year).values() if d.seconds > 0 or d.pats or d.chats)
+
+    def interactions(self, year: str = "") -> int:
+        return sum(d.pats + d.chats for d in self._days(year).values())
+
+    def should_show_new_year_card(self, now: float) -> bool:
+        """元旦那天要不要弹陪伴卡：一年只弹一次，弹出前先把账记上。"""
+        lt = time.localtime(now)
+        if lt.tm_mon != 1 or lt.tm_mday != 1:
+            return False
+        year = str(lt.tm_year)
+        if year in self.shown_new_year:
+            return False
+        self.shown_new_year = (*self.shown_new_year, year)
+        return True
+
+    # ------------------------------------------------------------ 存档
+    def to_dict(self) -> dict:
+        return {
+            "days": {k: v.to_dict() for k, v in sorted(self.days.items())},
+            "shown_new_year": list(self.shown_new_year),
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> CompanionStats:
+        if not isinstance(data, Mapping):
+            return cls()
+        raw_days = data.get("days")
+        days: Dict[str, DayStat] = {}
+        if isinstance(raw_days, Mapping):
+            for k, v in raw_days.items():
+                stat = DayStat.from_dict(v)
+                if stat.seconds or stat.pats or stat.chats:
+                    days[str(k)] = stat
+        raw_shown = data.get("shown_new_year")
+        shown = (
+            tuple(str(x) for x in raw_shown if isinstance(x, str))
+            if isinstance(raw_shown, (list, tuple))
+            else ()
+        )
+        return cls(days=days, shown_new_year=shown)

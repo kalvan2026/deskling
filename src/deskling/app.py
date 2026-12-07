@@ -236,8 +236,12 @@ class PetApp:
         from deskling.ai.chat import Conversation
         from deskling.ai.daily_lines import DailyLinesService
         from deskling.audio import SoundPlayer
+        from deskling.behavior.festivals import FestivalEngine
+        from deskling.behavior.idle_actions import IdleActionScheduler
         from deskling.behavior.lines import LineBook
-        from deskling.behavior.sim import PetSim
+        from deskling.behavior.signals import OwnerSignals
+        from deskling.behavior.sim import Bounds, PetSim
+        from deskling.behavior.story import StoryPlayer, load_stories
         from deskling.ui.pet_window import PetWindow
         from deskling.ui.upkeep import Upkeep
 
@@ -267,6 +271,9 @@ class PetApp:
 
         linebook = LineBook(home / paths.LINES_DIR)
         self.bus = events.EventBus()
+        self.festivals = FestivalEngine(enabled=config.behavior.festivals_enabled, home=self.home)
+        self.signals = OwnerSignals(away_sec=config.sleep.idle_sleep_sec or 300.0)
+        story_player = StoryPlayer(load_stories(lang=i18n.language()), progress=state.story)
         self.sim = PetSim(
             state.character,
             state.variant,
@@ -274,12 +281,20 @@ class PetApp:
             config=config,
             linebook=linebook,
             bus=self.bus,
+            bond=state.bond,
+            mood=state.mood,
+            stats=state.stats,
+            story=story_player,
+            reduced_motion=pet_platform.reduce_motion_enabled(),
         )
+        self.sim.adopted_at = state.adopted_at
         player = SoundPlayer(
             home / "sounds",
             paths.resource("sounds"),
             home / paths.CACHE_DIR / "sounds",
             play=(lambda path: True) if silent else None,
+            loop=(lambda path: True) if silent else None,
+            stop=(lambda: None) if silent else None,
             pack_dirs=packs.sound_dirs(),
         )  # 冒烟模式不出声
         self.player = player
@@ -287,9 +302,22 @@ class PetApp:
             config,
             role_name=lambda: self.sim.character.role_name(self.sim.variant),
             persona=lambda: self.sim.character.persona,
+            context=self._chat_context,
         )
         self.daily_lines = DailyLinesService(home, config)
-        upkeep = Upkeep(self.sim, linebook, self.daily_lines)
+        upkeep = Upkeep(
+            self.sim,
+            linebook,
+            self.daily_lines,
+            persist=self._persist,
+            signals=self.signals,
+            idle_fn=pet_platform.idle_seconds,
+            bus=self.bus,
+            festivals=self.festivals,
+            on_new_year_card=self.show_companion_card,
+        )
+
+        import time as _time
 
         self.window = PetWindow(
             self.sim,
@@ -299,24 +327,84 @@ class PetApp:
             conversation=self.conversation,
             upkeep=upkeep,
             open_settings=self.open_settings,
+            idle_actions=IdleActionScheduler(),
+            accessory_for=lambda: self.festivals.accessory(_time.time()),
+            effect_for=lambda: self.festivals.effect(_time.time()),
+            show_companion_card=self.show_companion_card,
         )
         self.sim.attach_sink(self.window)
         self.settings: Optional[object] = None
+        self._card_dialog: Optional[object] = None
         self._update_timer = None
         self._update_worker = None
         self.tray = self._build_tray()
         if config.update.auto_check:
             self._sync_update_watch(True, False)
 
+        # 主人回来时检查有没有「return」时刻的剧情
+        self.bus.subscribe("pet.owner_back", self._on_owner_back)
+
         screen = self.app.primaryScreen()
         rect = screen.availableGeometry() if screen is not None else QRect(0, 0, 800, 600)
+        self._start_bounds = Bounds.from_rect(rect)
         self.sim.place_at(rect.right() - 10, rect.bottom() + 1)  # 从屏幕最右边起步
         self.window.move(*PetWindow._window_pos_for_feet(self.sim.x, self.sim.y))
+
+    def _chat_context(self) -> str:
+        """拼给 AI 对话的当前处境：对主人的称呼 + 此刻的心情。"""
+        lang = i18n.language()
+        addr = self.sim.bond.level.address(lang)
+        mood = self.sim.mood_prompt()
+        if lang.startswith("en"):
+            return f"Call the user '{addr}'. {mood}"
+        return f"称呼用户为「{addr}」。{mood}"
+
+    def _on_owner_back(self, event) -> None:
+        beat = self.sim.story_due("return", event.at)
+        if beat is not None:
+            self.sim.start_scene(beat, event.at)
+
+    def show_companion_card(self) -> None:
+        """打开陪伴卡窗口（非模态）。"""
+        import time as _time
+
+        from deskling.ui.companion_card import CompanionCardDialog
+
+        old = self._card_dialog
+        if old is not None:
+            old.close()
+        lang = i18n.language()
+        pet_name = self.sim.character.variant(self.sim.variant).display(lang)
+        lt = _time.localtime()
+        year = str(lt.tm_year - 1) if (lt.tm_mon == 1 and lt.tm_mday == 1) else ""
+        dialog = CompanionCardDialog(
+            pet_name,
+            self.sim.stats,
+            year=year,
+            lang=lang,
+            save_dir=self.home,
+        )
+        self._card_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+
+    def _companion_summary(self):
+        lang = i18n.language()
+        return (
+            self.sim.bond.level.display_name(lang),
+            self.sim.stats.days_together(),
+            self.sim.stats.hours(),
+        )
 
     def _persist(self) -> None:
         self.state.character = self.sim.character_id
         self.state.variant = self.sim.variant
         self.state.muted = self.sim.muted
+        self.state.bond = self.sim.bond.to_dict()
+        self.state.mood = self.sim.mood.to_dict()
+        self.state.stats = self.sim.stats.to_dict()
+        if self.sim.story is not None and self.sim.story.has_progress():
+            self.state.story = self.sim.story.progress()
         self.store.save(self.state)
 
     def _build_tray(self):
@@ -335,7 +423,7 @@ class PetApp:
             set_muted=self.set_muted,
             toggle_chat=self.window.toggle_chat,
             open_settings=self.open_settings,
-            quit_app=self.app.quit,
+            quit_app=self.window.request_quit,
             character=self.sim.character_id,
             variant=self.sim.variant,
         )
@@ -371,6 +459,8 @@ class PetApp:
                 diagnose=lambda: describe(self.home, self.config),
                 character=self.sim.character_id,
                 variant=self.sim.variant,
+                companion=self._companion_summary,
+                show_card=self.show_companion_card,
             )
             self.settings.finished.connect(self._forget_settings)
         self.settings.show()
@@ -393,6 +483,7 @@ class PetApp:
         self.sim.set_language(lang)  # 它嘴里的台词也跟着换
         self.window.chat.refresh_language()
         self.sim.apply_config(config)
+        self.festivals.set_enabled(config.behavior.festivals_enabled)
         if muted != self.sim.muted:
             self.set_muted(muted)
         self.conversation.config = config
@@ -450,13 +541,21 @@ class PetApp:
             log.info("自动检查更新失败: %s", result)
 
     def run(self, smoke_ms: Optional[int] = None) -> int:
-        self.sim.set_state("walk")  # 启动即开走(向左, 到头折返)
+        import threading
+        import time as _time
+
+        now = _time.time()
+        fest = self.festivals.take_greeting(now)
+        fest_greeting = fest.lines_for(i18n.language())[0] if fest is not None else None
+        self.sim.begin_entrance(self._start_bounds, now=now, greeting=fest_greeting)
         self.window.start()
         if self.tray is not None:
             self.tray.show()
-        self.sim.speak(self.sim.voice.greeting)
         self.sim.call()  # 见面打个招呼
-        self.app.aboutToQuit.connect(self.conversation.shutdown)
+        # 后台预合成呼噜声缓存，首次长按摸头时不卡顿
+        if smoke_ms is None:
+            threading.Thread(target=self.player.prepare_purr, daemon=True).start()
+        self.app.aboutToQuit.connect(self._on_quit)
         if self.tray is not None:
             self.app.aboutToQuit.connect(self.tray.hide)  # 不然图标会留在菜单栏里
         if smoke_ms is not None:
@@ -470,6 +569,13 @@ class PetApp:
                 log.error("冒烟测试期间 %s 出错: %s", where, exc)
             return 1 if errors else 0
         return code
+
+    def _on_quit(self) -> None:
+        self.player.purr(0.0)
+        if self.sim.progress_dirty:
+            self.sim.progress_dirty = False
+            self._persist()
+        self.conversation.shutdown()
 
     def _schedule_smoke(self, total_ms: int) -> None:
         """按比例安排一串互动：摸、跳舞、拎起松手、睡觉摸醒、换角色换形态。

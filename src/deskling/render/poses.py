@@ -14,7 +14,19 @@
 
 import math
 
-STATES = ("idle", "blink", "walk", "sleep", "held", "fall", "dance")
+STATES = (
+    "idle",
+    "blink",
+    "walk",
+    "sleep",
+    "held",
+    "fall",
+    "dance",
+    "purr",
+    "stretch",
+    "groom",
+    "chase",
+)
 
 
 def _blank(phase):
@@ -93,6 +105,53 @@ def build_poses(state):
             o["mouth"] = "smile"
             o["flap"] = round(max(0.0, math.sin(t * tau)), 3)
             o["tail"] = round(math.sin(t * tau + 1.2) * 13, 1)
+            poses.append(o)
+    elif state == "purr":
+        # 长按摸头打呼噜：闭眼微笑、身体微微起伏、尾巴轻摆
+        for i in range(6):
+            t = i / 6
+            o = _blank(t)
+            o["eye"] = "closed"
+            o["mouth"] = "smile"
+            o["dy"] = round(math.sin(t * tau) * 1.4, 2)
+            o["br"] = round(1 + 0.025 * math.sin(t * tau), 4)
+            o["tail"] = round(math.sin(t * tau) * 7, 1)
+            poses.append(o)
+    elif state == "stretch":
+        # 伸懒腰：先压低拉长，再舒服回正
+        for i in range(6):
+            t = i / 6
+            o = _blank(t)
+            o["eye"] = "closed"
+            o["mouth"] = "o" if 1 <= i <= 3 else "smile"
+            o["dy"] = round(math.sin(t * math.pi) * 3.5, 2)
+            o["rot"] = round(-math.sin(t * math.pi) * 4.5, 2)
+            o["br"] = round(1.0 + 0.06 * math.sin(t * math.pi), 4)
+            o["tail"] = round(12.0 * math.sin(t * math.pi), 1)
+            poses.append(o)
+    elif state == "groom":
+        # 理毛：轻轻低头晃动、闭眼微笑
+        for i in range(6):
+            t = i / 6
+            o = _blank(t)
+            o["eye"] = "closed"
+            o["mouth"] = "smile"
+            o["rot"] = round(3.0 + math.sin(t * tau) * 2.5, 2)
+            o["dy"] = round(1.2 + math.sin(t * tau) * 0.8, 2)
+            o["tail"] = round(math.sin(t * tau) * 5, 1)
+            poses.append(o)
+    elif state == "chase":
+        # 追蝴蝶：仰头瞪大眼睛、小幅蹦跳挥爪
+        for i in range(6):
+            t = i / 6
+            o = _blank(t)
+            o["eye"] = "wide"
+            o["mouth"] = "o"
+            o["lstyle"] = "kick"
+            o["dy"] = round(-abs(math.sin(t * tau)) * 4.0, 2)
+            o["rot"] = round(math.sin(t * tau) * 5.0, 2)
+            o["flap"] = round(max(0.0, math.sin(t * tau)), 3)
+            o["tail"] = round(math.sin(t * tau) * 10, 1)
             poses.append(o)
     return poses
 

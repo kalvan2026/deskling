@@ -177,8 +177,27 @@ def make_draw(t: Template):
         face_y = cy - ry * 0.15 if lying else cy + t.params["eye_dy"]
         face_y = min(max(face_y, cy - ry * 0.7), cy + ry * 0.5)
         ex = t.params["eye_dx"] * (0.8 if lying else 1.0)
-        eye(p, face_x - ex, face_y, o["eye"], pal, rx=t.params["eye_rx"], ry=t.params["eye_ry"])
-        eye(p, face_x + ex, face_y, o["eye"], pal, rx=t.params["eye_rx"], ry=t.params["eye_ry"])
+        gaze = o.get("gaze")
+        eye(
+            p,
+            face_x - ex,
+            face_y,
+            o["eye"],
+            pal,
+            rx=t.params["eye_rx"],
+            ry=t.params["eye_ry"],
+            gaze=gaze,
+        )
+        eye(
+            p,
+            face_x + ex,
+            face_y,
+            o["eye"],
+            pal,
+            rx=t.params["eye_rx"],
+            ry=t.params["eye_ry"],
+            gaze=gaze,
+        )
         decor = t.decors.get(variant, ())
         if "lashes" in decor and o["eye"] in ("open", "wide"):
             lashes(p, face_x - ex, face_y, pal, -1)
@@ -235,6 +254,11 @@ def _feet(o: dict, rx: float):
         kick = max(0.0, math.sin(phase))
         return [(62 - span + kick * 12, ground - kick * 6), (62 + span, ground)]
     return [(62 - span, ground), (62 + span, ground)]  # stand
+
+
+def hat_anchor(t: Template) -> Tuple[float, float]:
+    """节日帽子戴的位置（画面坐标）：团子没有分开的头，就戴在身体顶上、脸的那一侧。"""
+    return (62.0 + t.params["body_rx"] * 0.38, t.params["body_cy"] - t.params["body_ry"])
 
 
 def head_rect(t: Template) -> Tuple[int, int, int, int]:

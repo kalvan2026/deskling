@@ -1,5 +1,5 @@
 {
-  "_说明": "鸭鸭的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。改完保存后约 20 秒热加载，切换语言立刻生效。台词规矩见 docs/design/PRINCIPLES.md：一句一件事，不催不怪不卖惨。",
+  "_说明": "鸭鸭的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。改完保存后约 20 秒热加载，切换语言立刻生效。台词规矩见 docs/design/PRINCIPLES.md：一句一件事，不催不怪不卖惨。timed 是分时段说的，mood 是各种心情下说的，bye 是退出前的道别。",
   "zh": {
     "greeting": "嘎~ 鸭鸭游来啦",
     "idle": ["嘎~", "嘎嘎~", "呱呱呱…", "别停，继续摸！", "小鱼干拿来！", "铲屎的，干得不错", "今天也要加油鸭", "你在干嘛呀？", "摸鱼督察大队长就是我", "尾巴不是给你拽的！", "键盘好暖和", "需求又变啦？嘎？", "再改下去我要秃了", "摸鱼快乐~"],
@@ -9,7 +9,25 @@
     "owner_back": ["嘎！主人回来啦！", "嘎嘎！是主人！", "咦，主人碰我了"],
     "come": ["这就来~"],
     "morph": ["嘎！变身鸭鸭~"],
-    "morph_variant": ["变身完成~"]
+    "morph_variant": ["变身完成~"],
+    "bye": ["嘎~ 先走一步啦", "下次见鸭！", "我回屏幕外面转一圈"],
+    "timed": {
+      "morning": ["早安鸭！今天也亮堂", "嘎~ 太阳晒到屏幕啦", "开机啦，鸭鸭就位"],
+      "afternoon": ["午后犯困？我陪你鸭", "下午茶时间到鸭~", "晒着太阳走路一摇一摆"],
+      "evening": ["天黑啦，灯下也暖和", "嘎，晚饭吃什么呀", "下班啦？今天辛苦鸭"],
+      "late_night": ["夜深了，我小声点鸭", "熬夜的话我陪着鸭", "嘎…夜里的屏幕真安静"],
+      "monday": ["周一鸭，先热热身", "周一也要加油鸭"],
+      "friday": ["周五鸭！周末在招手", "周五啦，今天早点收工"],
+      "weekend": ["周末鸭，睡到自然醒", "周末也要开心鸭"]
+    },
+    "mood": {
+      "calm": ["摇摇摆摆，不着急", "嘎~这儿挺舒服"],
+      "happy": ["嘎嘎~开心到跺脚", "今天的翅膀特别轻", "嘎！心情好得想转圈"],
+      "sleepy": ["嘎…眼皮在打架", "先把头埋翅膀里", "困困鸭，别笑我"],
+      "excited": ["嘎嘎嘎！你回来啦！", "开心得想拍翅膀", "嘎！今天是个好日子"],
+      "curious": ["嘎？那边是什么呀", "咦，有东西在动", "我凑近瞅瞅"],
+      "sulking": ["嘎…屁股先着地啦", "摔了一下，笑一个先", "嘎呜，轻点放我呀"]
+    }
   },
   "en": {
     "greeting": "Quack~ Duck is swimming in",
@@ -20,6 +38,24 @@
     "owner_back": ["Quack! You're back!", "Quack quack! It's you!", "Oh, you touched me"],
     "come": ["Coming!"],
     "morph": ["Quack! Duck mode!"],
-    "morph_variant": ["Morph complete~"]
+    "morph_variant": ["Morph complete~"],
+    "bye": ["Quack~ off I go", "See you, quack!", "Off for a waddle out there"],
+    "timed": {
+      "morning": ["Morning! Bright day, quack!", "Quack~ sun on the screen", "Booted up, duck on duty"],
+      "afternoon": ["Afternoon slump? I'm here!", "Snack o'clock, quack~", "Waddling in the warm sunlight"],
+      "evening": ["Dark out, cozy in here", "Quack, what's for dinner?", "Done for the day? Nice work!"],
+      "late_night": ["Late night, I'll whisper", "Up late? I'm up with you", "Quack… such a quiet screen"],
+      "monday": ["Monday! Warm-up time", "Monday, let's go, quack!"],
+      "friday": ["Friday! Weekend is waving", "Friday — wrap up early"],
+      "weekend": ["Weekend! Sleep in, quack", "Happy weekend, quack~"]
+    },
+    "mood": {
+      "calm": ["Waddle waddle, no rush", "Quack~ cozy right here"],
+      "happy": ["Quack~ so happy I stomped", "Wings feel extra light", "Quack! I could spin in circles"],
+      "sleepy": ["Quack… eyelids are fighting", "Head goes under a wing", "Sleepy duck, don't laugh"],
+      "excited": ["Quack quack! You're back!", "So happy I'll flap forever", "Quack! Today's a good day"],
+      "curious": ["Quack? What's that over there", "Ooh, something moved", "Lemme waddle closer"],
+      "sulking": ["Quack… landed on my tail", "Fell down, laughing it off", "Quack… put me down gently"]
+    }
   }
 }

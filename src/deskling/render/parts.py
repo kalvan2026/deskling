@@ -10,8 +10,14 @@ BOW_BLUE = (108, 146, 255)  # 领结 / 项圈蓝
 BELL_GOLD = (255, 202, 88)  # 铃铛金
 
 
-def eye(p, cx, cy, mode, pal, rx=5.4, ry=7.0):
-    """mode: open / closed / happy / wide"""
+def eye(p, cx, cy, mode, pal, rx=5.4, ry=7.0, gaze=None):
+    """mode: open / closed / happy / wide
+
+    gaze 是 ``(dx, dy)``：整颗眼珠往这个方向偏几像素（发呆时眼睛跟着鼠标看）。
+    不传就是 0，画出来的和从前一模一样。
+    """
+    if gaze:
+        cx, cy = cx + gaze[0], cy + gaze[1]
     c = QColor(*pal["eye"])
     if mode == "closed":  # 闭眼: 下弯弧
         pen(p, pal["eye"], 2.4)

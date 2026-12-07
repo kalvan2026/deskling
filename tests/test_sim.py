@@ -122,6 +122,8 @@ class TestFalling:
         sim = make_sim(clock, recorder)
         stand(sim, clock)
         sim.command("jump", now=clock())
+        # 先蹲一下预备，再起跳
+        drive(sim, clock, SCREEN, 0.2)
         assert sim.state == "fall" and sim.vy < 0
         highest = sim.y
         for _ in range(40):
@@ -220,7 +222,8 @@ class TestPat:
         stand(sim, clock)
         assert sim.pat(66, BUBBLE_AREA + 10, now=clock()) is True
         assert 3 <= len(sim.hearts) <= 5
-        assert len(recorder.said) == 1 and recorder.said[0] in sim.lines
+        allowed = set(sim.lines) | set(sim._mood_lines("happy"))
+        assert len(recorder.said) == 1 and recorder.said[0] in allowed
         assert recorder.calls == 1
 
     def test_hearts_float_up_and_fade(self, clock, recorder):

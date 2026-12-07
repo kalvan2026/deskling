@@ -6,6 +6,9 @@
     pet_window_flags(Qt)      桌宠窗口的 Qt 窗口标志
     tune_window(widget)       窗口 show() 之后的平台调校，返回是否成功
     play_file(path)           异步播放一个 wav，返回是否成功
+    play_file_looping(path)   循环播放一个 wav（呼噜声），返回是否成功
+    stop_audio()              停掉循环播放
+    audio_loops_natively()    这个平台自己会不会循环（不会的话靠一段长录音撑着）
     ui_font_family()          界面用的中文字体名
     open_file(path)           用系统默认程序打开一个文件，返回是否成功
     autostart_supported()     这个系统能不能设置开机自启
@@ -77,6 +80,31 @@ def play_file(path: Path) -> bool:
         return bool(current().play_file(Path(path)))
     except Exception:  # noqa: BLE001
         log.debug("播放失败: %s", path, exc_info=True)
+        return False
+
+
+def play_file_looping(path: Path, volume: float = 1.0) -> bool:
+    """循环播放一个 wav，直到 stop_audio()。现在只给呼噜声用。失败只记日志。"""
+    try:
+        return bool(current().play_file_looping(Path(path), volume))
+    except Exception:  # noqa: BLE001
+        log.debug("循环播放失败: %s", path, exc_info=True)
+        return False
+
+
+def stop_audio() -> None:
+    """停掉循环播放的声音。没有在放就是空操作。不抛异常。"""
+    try:
+        current().stop_audio()
+    except Exception:  # noqa: BLE001
+        log.debug("停止播放失败", exc_info=True)
+
+
+def audio_loops_natively() -> bool:
+    """平台能不能自己循环播放。不能的平台放的是一段很长的录音，由播放器续上。"""
+    try:
+        return bool(current().audio_loops_natively())
+    except Exception:  # noqa: BLE001
         return False
 
 

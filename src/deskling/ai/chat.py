@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = (
     "你是一只住在用户电脑桌面上的桌宠：{role}。{persona}"
+    "{context}"
     "用户会向你提问或下达指令。你必须只输出一个 JSON 对象，格式："
     '{{"say": "...", "action": "..."}}，不要输出任何其他内容。\n'
     "say：用第一人称口吻回复，不超过{reply_chars}个字，语气可爱俏皮，可带波浪号或颜文字；\n"
@@ -57,10 +58,15 @@ def parse_ai_reply(text: str, reply_chars: int = 100) -> tuple:
     return say[:reply_chars] or "……", action
 
 
-def build_system_prompt(role: str, persona: str = "", reply_chars: int = 100) -> str:
+def build_system_prompt(
+    role: str, persona: str = "", reply_chars: int = 100, context: str = ""
+) -> str:
+    """拼系统提示词。``context`` 是此刻的处境（它怎么称呼主人、现在什么心情），
+    由调用方给；不给就是原来那段提示词，一个字都不差。"""
     return SYSTEM_PROMPT.format(
         role=role,
         persona=(persona + "\n") if persona else "",
+        context=(context + "\n") if context else "",
         reply_chars=reply_chars,
     )
 
@@ -79,6 +85,7 @@ class AIWorker(QThread):
         role: str,
         persona: str = "",
         parent=None,
+        context: str = "",
     ) -> None:
         super().__init__(parent)
         self.ai = ai
@@ -86,6 +93,7 @@ class AIWorker(QThread):
         self.user_text = user_text
         self.role = role
         self.persona = persona
+        self.context = context
 
     def run(self) -> None:
         if not self.ai.configured:
@@ -94,7 +102,12 @@ class AIWorker(QThread):
         messages = [
             {
                 "role": "system",
-                "content": build_system_prompt(self.role, self.persona, self.ai.reply_max_chars),
+                "content": build_system_prompt(
+                    self.role,
+                    self.persona,
+                    self.ai.reply_max_chars,
+                    self.context,
+                ),
             }
         ]
         messages += self.history[-Conversation.CONTEXT_TURNS :]
@@ -122,10 +135,16 @@ class Conversation:
         config: AppConfig,
         role_name: Callable[[], str],
         persona: Callable[[], str] = lambda: "",
+        context: Callable[[], str] = lambda: "",
     ) -> None:
+        """
+        ``context`` 每次提问时现取一段处境（怎么称呼主人、此刻的心情），
+        拼进系统提示词；默认不给，提示词和从前一样。
+        """
         self.config = config
         self._role_name = role_name
         self._persona = persona
+        self._context = context
         self.history: List[dict] = []
         self.busy = False
         self.on_reply: Optional[Callable[[str, str], None]] = None
@@ -148,7 +167,12 @@ class Conversation:
         self.busy = True
         self.history.append({"role": "user", "content": text[:500]})
         worker = AIWorker(
-            self.config.ai, self.history[:-1], text, self._role_name(), self._persona()
+            self.config.ai,
+            self.history[:-1],
+            text,
+            self._role_name(),
+            self._persona(),
+            context=self._context(),
         )
         worker.reply_ready.connect(self._on_reply)
         worker.failed.connect(self._on_fail)

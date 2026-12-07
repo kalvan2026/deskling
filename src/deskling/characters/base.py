@@ -14,6 +14,18 @@ from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from PySide6.QtGui import QPainter
 
+# 台词的时段标签。角色台词方案和用户的 lines/<角色id>.txt 里都可以用
+# ``[标签] 台词`` 的写法，带标签的只在对应时段说（见 behavior/lines.py）。
+TIME_TAGS = (
+    "morning",  # 早晨 5~12 点
+    "afternoon",  # 午后 12~18 点
+    "evening",  # 傍晚 18~23 点
+    "late_night",  # 深夜 23~次日 5 点
+    "monday",  # 周一
+    "friday",  # 周五
+    "weekend",  # 周六、周日
+)
+
 
 @dataclass(frozen=True)
 class Lines:
@@ -32,6 +44,22 @@ class Lines:
     come: Tuple[str, ...] = ()  # 「过来」指令的回应
     morph: Tuple[str, ...] = ()  # 变身成另一个角色（说的是新角色的话）
     morph_variant: Tuple[str, ...] = ()  # 换形态
+    bye: Tuple[str, ...] = ()  # 退出时回桌外前说的道别
+    # 分时段闲逛台词：{时段标签: (台词, ...)}。带标签的只在对应时段说，见 TIME_TAGS
+    timed: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    # 心情台词：{心情名: (台词, ...)}，见 behavior/mood.py 的 MOODS
+    mood: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+
+    def timed_lines(self, tags) -> Tuple[str, ...]:
+        """当前命中的几个时段标签各自的台词，按标签顺序接起来。"""
+        out: List[str] = []
+        for tag in tags:
+            out.extend(self.timed.get(tag, ()))
+        return tuple(out)
+
+    def mood_lines(self, mood: str) -> Tuple[str, ...]:
+        """某种心情下的台词；没配就是空的。"""
+        return self.mood.get(mood, ())
 
 
 @dataclass(frozen=True)
@@ -59,6 +87,9 @@ class Character:
     catchphrase: str = "…"  # 口癖，每日台词生成时用
     persona: str = ""  # 一句话人设，给 AI 的提示词用
     names: Mapping[str, str] = field(default_factory=dict)  # 各语言显示名，缺的回退 name
+    # 站立时头顶的位置（画面坐标）。节日配饰（圣诞帽）戴在这里；
+    # 不填就不戴——第三方的角色没有登记落点，不能把帽子画到半空里去。
+    hat_anchor: Optional[Tuple[float, float]] = None
 
     def display_name(self, lang: str) -> str:
         """按语言取角色显示名；没这种语言就回退默认名。"""
@@ -144,6 +175,26 @@ def _read_lines_file(path, lang: str) -> Lines:
             return ()
         return tuple(str(s).strip() for s in items if str(s).strip())
 
+    def group(section: str) -> Dict[str, Tuple[str, ...]]:
+        """{标签: (台词, ...)} 形式的一节；不是对象、或者哪一栏不是列表，就当没写。"""
+        raw = pools.get(section)
+        out: Dict[str, Tuple[str, ...]] = {}
+        if isinstance(raw, Mapping):
+            for key, items in raw.items():
+                if isinstance(items, (list, tuple)):
+                    values = tuple(str(s).strip() for s in items if str(s).strip())
+                    if values:
+                        out[str(key)] = values
+        return out
+
+    # 分时段台词既认 ``"timed": {"morning": [...]}`` 的写法，也认直接写在外层的
+    # ``"morning": [...]``（和 idle、land 这些事件并列）。外层的优先。
+    timed = group("timed")
+    for tag in TIME_TAGS:
+        values = pool(tag)
+        if values:
+            timed[tag] = values
+
     return Lines(
         idle=pool("idle"),
         land=pool("land"),
@@ -154,6 +205,9 @@ def _read_lines_file(path, lang: str) -> Lines:
         come=pool("come"),
         morph=pool("morph"),
         morph_variant=pool("morph_variant"),
+        bye=pool("bye"),
+        timed=timed,
+        mood=group("mood"),
     )
 
 

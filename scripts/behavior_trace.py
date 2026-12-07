@@ -12,6 +12,12 @@ compare 逐拍比对七个场景（走路、发呆、睡觉、被拎、指令…
 你想要的效果，然后重新 record 一份当作新的基准。
 
 纯计算，不需要窗口和显示器，一两秒跑完。
+
+有些功能按设计就会改变行为轨迹（心情让它走得快慢不同、起跳前先蹲一下）。
+你改的东西不该碰这些的时候，用 ``--plain`` 录一份：它把这两样的影响关掉，
+录出来的轨迹就可以和心情、预备动作上线之前的老基准逐拍对比::
+
+    python scripts/behavior_trace.py record build/after.json --plain
 """
 
 import argparse
@@ -226,6 +232,16 @@ SCENARIOS = [
 ]
 
 
+def make_plain(sim):
+    """关掉会按设计改变行为的那两样：心情带来的快慢和台词、起跳前的预备。"""
+    from deskling.behavior import mood
+
+    for name in mood.MOODS:
+        mood.WALK_SPEED_SCALE[name] = 1.0  # 心情不再改变步速
+    sim.MOOD_LINE_CHANCE = 0.0  # 也不再说心情台词
+    sim.JUMP_CROUCH_SEC = 0.0  # 起跳不再先蹲
+
+
 def perform(sim, action, now):
     """执行脚本里的一个动作。"""
     kind = action[0]
@@ -257,13 +273,18 @@ def perform(sim, action, now):
         raise ValueError(f"不认识的脚本动作: {kind!r}")
 
 
-def record():
-    """跑完所有场景。返回 {场景名: [每拍的记录, ...]}，外加一份 _meta。"""
+def record(plain=False):
+    """跑完所有场景。返回 {场景名: [每拍的记录, ...]}，外加一份 _meta。
+
+    ``plain=True`` 把心情（走路快慢、心情台词）和起跳前的预备关掉，
+    用来验证别的改动没有碰原有的手感。
+    """
     out = {
         "_meta": {
             "seed": SEED,
             "tick": TICK,
             "screen": [SCREEN.left, SCREEN.right, SCREEN.bottom],
+            "plain": bool(plain),
         }
     }
     for sc in SCENARIOS:
@@ -277,6 +298,8 @@ def record():
             rng=random.Random(SEED),
             clock=clock,
         )
+        if plain:
+            make_plain(sim)
         sim.place_at(SCREEN.right - 10, FLOOR)
         sim.set_state("walk", now=clock())
         sim.speak(sim.character.lines.greeting)
@@ -345,6 +368,11 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="录一份轨迹")
     rec.add_argument("out", nargs="?", default="build/behavior-trace.json")
+    rec.add_argument(
+        "--plain",
+        action="store_true",
+        help="关掉心情和起跳预备对行为的影响（用来和更早的基准对比）",
+    )
     cmp_ = commands.add_parser("compare", help="比对两份轨迹")
     cmp_.add_argument("old")
     cmp_.add_argument("new")
@@ -353,7 +381,7 @@ def main(argv=None):
     if args.command == "record":
         path = Path(args.out)
         path.parent.mkdir(parents=True, exist_ok=True)
-        data = record()
+        data = record(plain=args.plain)
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         ticks = sum(len(rows) for name, rows in data.items() if not name.startswith("_"))
         print(f"已记录 {len(SCENARIOS)} 个场景、{ticks} 拍 → {path}")

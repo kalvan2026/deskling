@@ -1,0 +1,37 @@
+{
+  "_说明": "第 1 章「安家」。剧情是数据：trigger 写什么时候讲（只写关系上的条件，不挂日历），scene 写一串「动作 + 台词」。moments 是允许开讲的时刻：startup 刚开机走进来、return 主人刚回来、rest 主人停下来歇着。台词一句不超过 14 个字，整章不超过十句。动作可选：idle 站着、look_left / look_right 看向屏幕左边或右边、walk_left / walk_right 走几步、hop 小跳一下、hearts 冒爱心。",
+  "id": "ch1",
+  "title": {"zh": "安家", "en": "Settling In"},
+  "beats": [
+    {
+      "id": "ch1_first_hour",
+      "title": {"zh": "第一个小时", "en": "The first hour"},
+      "trigger": {"after_minutes": 60, "moments": ["rest", "startup", "return"]},
+      "scene": [
+        {"do": "look_left", "say": {"zh": "这个角落光线正好", "en": "This corner has nice light"}},
+        {"do": "idle", "say": {"zh": "比桌外热闹多了", "en": "It's livelier here than out there"}},
+        {"do": "hop", "say": {"zh": "那我先在这儿住下", "en": "I'll move in right here"}}
+      ]
+    },
+    {
+      "id": "ch1_first_day",
+      "title": {"zh": "第一天", "en": "The first day"},
+      "trigger": {"after_days": 1, "moments": ["startup", "rest", "return"]},
+      "scene": [
+        {"do": "look_right", "say": {"zh": "第二天啦，屏幕还热着", "en": "Day two, and the screen's still warm"}},
+        {"do": "look_left", "say": {"zh": "桌外太安静了，真的", "en": "It was too quiet out there"}},
+        {"do": "hearts", "say": {"zh": "老地方，就定在这儿了", "en": "This spot. It's official now"}}
+      ]
+    },
+    {
+      "id": "ch1_first_return",
+      "title": {"zh": "你离开又回来", "en": "Away and back"},
+      "trigger": {"needs_flag": "first_return", "moments": ["return", "rest", "startup"]},
+      "scene": [
+        {"do": "look_left", "say": {"zh": "你走的时候，我睡着了", "en": "I napped while you were gone"}},
+        {"do": "idle", "say": {"zh": "你一碰键盘我就醒了", "en": "One keystroke and I'm awake"}},
+        {"do": "hearts", "say": {"zh": "去吧，我守着这个角", "en": "Go on — I'll keep this corner"}}
+      ]
+    }
+  ]
+}

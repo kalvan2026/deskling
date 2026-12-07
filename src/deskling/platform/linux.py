@@ -134,6 +134,51 @@ def play_file(path: Path) -> bool:
     return False
 
 
+_loop_proc = None  # 循环播放中的播放器进程（呼噜声）；None 表示没有
+
+
+def play_file_looping(path: Path, volume: float = 1.0) -> bool:
+    """循环播放。这些播放器都不会循环，所以放的是一段很长的录音（近一分钟），
+    放完由 SoundPlayer 负责再起一次。``volume`` 在这里不起作用。"""
+    global _loop_proc
+    stop_audio()
+    for cmd, sep in _PLAYERS:
+        if shutil.which(cmd[0]) is None:
+            continue
+        try:
+            _loop_proc = subprocess.Popen(
+                list(cmd) + (["--"] if sep else []) + [str(path)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return True
+        except (OSError, ValueError) as e:
+            log.debug("%s 启动失败: %s", cmd[0], e)
+    _loop_proc = None
+    return False
+
+
+def stop_audio() -> None:
+    """停掉循环播放。没有在放就是空操作。"""
+    global _loop_proc
+    proc, _loop_proc = _loop_proc, None
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    except OSError:
+        log.debug("停止播放器失败", exc_info=True)
+
+
+def audio_loops_natively() -> bool:
+    return False
+
+
 # ---------------------------------------------------------------- 开机自启
 def autostart_path(home: Optional[Path] = None, config_home: Optional[Path] = None) -> Path:
     """~/.config/autostart/<Bundle ID>.desktop"""

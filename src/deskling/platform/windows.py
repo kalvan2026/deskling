@@ -110,6 +110,47 @@ def play_file(path: Path) -> bool:
         return False
 
 
+_looping = False  # winsound 的循环播放有没有开着
+
+
+def play_file_looping(path: Path, volume: float = 1.0) -> bool:
+    """winsound 的循环播放（SND_LOOP），一直放到 stop_audio()。
+    winsound 没有音量参数，``volume`` 在这里不起作用。
+
+    只在 CI 的 Windows runner 上验证过，还没有经过真机检验。"""
+    global _looping
+    try:
+        import winsound
+
+        winsound.PlaySound(
+            str(path),
+            winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_LOOP | winsound.SND_NODEFAULT,
+        )
+        _looping = True
+        return True
+    except (ImportError, RuntimeError, OSError) as e:
+        log.debug("winsound 循环播放失败: %s", e)
+        return False
+
+
+def stop_audio() -> None:
+    """停掉循环播放。没有在放就是空操作。"""
+    global _looping
+    if not _looping:
+        return
+    _looping = False
+    try:
+        import winsound
+
+        winsound.PlaySound(None, winsound.SND_PURGE)
+    except (ImportError, RuntimeError, OSError) as e:
+        log.debug("winsound 停止失败: %s", e)
+
+
+def audio_loops_natively() -> bool:
+    return True
+
+
 # ---------------------------------------------------------------- 开机自启
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 VALUE_NAME = "Deskling"

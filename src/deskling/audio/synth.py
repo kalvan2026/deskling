@@ -301,5 +301,82 @@ def synth_wav(path, character_id: str, rng: random.Random = None) -> bool:
     return True
 
 
+# 呼噜声：不是「叫」，是猫被摸舒服了以后喉咙里持续的低频颤动——每秒二十多次。
+# 做法分两层：先用关键帧合成一段低沉的喉音（一个呼吸周期 0.8 秒，呼气响、吸气轻），
+# 再给整段乘上 25 Hz 的颤动包络。0.8 秒正好是 25 Hz 的 20 个周期，所以首尾接得上，
+# 可以无缝循环。同一个周期重复够 60 秒就是按住期间循环播放的那一段。
+PURR_VERSION = 1  # 改了呼噜声的参数就加一，缓存自动失效
+PURR_CYCLE_SEC = 0.8
+PURR_SECONDS = 60.0  # 循环播放的那一段有多长（非 Windows 平台靠它撑住一次长按）
+PURR_HZ = 25.0  # 每秒颤动多少次
+_PURR_CYCLE: Optional[array.array] = None
+
+# 喉音：基频很低，三个共振峰都挤在 600 Hz 以下，气声多一点，听着才像喉咙里的声音
+PURR_BREATH = Voice(
+    keys=(
+        Key(0.00, 50, 0.35, 130, 300, 480),
+        Key(0.08, 50, 0.85, 140, 330, 520),
+        Key(0.30, 49, 1.00, 145, 340, 540),  # 呼气：最响
+        Key(0.40, 48, 0.55, 125, 290, 460),  # 换气
+        Key(0.50, 48, 0.80, 135, 315, 500),  # 吸气：轻一点、低一点
+        Key(0.72, 49, 0.70, 130, 300, 480),
+        Key(0.80, 50, 0.40, 130, 300, 480),
+    ),
+    tilt=0.6,
+    breath=0.12,
+    jitter=0.02,
+    q=2.0,
+    gains=(1.0, 0.6, 0.3),
+)
+
+# 一个呼吸周期里的四次颤动，响度略有出入：完全一样的话听起来像马达
+_PURR_PHRASE = (1.0, 0.93, 1.0, 0.88)
+
+
+def _purr_cycle() -> array.array:
+    """合成一个呼吸周期的呼噜声（固定种子，每次都一样）。只在第一次用到时合成。"""
+    global _PURR_CYCLE
+    if _PURR_CYCLE is None:
+        voice = render_voice(PURR_BREATH, random.Random(20261221))
+        cycle = array.array("h")
+        tau = math.tau
+        for i, v in enumerate(voice):
+            t = i / SR
+            pulse = 0.5 - 0.5 * math.cos(tau * PURR_HZ * t)  # 0~1，每秒 PURR_HZ 次
+            flutter = 0.45 + 0.55 * pulse**0.8
+            cycle.append(int(v * flutter))
+        _PURR_CYCLE = cycle
+    return _PURR_CYCLE
+
+
+def _purr_recipe(gain: float, *, fade: bool = False) -> Recipe:
+    """呼噜声的一段：``fade`` 为真是松手时那半秒越来越轻的尾音，
+    否则是可以循环的 60 秒。"""
+
+    def recipe(out: array.array, rng: random.Random) -> None:
+        cycle = _purr_cycle()
+        if fade:
+            n = len(cycle)
+            out.extend(int(v * gain * (1.0 - i / n) ** 1.6) for i, v in enumerate(cycle))
+            return
+        block = array.array("h")
+        for g in _PURR_PHRASE:
+            block.extend(int(v * gain * g) for v in cycle)
+        repeats = max(1, int(PURR_SECONDS / (PURR_CYCLE_SEC * len(_PURR_PHRASE))))
+        out.extend(block * repeats)
+
+    return recipe
+
+
 register_voice("cat", CAT_MEOW, ((0.02, 1.0),))
 register_voice("duck", DUCK_QUACK, ((0.0, 1.0), (0.39, 1.0), (0.84, 0.9)))
+
+# 呼噜声三档响度 + 一段尾音。它们不是哪个角色的叫声，是独立的几个「音色」，
+# 走同一套查找顺序和缓存（想换掉呼噜声，往主目录 sounds/ 里放 purr.wav 就行）。
+PURR_LEVELS = {"purr": 0.55, "purr_mid": 0.8, "purr_loud": 1.0}  # id -> 响度
+PURR_FADE_ID = "purr_fade"  # 松手以后那半秒越来越轻的尾音
+for _purr_id, _purr_gain in PURR_LEVELS.items():
+    set_voice_version(_purr_id, PURR_VERSION)
+    register_recipe(_purr_id, _purr_recipe(_purr_gain))
+set_voice_version(PURR_FADE_ID, PURR_VERSION)
+register_recipe(PURR_FADE_ID, _purr_recipe(0.8, fade=True))

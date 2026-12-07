@@ -1,0 +1,57 @@
+{
+  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。",
+  "zh": {
+    "timed": {
+      "morning": ["早安，屏幕亮啦", "刚开机，键帽还凉着"],
+      "afternoon": ["午后阳光照到边角了", "下午容易犯困，我陪着"],
+      "evening": ["天色暗下来了呢", "傍晚的桌面慢下来了"],
+      "late_night": ["这么晚了，我轻点走", "夜深了，键盘声真安静"],
+      "monday": ["周一啦，慢慢热身"],
+      "friday": ["周五啦，快到周末了", "周五的桌面格外轻快"],
+      "weekend": ["周末的节奏慢悠悠的"]
+    },
+    "mood": {
+      "calm": ["这样待着就挺好", "不着急，慢慢来"],
+      "happy": ["心情亮晶晶的", "今天真舒服呀"],
+      "sleepy": ["眼皮有点打架了…", "哈欠…想眯一下"],
+      "excited": ["转个圈圈！", "浑身都是劲儿"],
+      "curious": ["咦，那边是什么？", "凑近看看屏幕边"],
+      "sulking": ["摔得有点疼…", "哼，先安静一小会儿"]
+    },
+    "bond": {
+      "2": "好像跟你眼熟了",
+      "3": "跟你待着真舒服",
+      "4": "以后叫你老搭档",
+      "5": "你一抬手我就懂",
+      "6": "这里就是我家啦"
+    },
+    "bye": ["下次见啦~"]
+  },
+  "en": {
+    "timed": {
+      "morning": ["Morning~ the screen is awake", "Fresh boot, keys are cool"],
+      "afternoon": ["Warm afternoon on the edge", "Sleepy afternoon, I'm here"],
+      "evening": ["Evening glow on the desk", "The desk is slowing down"],
+      "late_night": ["Late night, I'll tread softly", "Quiet night, just the keyboard"],
+      "monday": ["Monday~ take it easy"],
+      "friday": ["Friday! Weekend is close", "Friday desks feel lighter"],
+      "weekend": ["Slow weekend vibes~"]
+    },
+    "mood": {
+      "calm": ["Nice and quiet right here", "No rush, take it slow"],
+      "happy": ["Feeling sparkly today~", "So cozy right now"],
+      "sleepy": ["Eyelids getting heavy…", "Yawn… just a little nap"],
+      "excited": ["Zoomies time!", "Full of energy today!"],
+      "curious": ["Ooh, what's over there?", "Peeking at the screen edge"],
+      "sulking": ["Oof, that bump hurt…", "Hmph, quiet for a tiny bit"]
+    },
+    "bond": {
+      "2": "You're starting to feel familiar",
+      "3": "Being here with you is nice",
+      "4": "Calling you my old pal now",
+      "5": "One gesture and I get you",
+      "6": "This place is home now"
+    },
+    "bye": ["See you next time~"]
+  }
+}

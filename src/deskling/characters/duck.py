@@ -152,7 +152,7 @@ def _head(p, pal, center, r, o, variant, lying=False):
         bow(p, hx - 1, hy - r - 1, 7.0, BOW_PINK, pal["out"], ang=-8)
     # 眼睛(压低)
     ey = hy - 1 if not lying else hy + 2
-    eye(p, hx + 6, ey, o["eye"], pal, rx=4.8, ry=6.0)
+    eye(p, hx + 6, ey, o["eye"], pal, rx=4.8, ry=6.0, gaze=o.get("gaze"))
     if o["eye"] in ("open", "wide"):
         if cute:
             lashes(p, hx + 6, ey, pal, 1)  # 睫毛(外眼角)
@@ -176,5 +176,7 @@ DUCK = register(
         catchphrase="嘎",
         persona="贴纸风小黄鸭，嗓门大，心更大，爱给人打气，"
         "口头禅是「今天也要加油鸭」，句尾常带「嘎」。",
+        # 头顶（发髻下面一点）的画面坐标：节日帽子戴在这里
+        hat_anchor=(90.0, 9.0),
     )
 )

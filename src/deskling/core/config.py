@@ -46,7 +46,7 @@ KNOWN_KEYS = {
         "daily_lines_count",
         "extra_body",
     },
-    "behavior": {"nap_chance", "random_call_interval"},
+    "behavior": {"nap_chance", "random_call_interval", "festivals_enabled"},
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "ui": {"language"},
     "update": {"auto_check"},
@@ -154,6 +154,7 @@ class AIConfig:
 class BehaviorConfig:
     nap_chance: float = 0.2  # 发呆结束后睡着的概率（0~1）
     random_call_interval: float = 150.0  # 随机自言自语叫声的最小间隔（秒）
+    festivals_enabled: bool = True  # 节日彩蛋开关（冬至/圣诞/元旦）
 
 
 @dataclass(frozen=True)
@@ -214,6 +215,7 @@ def settings_values(cfg: AppConfig) -> dict:
         "behavior": {
             "nap_chance": cfg.behavior.nap_chance,
             "random_call_interval": cfg.behavior.random_call_interval,
+            "festivals_enabled": cfg.behavior.festivals_enabled,
         },
         "ai": {
             "api_base": cfg.ai.api_base,
@@ -257,7 +259,12 @@ def _behavior_config(raw: Mapping) -> BehaviorConfig:
     sec = _section(raw, "behavior")
     nap = min(max(0.0, _float(sec.get("nap_chance"), 0.2)), 1.0)
     interval = min(max(0.0, _float(sec.get("random_call_interval"), 150.0)), 86400.0)
-    return BehaviorConfig(nap_chance=nap, random_call_interval=interval)
+    festivals = _bool(sec.get("festivals_enabled"), True)
+    return BehaviorConfig(
+        nap_chance=nap,
+        random_call_interval=interval,
+        festivals_enabled=festivals,
+    )
 
 
 # ui.language 认的值。"auto" 跟随系统；别的语言代码交给 core.i18n.register_language，
@@ -321,7 +328,7 @@ def config_from_values(**values) -> AppConfig:
     认这些参数：api_base、model、api_key、reply_max_chars、
     daily_lines_enabled、
     daily_lines_count、auto_min、auto_max、idle_sleep_sec、nap_chance、
-    random_call_interval、language、update_auto_check、packs_enabled。
+    random_call_interval、festivals_enabled、language、update_auto_check、packs_enabled。
     """
     return config_from_dict(
         {
@@ -341,6 +348,7 @@ def config_from_values(**values) -> AppConfig:
             "behavior": {
                 "nap_chance": values.get("nap_chance", 0.2),
                 "random_call_interval": values.get("random_call_interval", 150),
+                "festivals_enabled": values.get("festivals_enabled", True),
             },
             "ui": {
                 "language": values.get("language", "auto"),

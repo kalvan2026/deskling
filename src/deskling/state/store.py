@@ -20,9 +20,9 @@ import json
 import logging
 import os
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Mapping, Optional
+from typing import Callable, Dict, Mapping, Optional
 
 from deskling.characters import find
 from deskling.characters.base import DEFAULT_CHARACTER_ID
@@ -55,15 +55,28 @@ class PetState:
     muted: bool = False
     adopted_at: Optional[str] = None  # 领养时间（本地时间，ISO 8601）
     updated_at: Optional[str] = None
+    bond: Dict[str, object] = field(default_factory=dict)
+    mood: Dict[str, object] = field(default_factory=dict)
+    stats: Dict[str, object] = field(default_factory=dict)
+    story: Dict[str, object] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
-        return {
+        data: dict = {
             "schema_version": SCHEMA_VERSION,
             "adopted_at": self.adopted_at,
             "updated_at": self.updated_at,
             "pet": {"character": self.character, "variant": self.variant},
             "sound": {"muted": self.muted},
         }
+        if self.bond:
+            data["bond"] = dict(self.bond)
+        if self.mood:
+            data["mood"] = dict(self.mood)
+        if self.stats:
+            data["stats"] = dict(self.stats)
+        if self.story:
+            data["story"] = dict(self.story)
+        return data
 
     @classmethod
     def from_dict(cls, data: Mapping) -> PetState:
@@ -85,6 +98,10 @@ class PetState:
             muted=bool(sound.get("muted", data.get("muted", False))),
             adopted_at=(str(data.get("adopted_at")) if data.get("adopted_at") else None),
             updated_at=(str(data.get("updated_at")) if data.get("updated_at") else None),
+            bond=dict(data["bond"]) if isinstance(data.get("bond"), Mapping) else {},
+            mood=dict(data["mood"]) if isinstance(data.get("mood"), Mapping) else {},
+            stats=dict(data["stats"]) if isinstance(data.get("stats"), Mapping) else {},
+            story=dict(data["story"]) if isinstance(data.get("story"), Mapping) else {},
         )
 
 

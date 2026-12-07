@@ -266,10 +266,18 @@ class SettingsDialog(QDialog):
         diagnose: Optional[Callable[[], str]] = None,
         character: Optional[str] = None,
         variant: Optional[str] = None,
+        companion: Optional[Callable[[], Optional[Tuple[str, int, float]]]] = None,
+        show_card: Optional[Callable[[], None]] = None,
         parent=None,
     ) -> None:
+        """
+        ``companion`` 返回此刻的相伴情况 (阶段名, 在一起几天, 陪着几小时)，用来在
+        「常规」页显示一行；``show_card`` 打开陪伴卡。不传就不显示这一行。
+        """
         super().__init__(parent)
         self._home = Path(home)
+        self._companion = companion
+        self._show_card = show_card
         self._original = config
         self._on_save = on_save
         self._diagnose = diagnose
@@ -542,6 +550,7 @@ class SettingsDialog(QDialog):
         for setter, key, kw in self._tr:
             setter(i18n.tr(key, **kw))
         self._pet_name_label.setText(self._pet_name())
+        self._refresh_companion()
         self._settle_status()
 
     def _pet_name(self) -> str:
@@ -607,6 +616,7 @@ class SettingsDialog(QDialog):
         self._first_show = False
         self._fit_height()  # 字体和样式到此刻才真正定下来，高度再校一遍
         self._slide_pill(animate=False)  # 选中胶囊就地落位
+        self._refresh_companion()  # 相伴情况是会变的：每次打开都重新读一遍
         if self._nav_buttons:  # 焦点管理：打开后键盘直接可用，不用先点一下
             self._nav_buttons[0].setFocus()
         target = self.geometry()
@@ -670,6 +680,18 @@ class SettingsDialog(QDialog):
             self._put(diagnose.setText, "diagnose")
         self._rows(box, self._row("files", files_ctl))
 
+        # 陪伴与节日：节日彩蛋一个开关全关；相伴情况只是一行小字，不做进度条
+        self.festivals = _Switch(config.behavior.festivals_enabled)
+        self.festivals.toggled.connect(lambda _on: self._queue_save())
+        companion_ctl = self._companion_ctl()
+        self._sect(box, "sect_companion")
+        self._rows(
+            box,
+            self._row("settings_festivals", self.festivals, hint_key="settings_festivals_desc"),
+        )
+        if companion_ctl is not None:
+            self._rows(box, self._row("companion", companion_ctl))
+
         self.update_auto = _Switch(config.update.auto_check)
         self.update_auto.toggled.connect(lambda _on: self._queue_save())
         self.update_result = QLabel()
@@ -693,6 +715,42 @@ class SettingsDialog(QDialog):
         )
         box.addStretch(1)
         return page
+
+    def _companion_ctl(self) -> Optional[QWidget]:
+        """「相伴」那一行右边的内容：阶段和天数的一行小字，外加打开陪伴卡的按钮。
+        没人提供相伴情况（比如单独打开设置窗口做测试）就不显示。"""
+        if self._companion is None:
+            return None
+        ctl = QWidget()
+        row = QHBoxLayout(ctl)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        self._companion_text = QLabel("")
+        self._companion_text.setStyleSheet(f"color: {HINT};")
+        row.addWidget(self._companion_text)
+        if self._show_card is not None:
+            card = QPushButton()
+            card.clicked.connect(self._show_card)
+            self._put(card.setText, "menu_companion_card")
+            row.addWidget(card)
+        self._refresh_companion()
+        return ctl
+
+    def _refresh_companion(self) -> None:
+        """重新问一遍此刻的相伴情况（打开设置、换语言之后）。"""
+        if self._companion is None:
+            return
+        try:
+            info = self._companion()
+        except Exception:  # noqa: BLE001 - 只是一行小字，拿不到就不显示
+            info = None
+        if not info:
+            self._companion_text.setText("")
+            return
+        stage, days, hours = info
+        self._companion_text.setText(
+            i18n.tr("companion_value", stage=stage, days=days, hours=hours)
+        )
 
     # ------------------------------------------------------------ 资源包页
     def _packs_page(self, config: AppConfig) -> QWidget:
@@ -1047,6 +1105,7 @@ class SettingsDialog(QDialog):
             idle_sleep_sec=float(self.idle_sleep.value()),
             nap_chance=self.nap_chance.value() / 100.0,
             random_call_interval=float(self.call_interval.value()),
+            festivals_enabled=self.festivals.isChecked(),
             language=self.current_language(),
             update_auto_check=self.update_auto.isChecked(),
             packs_enabled=self.packs_enabled(),

@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Callable, List, Optional
 
 from deskling.ai.client import AIError, chat_completion
+from deskling.behavior.lines import active_time_tags
 from deskling.characters.base import Character
 from deskling.core import paths
 from deskling.core.config import AppConfig, load_config
@@ -54,12 +55,28 @@ def build_prompt(character: Character, count: int, now: Optional[float] = None) 
     now = time.time() if now is None else now
     lt = time.localtime(now)
     today = time.strftime("%Y-%m-%d %A", lt)
+    tags = active_time_tags(now)
+    # 和时段有关的句子前面带上时段标签，它就只在那个时段说——凌晨三点不会冒出一句「早安」
+    examples = {
+        "morning": "[morning] 早安，键帽还凉着",
+        "afternoon": "[afternoon] 午后容易犯困",
+        "evening": "[evening] 天黑了，灯亮啦",
+        "late_night": "[late_night] 这么晚还没睡呀",
+        "monday": "[monday] 周一慢慢来",
+        "friday": "[friday] 周五啦，松口气",
+        "weekend": "[weekend] 周末慢悠悠",
+    }
+    example = examples.get(tags[0], "")
     return (
         f"你是一只住在程序员电脑桌面上的桌宠：{character.name}，{character.persona}\n"
         f"请生成 {count} 句它平时闲逛时会说的话，要求：\n"
         "- 每句不超过 14 个字，第一人称视角\n"
         "- 风格多样：撒娇、傲娇吐槽、鼓励、摸鱼、程序员梗（改需求、bug、上线、发版、code review）\n"
-        f"- 现在是 {today} {lt.tm_hour} 点，可以有 2-3 句结合当前时段问候（早安/午安/深夜加班吐槽）\n"
+        f"- 现在是 {today} {lt.tm_hour} 点，可以有一两句贴着这个时间说"
+        f"（例如「{example}」）\n"
+        "- 和时间有关的句子，前面必须加时段标签，格式 [标签] 台词；"
+        "标签只能用 [morning] [afternoon] [evening] [late_night] [monday] [friday] [weekend] 之一；"
+        "其它句子不要带方括号\n"
         f"- 语气可爱俏皮，可以带颜文字或波浪号，可以带它的口癖「{character.catchphrase}」\n"
         "- 只输出一个 JSON 字符串数组，不要输出任何其他内容\n"
     )

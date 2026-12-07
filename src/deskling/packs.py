@@ -335,6 +335,7 @@ def _load_character(info: PackInfo, path: Path, applied: _Applied) -> List[str]:
         lines=inline_lines,
         catchphrase=str(data.get("catchphrase") or "…").strip() or "…",
         persona=str(data.get("persona") or "").strip(),
+        hat_anchor=render_template.hat_anchor(t),
     )
     try:
         characters_base.register(character)  # id 撞现有角色会在这里失败
@@ -362,6 +363,24 @@ def _inline_lines(raw: Mapping, lang: str, issues: List[str], path: Path) -> Opt
             return ()
         return tuple(str(s).strip() for s in items if str(s).strip())
 
+    # 分时段和心情台词也认（和内置角色的方案同一个写法）
+    timed: Dict[str, Tuple[str, ...]] = {}
+    raw_timed = pools.get("timed")
+    if isinstance(raw_timed, Mapping):
+        for tag, items in raw_timed.items():
+            if isinstance(items, (list, tuple)) and str(tag) in characters_base.TIME_TAGS:
+                values = tuple(str(s).strip() for s in items if str(s).strip())
+                if values:
+                    timed[str(tag)] = values
+    mood: Dict[str, Tuple[str, ...]] = {}
+    raw_mood = pools.get("mood")
+    if isinstance(raw_mood, Mapping):
+        for name, items in raw_mood.items():
+            if isinstance(items, (list, tuple)):
+                values = tuple(str(s).strip() for s in items if str(s).strip())
+                if values:
+                    mood[str(name)] = values
+
     return Lines(
         idle=pool("idle"),
         land=pool("land"),
@@ -372,6 +391,9 @@ def _inline_lines(raw: Mapping, lang: str, issues: List[str], path: Path) -> Opt
         come=pool("come"),
         morph=pool("morph"),
         morph_variant=pool("morph_variant"),
+        bye=pool("bye"),
+        timed=timed,
+        mood=mood,
     )
 
 

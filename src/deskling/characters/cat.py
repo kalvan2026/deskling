@@ -197,8 +197,9 @@ def _head(p, pal, center, r, o, variant, lying=False):
 
     # 表情: 五官压在脸的最低处(chibi 可爱规则), 全部居中对齐双眼
     ey = hy + (6.5 if not lying else 4)
-    eye(p, hx - 9.5, ey, o["eye"], pal, rx=6.0, ry=7.6)
-    eye(p, hx + 9.5, ey, o["eye"], pal, rx=6.0, ry=7.6)
+    gaze = o.get("gaze")  # 眼珠朝鼠标偏一点；姿态表里没有这个键就是 None
+    eye(p, hx - 9.5, ey, o["eye"], pal, rx=6.0, ry=7.6, gaze=gaze)
+    eye(p, hx + 9.5, ey, o["eye"], pal, rx=6.0, ry=7.6, gaze=gaze)
     if o["eye"] in ("open", "wide") and cute:
         lashes(p, hx - 9.5, ey, pal, -1)  # 睫毛(睁眼才有)
         lashes(p, hx + 9.5, ey, pal, 1)
@@ -242,5 +243,7 @@ CAT = register(
         lines=load_lines("cat"),
         catchphrase="喵",
         persona="贴纸风小猫，嘴上有点傲娇，心里黏人，爱吐槽改需求、加班和发版，句尾常带「喵」。",
+        # 头顶（两只耳朵之间）的画面坐标：节日帽子戴在这里
+        hat_anchor=(88.0, 15.0),
     )
 )

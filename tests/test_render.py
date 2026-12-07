@@ -130,11 +130,11 @@ def test_single_frame_can_be_rendered_without_a_bank(qapp):
 
 
 def test_sheet_contains_every_frame(qapp):
-    sheet = render_sheet()
-    variants_per_character = 2
-    total = sum(
-        len(POSES[s]) for _ in registered() for _ in range(variants_per_character) for s in STATES
-    )
+    from deskling.render.sheet import sheet_cells
+
+    bank = SpriteBank.build()
+    sheet = render_sheet(bank)
+    total = len(sheet_cells(bank))
     assert sheet.width() == COLS * CELL_W
     assert sheet.height() == ((total + COLS - 1) // COLS) * CELL_H
     assert (sheet.toImage().pixel(1, 1) >> 24) != 0  # 画了底色

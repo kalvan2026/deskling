@@ -1,4 +1,4 @@
-"""台词：角色默认台词之上的自定义台词文件，支持热加载。
+"""台词：角色默认台词之上的自定义台词文件，支持热加载；以及按时段挑台词。
 
 自定义台词放在应用主目录的 ``lines/`` 下，每行一句：
 
@@ -6,15 +6,33 @@
     lines.txt            所有角色共用（旧版写法，仍然认）
 
 哪个文件都没改的话，就用角色自带的默认台词。保存后约 20 秒内生效。
+
+**分时段。** 一句台词可以带时段标签，写成 ``[标签] 台词``，例如
+``[morning] 早安喵``。标签见 ``characters.base.TIME_TAGS``（早晨、午后、傍晚、
+深夜、周一、周五、周末）。规则只有两条：
+
+- 带标签的只在对应时段说；
+- 不带标签的任何时候都说（所以老的「每行一句」照样能用）。
+
+不认识的标签（或者根本不是标签的方括号）不会被念出来：括号连同里面的字
+一起被去掉，只留台词本身。角色方案里的 ``timed`` 一节、所有角色共用的
+``resources/lines/shared.json`` 也会按时段并进台词池。
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
-from deskling.characters.base import Character
+from deskling.characters.base import TIME_TAGS, Character
+
+_TAG_RE = re.compile(r"^\[([a-z_]+)\]\s*(.+)$", re.IGNORECASE)
+_ANY_BRACKET_RE = re.compile(r"^\[[^\[\]]{1,24}\]\s*")
 
 
 def read_line_file(path: Path) -> List[str]:
@@ -24,6 +42,130 @@ def read_line_file(path: Path) -> List[str]:
             return [line.strip() for line in f if line.strip()]
     except OSError:
         return []
+
+
+def active_time_tags(now: float) -> Tuple[str, ...]:
+    """此刻命中的时段与星期标签。凌晨 3 点不会命中 morning，所以不会说「早安」。"""
+    lt = time.localtime(now)
+    tags: List[str] = []
+    hour = lt.tm_hour
+    if 5 <= hour < 12:
+        tags.append("morning")
+    elif 12 <= hour < 18:
+        tags.append("afternoon")
+    elif 18 <= hour < 23:
+        tags.append("evening")
+    else:
+        tags.append("late_night")
+    if lt.tm_wday == 0:
+        tags.append("monday")
+    elif lt.tm_wday == 4:
+        tags.append("friday")
+    elif lt.tm_wday >= 5:
+        tags.append("weekend")
+    return tuple(tags)
+
+
+def parse_tagged_line(raw: str) -> Tuple[Optional[str], str]:
+    """拆开一句带标签的台词，返回 (标签或 None, 台词)。
+
+    认识的标签才当标签用；别的前导方括号一律不念出来——气泡里不该出现
+    ``[某个词]`` 这种东西，哪怕它是模型随手写的。
+    """
+    text = raw.strip()
+    m = _TAG_RE.match(text)
+    if m:
+        tag = m.group(1).lower()
+        if tag in TIME_TAGS:
+            return tag, m.group(2).strip()
+    text = _ANY_BRACKET_RE.sub("", text, count=1).strip()
+    return None, text
+
+
+def filter_lines_for_time(lines: Sequence[str], tags: Sequence[str]) -> List[str]:
+    """按命中的标签过滤台词：不带标签的都留着，带标签的只在命中时说。"""
+    active = set(tags)
+    out: List[str] = []
+    for raw in lines:
+        tag, text = parse_tagged_line(raw)
+        if text and (tag is None or tag in active):
+            out.append(text)
+    return out
+
+
+def strip_tags(lines: Sequence[str]) -> List[str]:
+    """去掉所有标签只留台词。当前时段把带标签的全过滤掉时用它兜底，保证有话可说。"""
+    return [text for text in (parse_tagged_line(raw)[1] for raw in lines) if text]
+
+
+@dataclass(frozen=True)
+class SharedLines:
+    """所有角色共用的兜底台词（``resources/lines/shared.json`` 的某一种语言）。"""
+
+    timed: Mapping[str, Tuple[str, ...]]
+    mood: Mapping[str, Tuple[str, ...]]
+    bond: Mapping[str, Tuple[str, ...]]
+    bye: Tuple[str, ...]
+
+    def timed_lines(self, tags: Sequence[str]) -> Tuple[str, ...]:
+        out: List[str] = []
+        for tag in tags:
+            out.extend(self.timed.get(tag, ()))
+        return tuple(out)
+
+    def mood_lines(self, mood: str) -> Tuple[str, ...]:
+        return self.mood.get(mood, ())
+
+    def bond_lines(self, level: int) -> Tuple[str, ...]:
+        return self.bond.get(str(level), ())
+
+
+EMPTY_SHARED = SharedLines(timed={}, mood={}, bond={}, bye=())
+_shared_cache: Dict[str, SharedLines] = {}
+
+
+def shared_lines(lang: str = "zh") -> SharedLines:
+    """读共用的兜底台词。文件缺失或损坏时返回一份全空的，只是少了这些话，不影响运行。"""
+    from deskling.core import paths
+
+    key = "en" if str(lang).lower().startswith("en") else "zh"
+    hit = _shared_cache.get(key)
+    if hit is not None:
+        return hit
+
+    def group(raw: Optional[Mapping], name: str) -> Mapping[str, Tuple[str, ...]]:
+        section = raw.get(name) if isinstance(raw, Mapping) else None
+        out: Dict[str, Tuple[str, ...]] = {}
+        if isinstance(section, Mapping):
+            for k, items in section.items():
+                if isinstance(items, list):
+                    values = tuple(str(s).strip() for s in items if str(s).strip())
+                    if values:
+                        out[str(k)] = values
+        return out
+
+    result = EMPTY_SHARED
+    try:
+        with open(str(paths.resource("lines") / "shared.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, Mapping):
+        section = data.get(key)
+        if not isinstance(section, Mapping):
+            section = data.get("zh")  # 缺的语言回退中文
+        if isinstance(section, Mapping):
+            bye = section.get("bye")
+            result = SharedLines(
+                timed=group(section, "timed"),
+                mood=group(section, "mood"),
+                bond=group(section, "bond"),
+                bye=tuple(str(s).strip() for s in bye if str(s).strip())
+                if isinstance(bye, list)
+                else (),
+            )
+    _shared_cache[key] = result
+    return result
 
 
 class LineBook:
@@ -56,13 +198,46 @@ class LineBook:
             return lines
         return self._read(self.shared_file)
 
-    def idle_lines(self, character: Character, lines: Optional[object] = None) -> List[str]:
+    def idle_lines(
+        self,
+        character: Character,
+        lines: Optional[object] = None,
+        *,
+        now: Optional[float] = None,
+        lang: str = "zh",
+    ) -> List[str]:
         """闲逛时用的台词池：有自定义就用自定义，否则用角色当前语言的默认台词。
 
         ``lines`` 传角色当前语言的台词集（sim.voice）；省略时用角色自带的（中文）。
+
+        传了 ``now`` 就按时段来：自定义台词里带标签的只留命中时段的；角色自己的
+        分时段台词（没有就用共用的那份）接在后面。不传 ``now`` 是老行为——
+        原样返回，不分时段。
         """
-        fallback = getattr(lines, "idle", None) or character.lines.idle
-        return self.custom_lines(character.id) or list(fallback)
+        custom = self.custom_lines(character.id)
+        current = getattr(lines, "timed", None) if lines is not None else None
+        own = getattr(character.lines, "timed", None) or {}
+        if now is None:
+            if custom:
+                return list(custom)
+            return list(getattr(lines, "idle", None) or character.lines.idle)
+
+        tags = active_time_tags(now)
+        # 角色自己的分时段台词优先；角色没配（比如资源包里的团子）就用共用的那份
+        timed_lines: List[str] = []
+        source = current if current else own
+        for tag in tags:
+            timed_lines.extend((source or {}).get(tag, ()))
+        if not timed_lines:
+            timed_lines.extend(shared_lines(lang).timed_lines(tags))
+
+        if custom:
+            pool = filter_lines_for_time(custom, tags)
+            if not pool:  # 自定义台词全带着别的时段的标签：宁可不说时段话，也不能没话可说
+                pool = strip_tags(custom)
+            return pool + timed_lines
+        fallback = list(getattr(lines, "idle", None) or character.lines.idle)
+        return filter_lines_for_time(fallback, tags) + timed_lines
 
     def reload_if_changed(self) -> bool:
         """有台词文件在磁盘上变了吗？变了就刷新缓存并返回 True。"""

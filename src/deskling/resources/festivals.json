@@ -1,0 +1,41 @@
+{
+  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（现在只有 santa_hat），effect 是环境效果（现在只有 snow），写了的才生效。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。日期每年要人工核对一遍，尤其是农历的节日。",
+  "events": [
+    {
+      "id": "winter_solstice",
+      "name": "冬至",
+      "start": "12-21",
+      "end": "12-21",
+      "accessory": null,
+      "effect": null,
+      "lines": {
+        "zh": ["今晚最长，我陪你", "冬至啦，吃口热乎的"],
+        "en": ["Longest night — I'm with you", "Solstice! Eat something warm"]
+      }
+    },
+    {
+      "id": "christmas",
+      "name": "圣诞",
+      "start": "12-19",
+      "end": "12-26",
+      "accessory": "santa_hat",
+      "effect": "snow",
+      "lines": {
+        "zh": ["圣诞快乐，下雪啦", "帽子暖暖的，给你看"],
+        "en": ["Merry Christmas~ it's snowing", "Warm little hat, look!"]
+      }
+    },
+    {
+      "id": "new_year",
+      "name": "元旦",
+      "start": "01-01",
+      "end": "01-01",
+      "accessory": null,
+      "effect": null,
+      "lines": {
+        "zh": ["新年好，今年也在一起", "新的一年，慢慢来"],
+        "en": ["Happy New Year! Together again", "New year, no rush"]
+      }
+    }
+  ]
+}

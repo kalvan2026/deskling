@@ -1,5 +1,5 @@
 {
-  "_说明": "猫猫的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。规矩同 docs/design/PRINCIPLES.md。",
+  "_说明": "猫猫的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。规矩同 docs/design/PRINCIPLES.md：一句不超过 14 个字，不催不怪不卖惨。timed 是分时段说的（morning / afternoon / evening / late_night / monday / friday / weekend），mood 是各种心情下说的（见 behavior/mood.py），bye 是退出前的道别。",
   "zh": {
     "greeting": "喵~ 我来啦",
     "idle": ["喵~", "喵呜~", "咕噜咕噜…", "别停，继续摸！", "小鱼干拿来！", "铲屎的，干得不错", "今天也要加油喵", "你在干嘛呀？", "摸鱼督察大队长就是我", "尾巴不是给你拽的！", "键盘好暖和", "需求又变啦？喵？", "再改下去我要秃了", "摸鱼快乐~"],
@@ -9,7 +9,25 @@
     "owner_back": ["喵！主人回来啦！", "喵呜！是主人！", "咦，主人摸我了"],
     "come": ["这就来~"],
     "morph": ["变身！"],
-    "morph_variant": ["变身完成~"]
+    "morph_variant": ["变身完成~"],
+    "bye": ["我先回桌外啦喵", "下次见，不许想我喵", "哼，又不是不来了"],
+    "timed": {
+      "morning": ["喵…天亮了呀", "早上好，键盘还凉着", "太阳晒到屏幕角了喵"],
+      "afternoon": ["午后正好趴键盘", "阳光挪到屏幕边了", "下午的爪子有点沉"],
+      "evening": ["天黑了，灯开了喵", "窗外的天暗下来了", "傍晚的桌面真安静"],
+      "late_night": ["这么晚了，我陪你喵", "夜里键盘声好清楚", "别熬太晚，我盯着你"],
+      "monday": ["周一喵，慢慢来", "周一的需求先放放"],
+      "friday": ["周五啦，可以松口气", "周五的bug留到下周"],
+      "weekend": ["周末的桌面真安静", "周末也不出去晒太阳？"]
+    },
+    "mood": {
+      "calm": ["这样待着就挺好", "尾巴慢慢摇"],
+      "happy": ["喵呜~心情不错", "尾巴尖都翘起来了", "今天的地盘最舒服"],
+      "sleepy": ["眼皮好重喵…", "先趴一会儿，就一会儿", "哈欠…我在装睡"],
+      "excited": ["喵！玩具呢玩具呢！", "我要绕屏幕跑一圈", "喵嗷，今天状态真好"],
+      "curious": ["咦，那边有动静", "光标又想骗我", "凑近看看是什么"],
+      "sulking": ["哼，先背对你一会儿", "尾巴不是给你摔的", "摔疼了，摸摸才好"]
+    }
   },
   "en": {
     "greeting": "Meow~ here I am",
@@ -20,6 +38,24 @@
     "owner_back": ["Meow! You're back!", "Meow-wow! It's you!", "Oh, you petted me"],
     "come": ["Coming!"],
     "morph": ["Transform!"],
-    "morph_variant": ["Morph complete~"]
+    "morph_variant": ["Morph complete~"],
+    "bye": ["Back outside the screen, meow", "See you. Don't miss me too much", "Hmph. I'll be back, obviously"],
+    "timed": {
+      "morning": ["Meow… it's morning already", "Morning, keys are still cold", "Sunlight reached the screen corner"],
+      "afternoon": ["Perfect nap spot: your keyboard", "The sunlight moved to the edge", "Afternoon paws feel heavy"],
+      "evening": ["Dark out, lights on, meow", "The sky outside went dim", "Quiet desk in the evening"],
+      "late_night": ["It's late. I'm up with you", "Quiet night, loud keyboard", "It's late, I'm keeping watch"],
+      "monday": ["Monday, meow. Slow start", "Monday requirements can wait"],
+      "friday": ["Friday! Loosen up a bit", "Friday bugs keep till Monday"],
+      "weekend": ["Quiet desk on a weekend", "Not going out for some sun?"]
+    },
+    "mood": {
+      "calm": ["Staying right here, nice", "Slow tail wag"],
+      "happy": ["Meow~ feeling pretty good", "Tail tip's all perked up", "Best spot on this desk"],
+      "sleepy": ["Eyelids so heavy, meow…", "Just a tiny nap, promise", "Yawn… I'm only pretending"],
+      "excited": ["Meow! Toys! Where are the toys!", "Lap around the screen!", "Meow, I'm in top form today"],
+      "curious": ["Hm, something moved over there", "That cursor can't fool me", "Lemme peek a little closer"],
+      "sulking": ["Hmph. Facing away a bit", "My tail is not for dropping", "That hurt… a pat will fix it"]
+    }
   }
 }

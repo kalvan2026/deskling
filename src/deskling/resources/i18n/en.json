@@ -108,5 +108,19 @@
   "packs_open_dir": "Open packs folder",
   "packs_hint": "Packs are pure data (colors, lines, sounds) — no code, no network. Toggles apply instantly.",
   "packs_empty": "No packs yet. Drop one into the “packs” folder in the app home, then reopen this window.",
-  "tab_packs": "Packs"
+  "tab_packs": "Packs",
+  "bond_stage": "Bond: {name}",
+  "menu_come_screen": "Come to this screen",
+  "menu_replay_story": "Replay a story",
+  "menu_companion_card": "Companion Card",
+  "sect_companion": "Together & seasonal",
+  "settings_festivals": "Seasonal touches",
+  "settings_festivals_desc": "On the winter solstice, Christmas and New Year it wears a little hat and says a few seasonal lines. Off means none of it.",
+  "companion": "Time together",
+  "companion_value": "{stage} · {days} days · {hours} hours",
+  "companion_card_title": "Companion Card",
+  "companion_card_save": "Save image",
+  "companion_card_save_failed": "Couldn't save the image: {path}",
+  "companion_card_saved": "Saved to {path}",
+  "companion_card_close": "Close"
 }

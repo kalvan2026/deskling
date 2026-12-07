@@ -108,5 +108,19 @@
   "packs_open_dir": "打开包目录",
   "packs_hint": "包是纯数据（配色、台词、叫声），不含代码、不联网。开关即时生效。",
   "packs_empty": "还没有资源包。把包放进主目录的 packs 文件夹，重新打开设置窗口就能看到。",
-  "tab_packs": "资源包"
+  "tab_packs": "资源包",
+  "bond_stage": "相伴阶段：{name}",
+  "menu_come_screen": "到这块屏幕来",
+  "menu_replay_story": "回看故事",
+  "menu_companion_card": "陪伴卡",
+  "sect_companion": "陪伴与节日",
+  "settings_festivals": "节日彩蛋",
+  "settings_festivals_desc": "冬至、圣诞、元旦这些日子，它会戴上节日配饰、说几句应景的话。关掉就什么都没有。",
+  "companion": "相伴",
+  "companion_value": "{stage} · {days} 天 · {hours} 小时",
+  "companion_card_title": "陪伴卡",
+  "companion_card_save": "保存图片",
+  "companion_card_save_failed": "没能存下图片：{path}",
+  "companion_card_saved": "已保存到 {path}",
+  "companion_card_close": "关闭"
 }

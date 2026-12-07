@@ -237,6 +237,50 @@ def play_file(path: Path) -> bool:
         return False
 
 
+_loop_proc = None  # 循环播放中的 afplay 进程（呼噜声）；None 表示没有
+
+
+def play_file_looping(path: Path, volume: float = 1.0) -> bool:
+    """循环播放。afplay 自己不会循环，所以放的是一段很长的录音（近一分钟），
+    放完由 SoundPlayer 负责再起一次。再调一次会先停掉上一段。
+
+    ``volume`` 是 0 到 1 的音量，只给测试用（0 就是无声）。"""
+    global _loop_proc
+    stop_audio()
+    args = [AFPLAY]
+    if volume != 1.0:
+        args += ["-v", f"{min(1.0, max(0.0, volume)):.2f}"]
+    args.append(str(path))
+    try:
+        _loop_proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except (OSError, ValueError) as e:
+        _loop_proc = None
+        log.debug("afplay 启动失败: %s", e)
+        return False
+
+
+def stop_audio() -> None:
+    """停掉循环播放。没有在放就是空操作。"""
+    global _loop_proc
+    proc, _loop_proc = _loop_proc, None
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    except OSError:
+        log.debug("停止 afplay 失败", exc_info=True)
+
+
+def audio_loops_natively() -> bool:
+    return False  # afplay 不会循环，靠一段长录音
+
+
 # ---------------------------------------------------------------- 开机自启
 def autostart_path(home: Optional[Path] = None) -> Path:
     """开机自启用的 LaunchAgent 文件：~/Library/LaunchAgents/<Bundle ID>.autostart.plist"""
