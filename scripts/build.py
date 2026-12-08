@@ -124,17 +124,39 @@ def executable_of(dist: Path, target: str) -> Path:
     return dist / ("Deskling" if target == "file" else f"{APP_NAME}/{APP_NAME}")
 
 
+def dump_smoke_home(home: str, keep: Path) -> None:
+    """冒烟失败时把临时主目录里的日志打出来（stdout 直通 CI 日志），并在 build/ 下留一份。"""
+    log_dir = Path(home) / "logs"
+    if log_dir.is_dir():
+        for f in sorted(log_dir.glob("*.log")):
+            log(f"--- {f.name} ---")
+            try:
+                print(f.read_text(encoding="utf-8", errors="replace"), flush=True)
+            except OSError as e:
+                log(f"{f.name} 读不出来：{e}")
+    try:
+        if keep.exists():
+            shutil.rmtree(keep)
+        shutil.copytree(home, keep)
+        log("主目录已留档：" + str(keep))
+    except OSError as e:
+        log(f"主目录留档失败：{e}")
+
+
 def smoke_test(exe: Path, env: dict) -> None:
     """启动打好的程序，让它自己跑完一串互动后退出。退出码非 0 就是失败。"""
+    keep = ROOT / "build" / "smoke-failed"
     with tempfile.TemporaryDirectory(prefix="deskling-smoke-") as home:
         cmd = [str(exe), "--smoke-test", str(SMOKE_MS), "--home", home]
         log("冒烟测试：" + " ".join(cmd))
         try:
             result = subprocess.run(cmd, env=env, timeout=SMOKE_MS / 1000 + 120)
         except subprocess.TimeoutExpired:
+            dump_smoke_home(home, keep)
             sys.exit("冒烟测试超时：程序启动后没有按时退出")
         if result.returncode != 0:
-            sys.exit(f"冒烟测试失败（退出码 {result.returncode}），看一下 {home} 里的日志")
+            dump_smoke_home(home, keep)
+            sys.exit(f"冒烟测试失败（退出码 {result.returncode}），日志在上面，主目录留档在 {keep}")
     log("冒烟测试通过")
 
 

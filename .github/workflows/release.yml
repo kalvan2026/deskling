@@ -6,6 +6,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      skip_tests:
+        description: 跳过测试步骤（排查打包问题时提速用）
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,6 +52,7 @@ jobs:
         run: python scripts/check_release.py "$GITHUB_REF_NAME"
 
       - name: 测试
+        if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_tests }}
         run: python -m pytest
         env:
           QT_QPA_PLATFORM: offscreen

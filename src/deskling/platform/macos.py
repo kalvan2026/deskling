@@ -11,6 +11,7 @@ import logging
 import os
 import plistlib
 import subprocess
+import time
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional
 
@@ -141,7 +142,20 @@ def reduce_motion_enabled() -> bool:
 
     通过 objc 问 NSWorkspace，和 idle_seconds 一样是纯 C 调用、不需要任何权限。
     类不存在或调用失败都按「没开」处理。只在 macOS 上验证过。
+    正常是微秒级的纯查询；要是拖到了秒级，多半是这台机器的系统服务没响应
+    （比如无头 CI 上 NSWorkspace 连不上窗口服务器），大声记一笔才好找。
     """
+    started = time.monotonic()
+    try:
+        return _reduce_motion_probe()
+    finally:
+        took = time.monotonic() - started
+        if took > 2.0:
+            log.warning("减弱动态检测耗时 %.1f 秒，系统服务可能没响应", took)
+            print(f"[slow-probe] reduce_motion_enabled {took:.1f}s", flush=True)
+
+
+def _reduce_motion_probe() -> bool:
     global _objc
     if _objc is None:
         try:
@@ -215,8 +229,35 @@ def tune_window(widget) -> bool:
         return False
 
 
+_UI_FONT_FAMILY: Optional[str] = None  # 进程内只查一次系统字体表
+
+
 def ui_font_family() -> str:
-    return "PingFang SC"
+    """界面用的中文字体名。
+
+    写死一个族名的前提是系统里真有它：显式要一个不存在的族名，Qt 每次量宽、
+    画字都要替每个字去找替身，字体齐全的机器上无感，字体被精简的环境
+    （无头 CI）上会慢得离谱。所以进程里查一次系统字体表，没有 PingFang SC
+    就退回 Qt 默认字体（空串），画中文时由 Qt 自己挑能用的。字体表拿不到
+    （还没有 GUI 应用）时维持原样，不猜。
+    """
+    global _UI_FONT_FAMILY
+    if _UI_FONT_FAMILY is None:
+        from PySide6.QtCore import QCoreApplication
+        from PySide6.QtGui import QFontDatabase
+
+        if QCoreApplication.instance() is None:
+            return "PingFang SC"  # 还没有应用实例，问不了字体表，先按原样给
+        try:
+            fams = QFontDatabase.families()
+        except Exception:  # noqa: BLE001 - 问不出就别乱换，按原样给
+            fams = []
+        if fams and "PingFang SC" not in fams:
+            log.warning("系统里没有 PingFang SC（字体族共 %d 个），界面字体退回 Qt 默认", len(fams))
+            _UI_FONT_FAMILY = ""
+        else:
+            _UI_FONT_FAMILY = "PingFang SC"
+    return _UI_FONT_FAMILY
 
 
 def open_file(path: Path) -> bool:

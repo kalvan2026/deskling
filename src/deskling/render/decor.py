@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import math
-from typing import Optional
+from typing import List, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -450,10 +450,39 @@ def _lantern_body(p: QPainter) -> None:
 
 
 # ---------------------------------------------------------------- 福字贴
+_FU_PICK_CACHE: Optional[List[str]] = None  # 进程里只查一次系统字体表
+
+
+def fu_candidate_families() -> List[str]:
+    """FU_FAMILIES 里这台机器真有的那部分，按原来的先后排好。
+
+    候选只挑真存在的交给 Qt：把一串没有的族名交给它，它每个候选都要去问
+    一遍字体引擎再往回退，字体齐全的机器上无感，精简过的环境（无头的 CI）
+    上会卡住不动。系统字体表拿不到（还没有 GUI 应用）时按原样给全列表。
+    """
+    global _FU_PICK_CACHE
+    if _FU_PICK_CACHE is None:
+        fams: List[str] = []
+        try:
+            from PySide6.QtCore import QCoreApplication
+
+            if QCoreApplication.instance() is not None:
+                from PySide6.QtGui import QFontDatabase
+
+                fams = list(QFontDatabase.families())
+        except Exception:  # noqa: BLE001 - 问不出就别猜，按原样给
+            fams = []
+        picked = [f for f in FU_FAMILIES if f in set(fams)] if fams else list(FU_FAMILIES)
+        _FU_PICK_CACHE = picked
+    return list(_FU_PICK_CACHE)
+
+
 def fu_font(pixel_size: int) -> QFont:
     """写「福」用的字体：楷体、宋体这类带笔锋的，系统没有就交给 Qt 挑一个中文字体。"""
     font = QFont()
-    font.setFamilies(list(FU_FAMILIES))
+    picked = fu_candidate_families()
+    if picked:
+        font.setFamilies(picked)
     font.setPixelSize(max(1, int(pixel_size)))
     font.setWeight(QFont.Weight.DemiBold)
     return font

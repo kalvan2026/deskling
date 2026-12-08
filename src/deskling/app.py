@@ -1285,8 +1285,13 @@ class PetApp:
         if self.tray is not None:
             self.app.aboutToQuit.connect(self.tray.hide)  # 不然图标会留在菜单栏里
         if smoke_ms is not None:
+            self._smoke_font_report()
             self._schedule_smoke(smoke_ms)
+        if smoke_ms is not None:
+            print("[smoke] exec begin", flush=True)
         code = self.app.exec()
+        if smoke_ms is not None:
+            print("[smoke] exec end", flush=True)
         if smoke_ms is not None:
             from deskling.ui import choice_bubble, decor_window, npc_window, pet_window
 
@@ -1313,6 +1318,66 @@ class PetApp:
             self._persist()
         self.conversation.shutdown()
 
+    def _smoke_font_report(self) -> None:
+        """冒烟开跑前把字体情况打出来：字体族多少、界面字体解析到哪个替身、
+        量一句中文的宽要多久。排查字体精简的环境（无头 CI）上的卡顿用。"""
+        import time as _time
+
+        from PySide6.QtGui import QFont, QFontDatabase, QFontInfo, QFontMetrics
+
+        from deskling.ui import fonts
+
+        try:
+            fams = QFontDatabase.families()
+            zh = [
+                f
+                for f in fams
+                if any(k in f for k in ("PingFang", "Heiti", "Songti", "CJK", "Hiragino"))
+            ]
+            family = fonts.ui_family()
+            font = QFont(family, 12)
+            info = QFontInfo(font)
+            t0 = _time.monotonic()
+            adv = QFontMetrics(font).horizontalAdvance("你好，世界")
+            took = (_time.monotonic() - t0) * 1000
+            print(
+                f"[smoke] 字体族 {len(fams)} 个；中文族 {len(zh)} 个（{zh[:6]}）；"
+                f"ui_family={family!r} 解析为 {info.family()!r} exact={info.exactMatch()}；"
+                f"量宽 {adv}px 耗时 {took:.1f}ms",
+                flush=True,
+            )
+            # 画「福」的几个变体逐步计时：默认字体、福字候选、完整倒福贴纸。
+            # 哪个变体过不去，CI 日志一眼可见。
+            from PySide6.QtCore import QRectF, Qt
+            from PySide6.QtGui import QImage, QPainter
+
+            from deskling.render import decor
+
+            img = QImage(120, 120, QImage.Format.Format_ARGB32_Premultiplied)
+
+            def paint(label, fn):
+                print(f"[smoke] paint {label}", flush=True)
+                t = _time.monotonic()
+                img.fill(Qt.GlobalColor.transparent)
+                p = QPainter(img)
+                try:
+                    fn(p)
+                finally:
+                    p.end()
+                print(
+                    f"[smoke] paint {label} took {(_time.monotonic() - t) * 1000:.1f}ms", flush=True
+                )
+
+            paint(
+                "default-font", lambda p: p.drawText(QRectF(10, 10, 100, 100), Qt.AlignCenter, "福")
+            )
+            paint("fu-font", lambda p: decor._paint_fu_character(p, 100.0))
+            paint("fu-inverted", lambda p: decor.draw_fu(p, 60.0, 60.0, 100.0, inverted=True))
+            picked = decor.fu_candidate_families()
+            print(f"[smoke] 福字候选保留 {len(picked)} 个：{picked}", flush=True)
+        except Exception as exc:  # noqa: BLE001 - 诊断打点，坏了也不挡冒烟
+            print(f"[smoke] 字体报告失败: {exc!r}", flush=True)
+
     def _schedule_smoke(self, total_ms: int) -> None:
         """按比例安排一串互动：摸、跳舞、拎起松手、睡觉摸醒、换角色换形态，
         再把专注、番茄钟、配角、选项、节日小物、右键菜单各走一遍；喂它一口，
@@ -1328,6 +1393,9 @@ class PetApp:
         def at(fraction, fn):
             # 回调里出的异常只会进日志，不会改变退出码。这里记下来，冒烟测试才真的能发现。
             def guarded():
+                name = getattr(fn, "__name__", fn)
+                # 逐动作打点：冒烟卡在哪儿，CI 日志一眼可见（stdout 直通流水线日志）
+                print(f"[smoke] {name} begin", flush=True)
                 try:
                     fn()
                 except Exception as exc:  # noqa: BLE001 - 冒烟测试就是要把失败带出去
@@ -1336,8 +1404,14 @@ class PetApp:
                     pet_window._GUARD_ERRORS.append(
                         (f"冒烟 {getattr(fn, '__name__', fn)}", repr(exc))
                     )
+                finally:
+                    print(f"[smoke] {name} end", flush=True)
 
             QTimer.singleShot(int(total_ms * fraction), guarded)
+
+        def mark_step(name):
+            # 冒烟日志的细分打点：卡在哪个小窗上，CI 日志一眼可见
+            print(f"[smoke] {name}", flush=True)
 
         def drag():
             sim = self.sim
@@ -1368,17 +1442,27 @@ class PetApp:
 
         def stage_roundtrip():
             # 配角上场说句话、脚下冒出两个选项、角落摆上灯笼：只看它们建不建得出来、画不画得出
+            def mark(step):
+                print(f"[smoke] stage {step}", flush=True)
+
             window = self.window
+            mark("npc_enter")
             window.npc_enter("snail")
+            mark("npc_say")
             window.npc_say("snail", "我是慢慢，来送信")
+            mark("npc_grab")
             window.npc.grab()
+            mark("choice_offer")
             window.choice.offer(
                 QPoint(window.x() + window.width() // 2, window.y() + window.height() - 10),
                 [("a", "你留着写"), ("b", "折成星星")],
             )
+            mark("choice_grab")
             window.choice.grab()
             for deco, kind in ((window.decor, "lantern"), (window.fu, "fu_sticker")):
+                mark(f"decor_{kind}")
                 deco.show_decor(kind, self.window.screen_rect())
+                mark(f"decor_{kind}_grab")
                 deco.grab()
 
         def stage_off():
@@ -1389,30 +1473,38 @@ class PetApp:
 
         def menu_roundtrip():
             # 右键菜单整个搭一遍再画出来（不弹出）：口袋、喂它吃点东西、专注、番茄钟这几项都在
+            mark_step("menu_build")
             builder = self.window.menu_builder()
             menu = builder.build(self.window, self.sim.character, self.sim.variant, self.sim.muted)
+            mark_step("menu_grab")
             menu.grab()
             menu.deleteLater()
 
         def extras_roundtrip():
             # 喂它一口；能喂的东西、此刻才有的几样各问一遍；收藏册、心意卡、隐私中心建出来画一遍再关
+            mark_step("feed")
             foods = self.feed_items()
             if foods:
                 self.feed(foods[0][0], foods[0][2] if len(foods[0]) > 2 else "")
+            mark_step("extra_items")
             self.extra_items()
             self._dream_for(())
+            mark_step("collection")
             self.show_collection()
             self._collection.grab()
             self._collection.close()
             # 衣柜：戴上、摘下各来一下，窗口建出来画一遍；挑过的马上落盘
+            mark_step("wardrobe")
             self.show_wardrobe()
             self._wardrobe.grab()
             self.sim.wear("head", "santa_hat")
             self.sim.take_off("head")
             self._wardrobe.close()
+            mark_step("note_card")
             self.show_note_card()
             self._note_card.grab()
             self._note_card.close()
+            mark_step("privacy")
             self.open_privacy()
             self._privacy.grab()
             self._privacy.close()

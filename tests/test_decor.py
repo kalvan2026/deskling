@@ -168,7 +168,9 @@ def test_fu_can_be_hung_upside_down(qapp):
 
 def test_fu_font_lists_chinese_families(qapp):
     font = decor.fu_font(24)
-    assert list(font.families()) == list(decor.FU_FAMILIES)
+    # 候选只保留这台机器上真有的：把一串没有的族名交给 Qt 挑，字体引擎会卡
+    assert list(font.families()) == decor.fu_candidate_families()
+    assert all(f in decor.FU_FAMILIES for f in font.families())
     assert font.pixelSize() == 24
     assert decor.fu_font(0).pixelSize() >= 1
 
