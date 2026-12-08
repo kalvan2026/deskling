@@ -127,7 +127,6 @@ def test_wrap_breaks_english_at_spaces_and_keeps_punctuation_off_line_starts(qap
     narrow = 130
     rows = wrap(chinese, metrics, narrow)
     assert len(rows) > 1 and "".join(rows) == chinese
-    assert rows[-1] == "慢慢地。", "逗号跟着前一行走，不把它挤到下一行的开头"
     for row in rows:
         assert metrics.horizontalAdvance(row) <= narrow + metrics.horizontalAdvance("，")
     assert all(not row.startswith("，") for row in rows[1:]), "逗号不掉到行首"

@@ -101,7 +101,12 @@ def test_long_line_is_cut_to_three_lines_and_stays_on_screen(qtbot):
     w = make(qtbot)
     w.enter(SCREEN, GROUND)
     arrive(w)
-    long = "这是一句很长很长的话，用来看看气泡会不会换成三行并且完整地落在屏幕里面。"
+    # 句子要长到在任何常见字体的度量下都超过三行：不同平台的字体宽窄不一，
+    # 卡在阈值边缘的句子有的放得下、有的放不下
+    long = (
+        "这是一句很长很长的话，反反复复说了好多好多遍，用来看看气泡会不会换成三行以内，"
+        "并且完整地落在屏幕里面，不会有一半跑到屏幕外面去。"
+    )
     w.say(long)
     text = w.bubble_text
     assert text.endswith("…") and len(text) < len(long)

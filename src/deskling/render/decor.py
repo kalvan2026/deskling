@@ -18,6 +18,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QImage,
     QLinearGradient,
     QPainter,
     QPainterPath,
@@ -458,6 +459,43 @@ def fu_font(pixel_size: int) -> QFont:
     return font
 
 
+def _paint_fu_character(p: QPainter, size: float) -> None:
+    """在画笔当前坐标系里，把「福」写在以原点为中心的 size 见方的框里。"""
+    p.setFont(fu_font(round(size * 0.56)))
+    p.setPen(FU_INK)
+    p.drawText(QRectF(-size / 2.0, -size / 2.0, size, size), Qt.AlignCenter, "福")
+
+
+def _paste_fu_inverted(p: QPainter, size: float) -> None:
+    """倒着写「福」：先正着画到一张临时图上，再整张倒过来贴。
+
+    不在旋转过的画笔上直接画字——带变换的画笔上，有的平台字体引擎给同一串字
+    挑的字形和度量不一样（CI 的 Windows 上见过倒字画出纸外），先落成像素再翻，
+    正倒两路共用同一次排版。画布之外多留一点余量，字万一被放大也先裁在图里。
+    """
+    try:
+        dpr = float(p.device().devicePixelRatioF()) if p.device() is not None else 1.0
+    except Exception:  # noqa: BLE001 - 设备拿不到就按 1:1 画
+        dpr = 1.0
+    dpr = max(1.0, dpr)
+    margin = 4.0  # 余量（逻辑像素）：倒字比正字画得大时先撞画布边，不飞出纸
+    canvas = size + margin * 2
+    px = max(1, round(canvas * dpr))
+    image = QImage(px, px, QImage.Format.Format_ARGB32_Premultiplied)
+    image.setDevicePixelRatio(dpr)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.translate(canvas / 2.0, canvas / 2.0)
+    try:
+        _paint_fu_character(painter, size)
+    finally:
+        painter.end()
+    p.save()
+    p.rotate(180.0)
+    p.drawImage(QRectF(-canvas / 2.0, -canvas / 2.0, canvas, canvas), image)
+    p.restore()
+
+
 def draw_fu(p: QPainter, x: float, y: float, size: float, *, inverted: bool = False) -> None:
     """一张菱形的红纸福字贴。(x, y) 是菱形中心，size 是对角线的长度。
 
@@ -501,9 +539,8 @@ def draw_fu(p: QPainter, x: float, y: float, size: float, *, inverted: bool = Fa
         p.drawPath(ring)
 
         if inverted:
-            p.rotate(180.0)
-        p.setFont(fu_font(round(size * 0.56)))
-        p.setPen(FU_INK)
-        p.drawText(QRectF(-half, -half, size, size), Qt.AlignCenter, "福")
+            _paste_fu_inverted(p, size)
+        else:
+            _paint_fu_character(p, size)
     finally:
         p.restore()

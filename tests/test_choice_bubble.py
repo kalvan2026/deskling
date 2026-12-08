@@ -12,7 +12,9 @@ from deskling.ui import choice_bubble
 from deskling.ui.choice_bubble import PILL_MAX_W, PILL_MIN_W, SCREEN_GAP, ChoiceBubble
 
 SCREEN = QRect(0, 0, 1280, 800)
-OPTIONS = [("write", "你留着写"), ("star", "折成星星")]
+# 文案要短：选项药丸有宽度上限，界面字号是点数、在不同 DPI 的机器上像素宽度
+# 不一样，四个字在有的机器上会顶到上限被省略号截掉（长文案的截断有专门的测试）
+OPTIONS = [("write", "留着"), ("star", "折星")]
 
 
 @pytest.fixture(autouse=True)
@@ -34,8 +36,8 @@ def test_offer_shows_two_pills_centered_on_the_anchor(qtbot, clock):
     w.offer(anchor, OPTIONS, screen_rect=SCREEN)
     assert w.showing and w.isVisible()
     assert w.option_ids == ("write", "star")
-    assert w.option_texts == ("你留着写", "折成星星")
-    assert [b.text() for b in w.buttons] == ["你留着写", "折成星星"]
+    assert w.option_texts == ("留着", "折星")
+    assert [b.text() for b in w.buttons] == ["留着", "折星"]
     # 横向居中在锚点上，高度中线压在桌宠窗口下沿
     assert abs(w.geometry().center().x() - anchor.x()) <= 1
     assert abs(w.geometry().center().y() - anchor.y()) <= 1

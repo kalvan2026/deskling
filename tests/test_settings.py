@@ -1222,7 +1222,10 @@ def test_short_memories_sit_centered_in_their_rows(make):
     from PySide6.QtWidgets import QLabel, QPushButton
 
     dialog, _home, _saved, _box = memory_dialog(
-        make, memories=lambda: [("m1", "fact", "这是一条很长的记忆" * 12), ("m2", "name", "阿茶")]
+        # 内容要长到在任何字体的度量下都折出好几行：小牌、内容、「忘掉」三样
+        # 是不是竖着居中，得在内容那一边比行高高出许多的时候才看得出来
+        make,
+        memories=lambda: [("m1", "fact", "这是一条很长的记忆，" * 40), ("m2", "name", "阿茶")],
     )
     dialog._content.setCurrentIndex(MEMORY)
     dialog.show()
@@ -1597,7 +1600,15 @@ def test_on_a_small_screen_long_pages_scroll_inside_the_window(make, monkeypatch
     fonts.set_text_size("l")
     dialog, _home, _saved, _extras = full_dialog(make)
     dialog.show()
-    tall = {GENERAL, RHYTHM, FOCUS, AI}  # 大字号下比 470 高的四页；其余四页都矮得多
+    # 哪几页比屏幕上限高，现场量：字体的行高各平台差一截，硬编码页号会跟着翻。
+    # 大字号下有页高、有页矮，两组都不该是空的——不然这测试就测不到两头了
+    tall = set()
+    for index in range(8):
+        dialog._content.setCurrentIndex(index)
+        _settle_layout()
+        if dialog._content.widget(index).verticalScrollBar().maximum() > 0:
+            tall.add(index)
+    assert tall and tall != set(range(8)), "大字号下该有放得下的页，也有放不下要滚的页"
     for index in range(8):
         dialog._content.setCurrentIndex(index)
         _settle_layout()

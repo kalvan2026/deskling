@@ -51,6 +51,11 @@ def make_app(home, monkeypatch):
 
     def build(now=EVE, cfg=None, state=None, tray=False, real_time=False, **kwargs):
         clk = Clock(now)
+        # 界面语言固定中文：默认 auto 会猜系统语言，CI 的机器猜出来是英文，
+        # 断言都是按中文写的（想测切换的测试自己传 language）
+        cfg = dict(cfg or {})
+        cfg.setdefault("ui", {})
+        cfg["ui"].setdefault("language", "zh")
         if state is not None:
             (home / paths.STATE_FILE).write_text(
                 json.dumps(state, ensure_ascii=False), encoding="utf-8"

@@ -24,8 +24,12 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # 兜底：万一某个测试忘了用 home 夹具，也只会落到临时目录
 os.environ.setdefault("DESKLING_HOME", tempfile.mkdtemp(prefix="deskling-tests-"))
 
+from deskling import platform as _pet_platform  # noqa: E402
 from deskling.core import i18n  # noqa: E402
 from deskling.core.config import config_from_dict  # noqa: E402
+
+# 真的「减弱动态效果」探针：垫片要换掉包级这一个，个别测平台层回退的测试换回它
+REAL_MOTION_PROBE = _pet_platform.reduce_motion_enabled
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +38,16 @@ def zh_ui():
     i18n.set_language("zh")
     yield
     i18n.set_language("zh")
+
+
+@pytest.fixture(autouse=True)
+def motion_free(monkeypatch):
+    """「减弱动态效果」一律当作没开。这些测试看的是动画的种种样子，不看这台机器
+    此刻的无障碍设置——有的 CI 机器系统设置里本来就关了动画（问出来是开着）。
+    要测开着的样子，自己把 ``deskling.platform.reduce_motion_enabled`` 换成
+    ``lambda: True`` 再 ``refresh_motion_pref``；测平台层本身的回退逻辑，
+    换回 ``REAL_MOTION_PROBE``。"""
+    monkeypatch.setattr(_pet_platform, "reduce_motion_enabled", lambda: False)
 
 
 @pytest.fixture(autouse=True)

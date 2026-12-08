@@ -203,7 +203,11 @@ def test_a_stalled_main_loop_is_caught_even_if_the_state_looks_right():
         pet.sim.state = "walk"
         sample()
 
-    segment = measure_idle.run_segment(pet, "idle", 10.0, warmup=0.0, spin=spin)
+    # 墙钟也用假的：spin 快到真时钟量不出差（Windows 的 monotonic 有 15 毫秒上下的刻度），
+    # 差值是 0 的话 expected 算出来是 0，检测就哑了
+    segment = measure_idle.run_segment(
+        pet, "idle", 10.0, warmup=0.0, spin=spin, clock_wall=Ticks(0.0, 10.0)
+    )
     assert segment.states == ("walk",)
     assert segment.ticks == 0
     assert segment.warning.startswith("主循环没好好跑")

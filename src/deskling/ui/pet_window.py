@@ -238,6 +238,7 @@ class PetWindow(QWidget):
         food_fly: Optional[Callable[..., object]] = None,  # 「一口吃的飞过去」：FoodFly.launch
         high_contrast: bool = False,
         dream_for: Optional[DreamFor] = None,
+        reduced_motion: Optional[bool] = None,
     ) -> None:
         """``effect_for`` 返回此刻生效的环境效果（一个名字，或者几个名字的元组）：
         ``snow`` 由这个窗口自己画，``lantern`` / ``fu_sticker`` 交给 ``DecorWindow``
@@ -250,6 +251,8 @@ class PetWindow(QWidget):
         收到纪念物、叼回来一样东西。
         ``food_fly`` 是「一口吃的飞过去」的函数（``FoodFly.launch``）；测试里可以换成记下调用的。
         ``high_contrast`` 是设置里的高对比：气泡不透明、描边粗、字更深。
+        ``reduced_motion`` 显式给定系统「减弱动态效果」的初值（小窗都是这么传的）；
+        不传就问系统。之后系统改了设置，两边都跟着走（refresh_motion_pref）。
         ``watch``（锁屏 / 息屏的监视器）不传就一直走，和以前一样。
         ``accessory_for`` 返回此刻身上戴着的配饰（节日戴的加上衣柜里挑的，外面合好）：
         一件、几件或者 ``{位置: 配饰 id}`` 都行；不传就什么都不戴。
@@ -304,7 +307,9 @@ class PetWindow(QWidget):
         self._extra_actions: Tuple[str, ...] = ()  # 此刻才有的发呆小动作（扫尘）
         self._actions_for = actions_for
         self._festival_checked = float("-inf")
-        self._reduced_motion = platform.reduce_motion_enabled()
+        self._reduced_motion = (
+            platform.reduce_motion_enabled() if reduced_motion is None else bool(reduced_motion)
+        )
         self._keepsake: Optional[Tuple[str, float, float]] = None  # (图标, 从何时, 到何时)
         self._typing: Optional[Tuple[str, float, float]] = None  # 正在一个字一个字往外冒的句子
         self._wiggle = 0  # 耳朵还要动几拍（0 = 不动）

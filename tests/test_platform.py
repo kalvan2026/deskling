@@ -270,6 +270,10 @@ def test_reduce_motion_facade_never_raises(monkeypatch):
     class Broken:
         pass
 
+    # 全局垫片把包级探针换成了恒 False 的假货；这里换回真的 facade 再测它的回退
+    from conftest import REAL_MOTION_PROBE
+
+    monkeypatch.setattr(platform, "reduce_motion_enabled", REAL_MOTION_PROBE)
     monkeypatch.setattr(platform, "current", lambda: Broken())
     assert platform.reduce_motion_enabled() is False
 
@@ -439,6 +443,7 @@ def test_macos_lock_key_is_the_one_coregraphics_uses():
         real.release(keys[0])
 
 
+@pytest.mark.skipif(paths.system() != "mac", reason="只有 macOS 有 CoreFoundation")
 def test_macos_the_shared_screen_api_is_left_untouched():
     """上面那个测试借过真函数指针之后，缓存里那一份必须还是原样。"""
     from deskling.platform import macos

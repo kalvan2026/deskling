@@ -48,6 +48,7 @@ WINDOW_H = FEET_Y + 6  # 脚下的影子再往下占几个像素
 BASE_W = MARGIN * 2 + SNAIL_W + 10  # 没有气泡时的窗口宽度（触角和叼着的信会伸出去一点）
 HEAD_TOP = TOP_SPACE  # 蜗牛头顶在窗口里的纵坐标
 TAIL_X = SX + 16  # 气泡小尾巴指着的地方（帽子顶上）
+BUBBLE_EDGE = 6  # 气泡左缘最少留的边：左边放不下时贴到这么多，别伸出屏幕
 
 ENTER_SEC = 1.6  # 从屏幕外滑进来要多久
 LEAVE_SEC = 1.0  # 滑出去要多久
@@ -270,15 +271,16 @@ class NpcWindow(QWidget):
             return
         now = self._now()
         fm = QFontMetrics(self._bubble_font)
-        # 气泡最右只能到屏幕右沿往里一点；算的是文字区的宽度
-        room = self._screen_rect.right() + 1 - self.x() - MARGIN - BUBBLE_PAD_X
+        # 气泡最右只能到屏幕右沿往里一点；算的是文字区的宽度。窗口左缘放不下时
+        # 会贴到 BUBBLE_EDGE，这一截也得留在预算里，不然文字撑满时窗口会伸出屏幕
+        room = self._screen_rect.right() + 1 - self.x() - MARGIN - BUBBLE_PAD_X - BUBBLE_EDGE
         max_w = max(80, min(BUBBLE_MAX_W, room))
         fitted = fit_bubble_text(fm, text, max_w, BUBBLE_MAX_LINES)
         rect, flags = wrap_text(fm, fitted, max_w)
         bw = rect.width() + BUBBLE_PAD_X
         bh = rect.height() + BUBBLE_PAD_Y
         by = max(6, HEAD_TOP - 2 - BUBBLE_TAIL_H - bh)
-        bx = max(6, TAIL_X - bw // 2)  # 左边放不下就往右挪，别伸出屏幕
+        bx = max(BUBBLE_EDGE, TAIL_X - bw // 2)  # 左边放不下就往右挪，别伸出屏幕
         self._bubble = (fitted, bx, by, bw, bh, flags)
         self._bubble_since = now
         extra = 0.0 if self._reduced() else BUBBLE_OUT_SEC

@@ -95,6 +95,7 @@ class Stage:
             fu=fu,
             choice=choice,
             watch=watch,
+            reduced_motion=False,  # 别问这台机器的系统设置（有的 CI 机器关了动画）
             **hooks,
         )
         self.sim.attach_sink(self.win)
