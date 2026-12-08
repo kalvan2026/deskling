@@ -1,4 +1,4 @@
-"""选项气泡：两个药丸压在桌宠窗口下沿上，点了发 chosen、摆到点发 dismissed，点别处不收，
+"""选项气泡：几个药丸压在桌宠窗口下沿上，点了发 chosen、摆到点发 dismissed，点别处不收，
 cancel 不发信号；不伸出屏幕；减弱动态时不淡入；出错不外抛。"""
 
 from __future__ import annotations
@@ -52,9 +52,22 @@ def test_one_option_makes_one_pill_and_extras_are_dropped(qtbot, clock):
     assert len(w.buttons) == 1
     assert w.buttons[0].width() == PILL_MIN_W
 
-    w.offer(QPoint(400, 600), [("a", "一"), ("b", "二"), ("c", "三")], screen_rect=SCREEN)
-    assert w.option_ids == ("a", "b")
-    assert len(w.buttons) == 2
+    # 灯谜是三选一：三个都留；再多的丢掉
+    w.offer(
+        QPoint(400, 600),
+        [("0", "咖啡"), ("1", "熬夜"), ("2", "鼠标"), ("3", "多的")],
+        screen_rect=SCREEN,
+    )
+    assert w.option_ids == ("0", "1", "2")
+    assert [b.text() for b in w.buttons] == ["咖啡", "熬夜", "鼠标"]
+    assert len({b.width() for b in w.buttons}) == 1, "三个药丸一样宽"
+    assert abs(w.geometry().center().x() - 400) <= 1, "还是居中压在它脚下"
+    assert w.geometry().right() <= SCREEN.right(), "不伸出屏幕"
+
+    picked = []
+    w.chosen.connect(picked.append)
+    qtbot.mouseClick(w.buttons[2], Qt.LeftButton)
+    assert picked == ["2"] and not w.showing, "点第三个，报的是第三个的 id"
 
 
 def test_long_label_is_elided_and_pills_have_a_cap(qtbot, clock):

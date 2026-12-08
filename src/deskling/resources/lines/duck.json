@@ -1,5 +1,5 @@
 {
-  "_说明": "鸭鸭的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。改完保存后约 20 秒热加载，切换语言立刻生效。台词规矩见 docs/design/PRINCIPLES.md：一句一件事，不催不怪不卖惨。timed 是分时段说的，mood 是各种心情下说的，bye 是退出前的道别。",
+  "_说明": "鸭鸭的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。改完保存后约 20 秒热加载，切换语言立刻生效。台词规矩见 docs/design/PRINCIPLES.md：一句一件事，不催不怪不卖惨。timed 是分时段说的，mood 是各种心情下说的，bye 是退出前的道别。personality 是它偏向某种脾气时多说的话（键：clingy / independent / lively / quiet / tsundere / direct），feed 是喂它吃一口之后说的话（键：love / ok / no / full；另有 tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）；没写的栏用 shared.json 里的。",
   "zh": {
     "greeting": "嘎~ 鸭鸭游来啦",
     "idle": ["嘎~", "嘎嘎~", "呱呱呱…", "别停，继续摸！", "小鱼干拿来！", "铲屎的，干得不错", "今天也要加油鸭", "你在干嘛呀？", "摸鱼督察大队长就是我", "尾巴不是给你拽的！", "键盘好暖和", "需求又变啦？嘎？", "再改下去我要秃了", "摸鱼快乐~"],
@@ -27,6 +27,22 @@
       "excited": ["嘎嘎嘎！你回来啦！", "开心得想拍翅膀", "嘎！今天是个好日子"],
       "curious": ["嘎？那边是什么呀", "咦，有东西在动", "我凑近瞅瞅"],
       "sulking": ["嘎…屁股先着地啦", "摔了一下，笑一个先", "嘎呜，轻点放我呀"]
+    },
+    "personality": {
+      "clingy": ["嘎~离你近一点", "嘎，你一走我就数格子"],
+      "independent": ["鸭自己能玩一天", "我遛弯去了鸭"],
+      "lively": ["嘎嘎！翅膀痒了", "今天要摇快一点"],
+      "quiet": ["鸭鸭今天轻声嘎", "蹲着，不吵你"],
+      "tsundere": ["嘎…谁要你摸", "才没在等你鸭"],
+      "direct": ["嘎，你回来我高兴", "小面包分你一半"]
+    },
+    "feed": {
+      "love": ["嘎！面包屑最好吃", "小虫子，嘎嘎好吃"],
+      "ok": ["嗯，咽得下去", "味道还行嘎"],
+      "no": ["鸭不吃这个嘎", "辣的不要不要"],
+      "full": ["嘎……一口也吃不下了", "溜达两步消消食"],
+      "tsundere": ["这口不香，换一样嘎", "今天嘴挑，嘎"],
+      "direct": ["好吃就是好吃，嘎", "这口嘎嘎香"]
     }
   },
   "en": {
@@ -56,6 +72,22 @@
       "excited": ["Quack quack! You're back!", "So happy I'll flap forever", "Quack! Today's a good day"],
       "curious": ["Quack? What's that over there", "Ooh, something moved", "Lemme waddle closer"],
       "sulking": ["Quack… landed on my tail", "Fell down, laughing it off", "Quack… put me down gently"]
+    },
+    "personality": {
+      "clingy": ["Quack, let me get closer", "I count grid squares when you're gone"],
+      "independent": ["A duck can play all day", "Off for my walk, quack"],
+      "lively": ["Quack quack! Wings are itchy", "Gotta waddle faster today"],
+      "quiet": ["Quiet quacks today", "Sitting here, no bother"],
+      "tsundere": ["Quack… who wants pats", "Wasn't waiting for you"],
+      "direct": ["Quack, glad you're back", "I'll share my bread"]
+    },
+    "feed": {
+      "love": ["Quack! Crumbs are the best", "Bugs! Quack quack, so good"],
+      "ok": ["Mm, goes down fine", "Tastes okay, quack"],
+      "no": ["Ducks don't eat this", "Not spicy food, no no"],
+      "full": ["My crop is full, quack", "Quack… let me waddle it off"],
+      "tsundere": ["Not this bite. Something else, quack", "Picky today, quack"],
+      "direct": ["It's tasty, and I'll say so", "Quack quack, this one's good"]
     }
   }
 }

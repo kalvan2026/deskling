@@ -5,10 +5,12 @@
 
 存档里是 ``stats`` 一段::
 
-    {"days": {"2026-12-24": {"seconds": 3600.0, "pats": 3, "chats": 1, "pomodoros": 2}},
-     "shown_new_year": ["2027"]}
+    {"days": {"2000-01-01": {"seconds": 3600.0, "pats": 3, "chats": 1, "pomodoros": 2,
+                             "night": 1800.0, "feeds": 4}},
+     "shown_new_year": ["2000"]}
 
-``pomodoros`` 是那天陪你一起专注完成的番茄钟个数。
+``pomodoros`` 是那天陪你一起专注完成的番茄钟个数，``night`` 是其中深夜（22 点到次日 5 点）
+陪伴的秒数，``feeds`` 是那天喂了它几口。
 
 ``shown_new_year`` 记着哪几年的陪伴卡已经弹过，所以跨年那张卡一年只会出现一次。
 """
@@ -36,6 +38,8 @@ class DayStat:
     pats: int = 0
     chats: int = 0
     pomodoros: int = 0
+    night: float = 0.0  # 其中夜里（22 点到次日 5 点）陪伴的秒数
+    feeds: int = 0  # 那天喂了它几口
 
     def to_dict(self) -> dict:
         out = {
@@ -45,6 +49,10 @@ class DayStat:
         }
         if self.pomodoros:
             out["pomodoros"] = int(self.pomodoros)
+        if self.night:
+            out["night"] = round(float(self.night), 1)
+        if self.feeds:
+            out["feeds"] = int(self.feeds)
         return out
 
     @classmethod
@@ -61,6 +69,8 @@ class DayStat:
             pats=int(number(data.get("pats"), 0)),
             chats=int(number(data.get("chats"), 0)),
             pomodoros=int(number(data.get("pomodoros"), 0)),
+            night=float(number(data.get("night"), 0.0)),
+            feeds=int(number(data.get("feeds"), 0)),
         )
 
 
@@ -84,11 +94,16 @@ class CompanionStats:
                 del self.days[key]
 
     # ------------------------------------------------------------ 记一笔
-    def record_accompany(self, dt: float, now: float, active: bool = True) -> bool:
-        """主人在电脑前的时候累加陪伴时间。返回有没有变。"""
+    def record_accompany(
+        self, dt: float, now: float, active: bool = True, night: bool = False
+    ) -> bool:
+        """主人在电脑前的时候累加陪伴时间（night 是深夜的那一段）。返回有没有变。"""
         if not active or dt <= 0:
             return False
-        self._today(now).seconds += float(dt)
+        today = self._today(now)
+        today.seconds += float(dt)
+        if night:
+            today.night += float(dt)
         return True
 
     def record_pat(self, now: float) -> None:
@@ -96,6 +111,10 @@ class CompanionStats:
 
     def record_chat(self, now: float) -> None:
         self._today(now).chats += 1
+
+    def record_feed(self, now: float) -> None:
+        """喂了它一口。只是记个数：不拿它算羁绊以外的任何东西。"""
+        self._today(now).feeds += 1
 
     def record_pomodoro(self, now: float) -> None:
         self._today(now).pomodoros += 1
@@ -113,11 +132,11 @@ class CompanionStats:
         return round(self.seconds(year) / 3600.0, 1)
 
     def days_together(self, year: str = "") -> int:
-        """在一起待过的天数：那天有过陪伴、有过互动，或者一起专注过。"""
+        """在一起待过的天数：那天有过陪伴、摸过、聊过、喂过，或者一起专注过。"""
         return sum(
             1
             for d in self._days(year).values()
-            if d.seconds > 0 or d.pats or d.chats or d.pomodoros
+            if d.seconds > 0 or d.pats or d.chats or d.pomodoros or d.feeds
         )
 
     def interactions(self, year: str = "") -> int:
@@ -125,6 +144,10 @@ class CompanionStats:
 
     def pomodoros(self, year: str = "") -> int:
         return sum(d.pomodoros for d in self._days(year).values())
+
+    def night_seconds(self, year: str = "") -> float:
+        """深夜里陪着的小时数（取整）。"""
+        return round(sum(d.night for d in self._days(year).values()) / 3600.0)
 
     def should_show_new_year_card(self, now: float) -> bool:
         """元旦那天要不要弹陪伴卡：一年只弹一次，弹出前先把账记上。"""
@@ -153,7 +176,7 @@ class CompanionStats:
         if isinstance(raw_days, Mapping):
             for k, v in raw_days.items():
                 stat = DayStat.from_dict(v)
-                if stat.seconds or stat.pats or stat.chats or stat.pomodoros:
+                if stat.seconds or stat.pats or stat.chats or stat.pomodoros or stat.feeds:
                     days[str(k)] = stat
         raw_shown = data.get("shown_new_year")
         shown = (
@@ -162,3 +185,9 @@ class CompanionStats:
             else ()
         )
         return cls(days=days, shown_new_year=shown)
+
+
+def is_night_time(now: float) -> bool:
+    """夜里：22 点到次日 5 点。"""
+    hour = time.localtime(now).tm_hour
+    return hour >= 22 or hour < 5

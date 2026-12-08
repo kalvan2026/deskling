@@ -4,8 +4,8 @@
 
     {
       "schema_version": 2,
-      "adopted_at": "2026-12-04T20:30:00",      第一次运行的时间，「领养纪念日」
-      "updated_at": "2026-12-04T21:00:00",
+      "adopted_at": "2000-01-01T00:00:00",      第一次运行的时间，「领养纪念日」
+      "updated_at": "2000-01-01T01:00:00",
       "pet":    {"character": "cat", "variant": "f"},
       "sound":  {"muted": false},
       "bond":   {...},                          羁绊
@@ -15,7 +15,10 @@
                  "seen_at": {...}, "choices": {...}},   剧情进度、纪念物、你做过的选择
       "respond": {"seen_day": "...", "seen_lines": [...]},  今天说过的主动台词（去重用）
       "memory": {"items": [...]},               它记得的你说过的事（设置里能看、能删）
-      "festivals": {...}                        年货、红包、拜过年的日子
+      "festivals": {...}                        年货、红包、拜过年的日子、猜过的灯谜
+      "personality": {"day": "...", ...},       性格：结算到哪一天了、三根轴上的偏移
+      "collection": {"items": {...}},          它叼回来的小东西
+      "outfit":  {"head": "santa_hat"}         你给它挑的配饰 {位置: 配饰 id}
     }
 
 后面几段都是有了才写。全部只存在这一份本地文件里，不上传、不联网。
@@ -72,6 +75,10 @@ class PetState:
     respond: Dict[str, object] = field(default_factory=dict)
     memory: Dict[str, object] = field(default_factory=dict)
     festivals: Dict[str, object] = field(default_factory=dict)
+    personality: Dict[str, object] = field(default_factory=dict)
+    collection: Dict[str, object] = field(default_factory=dict)
+    # 你给它挑的配饰 {位置: 配饰 id}。节日要它戴的不记在这儿（按日期算得出来）
+    outfit: Dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         data: dict = {
@@ -89,10 +96,12 @@ class PetState:
             data["stats"] = dict(self.stats)
         if self.story:
             data["story"] = dict(self.story)
-        for name in ("respond", "memory", "festivals"):
+        for name in ("respond", "memory", "festivals", "personality", "collection"):
             section = getattr(self, name)
             if section:
                 data[name] = dict(section)
+        if self.outfit:
+            data["outfit"] = dict(self.outfit)
         return data
 
     @classmethod
@@ -121,10 +130,23 @@ class PetState:
             story=dict(data["story"]) if isinstance(data.get("story"), Mapping) else {},
             **{
                 name: dict(data[name])
-                for name in ("respond", "memory", "festivals")
+                for name in ("respond", "memory", "festivals", "personality", "collection")
                 if isinstance(data.get(name), Mapping)
             },
+            outfit=_outfit(data.get("outfit")),
         )
+
+
+def _outfit(raw: object) -> Dict[str, str]:
+    """存档里的配饰那一段：只收「位置和配饰 id 都是字符串」的条目，别的当没写。
+
+    配饰还认不认识、位置对不对得上，交给 sim 去筛（它手里有配饰登记表）。
+    """
+    if not isinstance(raw, Mapping):
+        return {}
+    return {
+        slot: item for slot, item in raw.items() if isinstance(slot, str) and isinstance(item, str)
+    }
 
 
 class StateStore:

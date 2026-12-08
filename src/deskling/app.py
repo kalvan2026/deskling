@@ -15,6 +15,7 @@ import contextlib
 import logging
 import os
 import platform as _system
+import random
 import sys
 import time
 from dataclasses import is_dataclass, replace
@@ -23,14 +24,25 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from deskling import APP_NAME, VERSION
 from deskling import platform as pet_platform
+from deskling.characters.accessories import dress
 from deskling.core import events, i18n, logging_setup, paths, update
 from deskling.core.config import AppConfig, load_config, write_config
+from deskling.layout import FEET_IN_WINDOW, PAD, SW
 
 log = logging.getLogger(__name__)
 
 DEFAULT_PREVIEW = "build/preview.png"
 CHECK_REPORT = "check-report.txt"  # 打包版跑 --check 时，诊断报告写在这里
 ARRIVAL_STORY_DELAY_SEC = 3.0  # 走进来站定之后，隔这么久再开讲开场的剧情（先喘口气）
+DREAM_MIN_BOND = 2  # 眼熟之后睡着才会做梦：刚认识的那几天，还不到有什么可梦的时候
+HOTKEY_PAT_SPOT = (PAD + SW // 2, FEET_IN_WINDOW - 60)  # 快捷键「摸一下」落在身子中间（窗口坐标）
+
+# 此刻才有的几样：点下去做什么，菜单里用什么图标
+RIDDLE_ICON = "🏮"
+COLLECTION_ICON = "📗"
+NOTE_CARD_ICON = "💌"
+FESTIVAL_FOOD_ICONS = {"fish": "🐟", "tangyuan": "🍡", "dumpling": "🥟"}
+BIRD_FEET = ("duck", "penguin")  # 心意卡左下角的脚印：这两只是三根脚趾
 
 
 # ---------------------------------------------------------------- 命令行
@@ -92,6 +104,25 @@ def run_check(home: Path, config: AppConfig) -> int:
 # ---------------------------------------------------------------- --check
 def _mask(secret: str) -> str:
     return ("*" * 4 + secret[-4:]) if len(secret) >= 8 else "****"
+
+
+def _hotkey_summary(hotkeys) -> str:
+    """诊断报告里全局快捷键那一项。组合键本身不是隐私，照实写出来，报问题时用得上。
+
+    动作名和设置窗口「快捷键」页上的标签是同一份（有测试对着翻译表核对）：
+    报告贴进 issue 之后，读的人能在自己的设置里找到是哪一栏。
+    """
+    if not hotkeys.enabled:
+        return "关"
+    parts = []
+    for label, text in (
+        ("叫它过来", hotkeys.come),
+        ("摸一下", hotkeys.pat),
+        ("和它聊天", hotkeys.chat),
+    ):
+        if str(text or "").strip():
+            parts.append(f"{label} {str(text).strip()}")
+    return "开（{}）".format("，".join(parts)) if parts else "开（还没写组合键）"
 
 
 def describe(home: Path, config: AppConfig) -> str:
@@ -182,6 +213,14 @@ def describe(home: Path, config: AppConfig) -> str:
         pack_dirs=packs.sound_dirs(),
     )
     lines.append(
+        "界面: 语言 {}；字号 {}；高对比 {}；全局快捷键 {}".format(
+            i18n.language(),
+            {"s": "小", "m": "中", "l": "大"}.get(config.ui.text_size, config.ui.text_size),
+            "开" if config.ui.high_contrast else "关",
+            _hotkey_summary(config.hotkeys),
+        )
+    )
+    lines.append(
         "叫声: "
         + "；".join("{}={}".format(ch.id, player.source_for(ch.id) or "无") for ch in registered())
     )
@@ -243,6 +282,8 @@ class SingleInstance:
 class PetApp:
     """装配好的桌宠应用：存档 → sim → 窗口 → 各服务，互相接好线。"""
 
+    hotkey_backend = None  # 测试里换成假的：测试不去占这台机器上的全局快捷键
+
     def __init__(
         self,
         home: Path,
@@ -256,13 +297,17 @@ class PetApp:
         from deskling import state as state_store
         from deskling.ai.chat import Conversation
         from deskling.ai.daily_lines import DailyLinesService
+        from deskling.ai.history import ChatHistory
         from deskling.audio import SoundPlayer
         from deskling.behavior.festivals import FestivalEngine
+        from deskling.behavior.foods import food_book
         from deskling.behavior.idle_actions import IdleActionScheduler
         from deskling.behavior.lines import LineBook
         from deskling.behavior.signals import OwnerSignals
         from deskling.behavior.sim import Bounds, PetSim
         from deskling.behavior.story import StoryPlayer, load_stories
+        from deskling.ui import fonts
+        from deskling.ui.hotkeys import HotkeyManager
         from deskling.ui.pet_window import PetWindow
         from deskling.ui.screen_watch import ScreenWatch
         from deskling.ui.upkeep import Upkeep
@@ -277,6 +322,7 @@ class PetApp:
         self.home = Path(home)
         self.config = config
         i18n.set_language(config.ui.language)  # 界面语言在搭任何窗口之前定好
+        fonts.set_text_size(config.ui.text_size)  # 界面字号也是：窗口的大小跟着它走
         from deskling import packs
 
         # 资源包要在存档读出来之前装好，存档里的包角色才被认得。坏包在这里
@@ -312,9 +358,13 @@ class PetApp:
             respond=state.respond,  # 今天说过哪些话：重启之后也不重复
             memory=state.memory,
             festivals=self.festivals,
+            personality=state.personality,  # 它最近是什么脾气：接着上次来
+            collection=state.collection,  # 叼回来的小东西
+            foods=food_book(home),  # 平时能喂它的那几样（foods.json）
+            outfit=state.outfit,  # 你在衣柜里给它挑的那一身
         )
         self.sim.adopted_at = state.adopted_at
-        # 「过来」的时候看一眼鼠标在哪：只在你喊它的那一刻读一次，不记录轨迹
+        # 叫它过来的时候看一眼鼠标在哪：只在你喊它的那一刻读一次，不记录轨迹
         self.sim.set_cursor_provider(self._cursor_pos)
         player = SoundPlayer(
             home / "sounds",
@@ -327,14 +377,21 @@ class PetApp:
         )  # 冒烟模式不出声
         player.volume = config.sound.volume
         self.player = player
+        # 对话记录存在本地主目录里，换一句话的上下文时只带最近三天（见 docs/PRIVACY.md）
+        self.chat_store = ChatHistory(home / paths.CHAT_HISTORY_FILE)
         self.conversation = Conversation(
             config,
             role_name=lambda: self.sim.character.role_name(self.sim.variant),
             persona=lambda: self.sim.character.persona,
             context=self._chat_context,
+            store=self.chat_store,
+            character=state.character,
         )
         self.conversation.on_ask = self._on_ask  # 你说的每一句话，它先看看有没有值得记的
         self.daily_lines = DailyLinesService(home, config)
+        # 做梦时掷骰子用的一股随机数，和应用里别的随机数分开：梦多一点少一点，
+        # 不会带着它走路、发呆那一路跟着变
+        self._dream_rng = random.Random(0xD4EA)
         upkeep = Upkeep(
             self.sim,
             linebook,
@@ -345,6 +402,10 @@ class PetApp:
             bus=self.bus,
             festivals=self.festivals,
             on_new_year_card=self.show_companion_card,
+            on_note_card=self._hand_note_card,  # 情人节的心意卡：开着不重启也递得到
+            on_motion_pref=lambda: (
+                self.window.refresh_motion_pref()
+            ),  # 系统的「减弱动态效果」改了就跟上
         )
 
         self.window = PetWindow(
@@ -356,17 +417,23 @@ class PetApp:
             upkeep=upkeep,
             open_settings=self.open_settings,
             idle_actions=IdleActionScheduler(),
-            accessory_for=lambda: self.festivals.accessory(time.time()),
+            accessory_for=self._worn,
             effect_for=lambda: self._effects(time.time()),
             actions_for=lambda: self.festivals.idle_actions(time.time()),
             show_companion_card=self.show_companion_card,
             bus=self.bus,
             menu_hooks=self._menu_hooks,
             watch=ScreenWatch(self._screen_is_off),  # 锁屏、息屏的时候停下来
+            high_contrast=config.ui.high_contrast,
+            dream_for=self._dream_for,  # 睡着以后头顶偶尔冒出的那个小梦泡
         )
         self.sim.attach_sink(self.window)
         self.settings: Optional[object] = None
         self._card_dialog: Optional[object] = None
+        self._privacy: Optional[object] = None  # 隐私中心的小窗（非模态：开着也不挡着逗它）
+        self._collection: Optional[object] = None  # 收藏册的小窗
+        self._note_card: Optional[object] = None  # 心意卡的小窗
+        self._wardrobe: Optional[object] = None  # 衣柜的小窗（给它打扮）
         self._update_timer = None  # 排着的那一次自动检查（单次定时器，到点才联网）
         self._update_worker = None
         self.tray = self._build_tray()
@@ -379,17 +446,24 @@ class PetApp:
         # 托盘上的专注、番茄钟跟着真实状态走
         self.bus.subscribe("pet.focus_changed", self._on_focus_changed)
         self.bus.subscribe("pet.pomodoro", self._on_pomodoro)
+        self.bus.subscribe("pet.character_changed", self._on_character_changed)
+        self.bus.subscribe("pet.outfit_changed", self._on_outfit_changed)
+
+        # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
+        self.hotkeys = HotkeyManager(backend=self.hotkey_backend)
+        self.hotkeys.triggered.connect(self._on_hotkey)
+        self._hotkey_failures: Dict[str, str] = {}  # 没设上的：{动作 id: 原因}
+        self._apply_hotkeys(config.hotkeys)
 
         screen = self.app.primaryScreen()
         rect = screen.availableGeometry() if screen is not None else QRect(0, 0, 800, 600)
         self._start_bounds = Bounds.from_rect(rect)
         self.sim.place_at(rect.right() - 10, rect.bottom() + 1)  # 从屏幕最右边起步
-        self.window.move(*PetWindow._window_pos_for_feet(self.sim.x, self.sim.y))
+        self.window.move(*self.window._window_pos_for_feet(self.sim.x, self.sim.y))
 
     def _chat_context(self) -> str:
-        """拼给 AI 对话的当前处境：怎么称呼主人 + 此刻的心情 + 它记得的事。
-
-        称呼优先用主人自己说过的名字；没说过就用当前羁绊等级的称呼。"""
+        """拼给 AI 对话的当前处境：怎么称呼主人 + 此刻的心情 + 它最近是什么脾气 +
+        在一起多久了 + 它记得的事。称呼优先用主人自己说过的名字；没说过就用当前羁绊等级的称呼。"""
         lang = i18n.language()
         addr = self.sim.owner_name or self.sim.bond.level.address(lang)
         parts = []
@@ -398,6 +472,16 @@ class PetApp:
         else:
             parts.append(f"称呼用户为「{addr}」。")
         parts.append(self.sim.mood_prompt())
+        temper = self.sim.personality.prompt(lang)  # 没有明显的偏向时是空串
+        if temper:
+            parts.append(temper)
+        days = self.sim.stats.days_together()
+        if days > 0:
+            stage = self.sim.bond.level.display_name(lang)
+            if lang.startswith("en"):
+                parts.append(f'You have spent {days} days together; you are "{stage}".')
+            else:
+                parts.append(f"你们在一起 {days} 天了，算是「{stage}」。")
         memory = self.sim.memory_prompt()
         if memory:
             parts.append(memory)
@@ -406,6 +490,42 @@ class PetApp:
     def _on_ask(self, text: str) -> None:
         """你刚对它说了一句话：试着从里面记下名字、要做的事、偏好（只在本地）。"""
         self.sim.remember(text)
+
+    def _on_character_changed(self, event) -> None:
+        """换了角色：对话记录是各存各的，接上新角色自己的那一份。"""
+        self.conversation.switch_character(str(event.data.get("character") or ""))
+
+    def _dream_for(self, used: Tuple[str, ...]) -> Optional[Any]:
+        """它睡实了一会儿，窗口来问：这会儿做个什么梦？没有可梦的就返回 None；
+        有就是一个 ``render.dream.Dream``（这里不写进类型标注，是为了不在导入本模块时拉起 Qt）。
+
+        梦的是这一天里你们一起做过的事（一起专注过的番茄钟、熬过的夜、摸头、聊天、
+        叼回来的东西、吃过的东西），后半夜梦的是刚过去的那一天。它有事没告诉你的时候，
+        偶尔会梦到那个剪影。这里只是替窗口挑一个，不改它自己的状态：睡着还是睡着。
+        """
+        from deskling.behavior.personality import yesterday_key
+        from deskling.behavior.stats import day_key
+        from deskling.render.dream import pick_dream
+
+        sim = self.sim
+        if sim.bond.level.level < DREAM_MIN_BOND:
+            return None
+        now = time.time()
+        key = day_key(now)
+        day = sim.stats.days.get(key)
+        if day is None and yesterday_key(now) in sim.stats.days:
+            key = yesterday_key(now)  # 过了午夜：梦的是刚才那一天
+            day = sim.stats.days[key]
+        # 这一天还什么都没记下、只是叼回来过东西：那就只梦那一件，不多不少
+        story = sim.story
+        return pick_dream(
+            day,
+            echo=story is not None and story.waiting(),
+            fetched=any(str(stamp).startswith(key) for stamp in sim.collection.items.values()),
+            fed=day.feeds if day is not None else 0,
+            used=used,
+            rng=self._dream_rng,
+        )
 
     def _cursor_pos(self) -> Optional[Tuple[int, int]]:
         """鼠标此刻在屏幕上的位置。拿不到（或者还没有 QApplication）就是 None。"""
@@ -423,6 +543,18 @@ class PetApp:
             return bool(pet_platform.screen_locked() or pet_platform.screen_off())
         except Exception:  # noqa: BLE001 - 不能因为问不出来把桌宠冻住
             return False
+
+    def _worn(self) -> Tuple[str, ...]:
+        """此刻它身上戴着的配饰 id，按画的先后：节日要它戴的，加上你在衣柜里给它挑的。
+        同一个位置挤在一起时节日优先（那几天你挑的先收着，过完节还是你的）。"""
+        return tuple(
+            item.id for item in dress(self.festivals.accessories(time.time()), self.sim.outfit)
+        )
+
+    def _on_outfit_changed(self, _event) -> None:
+        """你在衣柜里给它戴上或摘下了一件：马上落盘，画面下一拍就换过来。"""
+        self._persist()
+        self.window.refresh_outfit()
 
     def _effects(self, now: float) -> Tuple[str, ...]:
         """屏幕上此刻该有的节日小物（飘雪、灯笼、福字）。
@@ -442,6 +574,7 @@ class PetApp:
         return tuple(effects)
 
     def _on_owner_back(self, event) -> None:
+        self._hand_note_card(event.at)
         beat = self.sim.story_due("return", event.at)
         if beat is not None:
             self.sim.start_scene(beat, event.at)
@@ -454,7 +587,7 @@ class PetApp:
         QTimer.singleShot(int(ARRIVAL_STORY_DELAY_SEC * 1000), self._guarded(self._after_arrival))
 
     def _after_arrival(self) -> None:
-        """站定之后的事：过节的话蹦一下；有该在开场讲的剧情就开讲。
+        """站定之后的事：过节的话蹦一下；有该在开场讲的剧情就开讲；今天有给你的心意卡就递上来。
         这会儿窗口已经藏起来了（比如你点了托盘的「藏起来」）就先不讲，留着。"""
         if not self.window.isVisible() or self.sim.is_paused:
             return
@@ -463,6 +596,138 @@ class PetApp:
         beat = self.sim.story_due("startup", now)
         if beat is not None:
             self.sim.start_scene(beat, now)
+        self._hand_note_card(now)  # 正在讲故事的话它会等下一轮
+
+    # ------------------------------------------------------------ 心意卡、收藏册
+    def _hand_note_card(self, now: Optional[float] = None) -> bool:
+        """今天该给你的那张心意卡，挑一个不打扰的时候递上来。一年只这一天、一天只一次。
+
+        此刻不合适（你把它藏着、它在专心陪你、正在讲故事、免打扰时段）就先不递，返回 False，
+        等下一次再问。"""
+        sim = self.sim
+        if not self.window.isVisible() or sim.is_paused or sim.is_quiet or sim.in_scene:
+            return False
+        now = time.time() if now is None else now
+        if sim.overlay == "listen" or sim.policy.is_quiet_hours(now):
+            return False
+        if self.festivals.take_card(now) is None:
+            return False
+        self.sim.progress_dirty = True  # 「今年给过了」要记下来，同一天重启不再给第二张
+        self.sim.speak(i18n.tr("card_hand_line"))
+        self.show_note_card(now)
+        return True
+
+    def _write_note_card(self, now: float):
+        """照此刻的陪伴记录和它记得的事写一张心意卡（每次打开都重新写，永远是新的）。"""
+        from deskling.behavior.cards import valentine_card
+
+        lang = i18n.language()
+        return valentine_card(
+            now,
+            lang,
+            pet_name=self._pet_name(),
+            owner_name=self.sim.owner_name,
+            adopted_at=self.sim.adopted_at,
+            stats=self.sim.stats,
+            memories=self.sim.memory.items,
+        )
+
+    def _card_day_today(self, now: float) -> bool:
+        """今天是不是给过心意卡（重启之后也还认得）。"""
+        from deskling.behavior.stats import day_key
+
+        return day_key(now) in self.festivals.to_dict().get("card_days", ())
+
+    def show_note_card(self, now: Optional[float] = None) -> None:
+        """回看今天它给你的那张心意卡（非模态）。"""
+        from deskling.ui.note_card import NoteCardDialog
+
+        dialog = self._note_card
+        if dialog is None:
+            dialog = NoteCardDialog(
+                self._write_note_card(now),
+                save_dir=self.home,
+                paw="bird" if self.sim.character_id in BIRD_FEET else "cat",
+            )
+            self._note_card = dialog
+            dialog.finished.connect(self._forget_window("_note_card"))
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def show_collection(self) -> None:
+        """它的收藏册（非模态）：叼回来的小东西，和它送你的那几样纪念物。
+        已经开着就换成此刻的样子（它刚又叼回来一件的话，开着的册子也跟上）。"""
+        from deskling.ui.collection_book import CollectionBookDialog
+
+        lang = i18n.language()
+        book = self.sim.collection
+        found = [
+            (item.emoji, item.name(lang), item.note(lang), book.items.get(item.id, ""))
+            for item in book.trinkets()
+            if item.id in book.items
+        ]
+        story = self.sim.story
+        gifts = [(emoji, name, "") for emoji, name in (story.keepsakes(lang) if story else ())]
+        dialog = self._collection
+        if dialog is None:
+            dialog = CollectionBookDialog(
+                found, len(book.missing()), gifts=gifts, pet_name=self._pet_name()
+            )
+            self._collection = dialog
+            dialog.finished.connect(self._forget_window("_collection"))
+        else:
+            dialog.set_items(found, len(book.missing()), gifts=gifts)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def show_wardrobe(self) -> None:
+        """给它打扮（非模态的小窗）：能挑的配饰按位置摆开，点一下戴上、再点一下摘下。
+        已经开着的话先把它现在的样子重新读一遍（换过角色、别处改过打扮）。"""
+        from deskling.ui.wardrobe import WardrobeDialog
+
+        dialog = self._wardrobe
+        if dialog is None:
+            dialog = WardrobeDialog(
+                wear=self.sim.wear,
+                take_off=self.sim.take_off,
+                outfit=lambda: self.sim.outfit,
+                look=lambda: (self.sim.character_id, self.sim.variant),
+                festival=lambda: self.festivals.accessories(time.time()),
+            )
+            self._wardrobe = dialog
+            dialog.finished.connect(self._forget_window("_wardrobe"))
+        else:
+            dialog.refresh()
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _pet_name(self) -> str:
+        return self.sim.character.variant(self.sim.variant).display(i18n.language())
+
+    def _forget_window(self, name: str) -> Callable[[int], None]:
+        """小窗关掉了：放开手里的引用，下一次打开重新搭一个（内容永远是此刻的）。"""
+
+        def forget(_result: int) -> None:
+            setattr(self, name, None)
+
+        return forget
+
+    def _side_windows(self) -> List[Any]:
+        """此刻手里拿着的小窗（陪伴卡、隐私中心、收藏册、心意卡、衣柜）：换字号、换语言时要跟着换。"""
+        return [
+            widget
+            for widget in (
+                self._card_dialog,
+                self._privacy,
+                self._collection,
+                self._note_card,
+                self._wardrobe,
+            )
+            if widget is not None
+        ]
 
     def _on_focus_changed(self, event) -> None:
         if self.tray is not None:
@@ -526,8 +791,13 @@ class PetApp:
         self.state.bond = self.sim.bond.to_dict()
         self.state.mood = self.sim.mood.to_dict()
         self.state.stats = self.sim.stats.to_dict()
-        if self.sim.story is not None and self.sim.story.has_progress():
-            self.state.story = self.sim.story.progress()
+        self.state.personality = self.sim.personality.to_dict()  # 它最近是什么脾气
+        self.state.collection = self.sim.collection.to_dict()  # 叼回来的小东西
+        self.state.outfit = self.sim.outfit  # 你给它挑的那一身
+        story = self.sim.story
+        if story is not None:
+            # 进度清空过（你在隐私中心里删了它）就写回空的，存档里不再留着上一回那一份
+            self.state.story = story.progress() if story.has_progress() else {}
         self.state.respond = self.sim.policy.to_dict()  # 今天说过的话（重启后也不重复）
         self.state.memory = self.sim.memory.to_dict()
         self.state.festivals = self.festivals.to_dict()
@@ -546,13 +816,20 @@ class PetApp:
             "festivals_enabled": lambda: self.festivals.enabled,
         }
 
+    def _food_hooks(self) -> Dict[str, Callable]:
+        """能喂的东西、怎么喂：右键菜单和托盘问的是同一处。"""
+        return {"feed_items": self.feed_items, "feed": self.feed}
+
     def _menu_hooks(self) -> Dict[str, Callable]:
-        """右键菜单比托盘多三样：口袋、能喂的东西、喂。"""
-        hooks = self._hooks()
-        hooks["pocket_items"] = self.pocket_items
-        hooks["feed_items"] = self.feed_items
-        hooks["feed"] = self.feed
-        return hooks
+        """右键菜单的那一份：和托盘共用的那几个开关，加上托盘没有的「给它打扮」、
+        「它的小口袋」和只在这一刻才有的几样（猜灯谜、收藏册……）。"""
+        return dict(
+            self._hooks(),
+            **self._food_hooks(),
+            extra_items=self.extra_items,
+            pocket_items=self.pocket_items,
+            open_wardrobe=self.show_wardrobe,
+        )
 
     def set_focus(self, on: bool) -> bool:
         """菜单、托盘上的「专注模式」：勾上是强制专注，取消勾选是这一次先不专注
@@ -569,12 +846,61 @@ class PetApp:
         items = list(self.sim.story.keepsakes(lang)) if self.sim.story is not None else []
         return items + list(self.festivals.pocket(lang))
 
-    def feed_items(self) -> List[Tuple[str, str]]:
-        """此刻能喂的：过年那几天才有（鱼、汤圆、饺子）。"""
-        return self.festivals.menu_foods(time.time(), i18n.language())
+    def feed_items(self) -> List[Tuple[str, str, str]]:
+        """此刻能喂的：[(吃的 id, 名字, 图标), …]。过节那几天的在前（鱼、汤圆、饺子），
+        平时是它自己的那几样（每只角色不同，见 foods.json）。
 
-    def feed(self, food: str) -> None:
-        self.sim.feed(food)
+        它在专心陪你、或者正往外走的时候给空：列了也是白点。"""
+        if self.sim.is_quiet or self.sim.is_exiting:
+            return []
+        lang = i18n.language()
+        foods = self.sim.foods
+        out: List[Tuple[str, str, str]] = []
+        for food_id, label in self.festivals.menu_foods(time.time(), lang):
+            known = foods.find(self.sim.character_id, food_id) if foods is not None else None
+            icon = FESTIVAL_FOOD_ICONS.get(food_id, "") or (known.emoji if known else "")
+            out.append((food_id, label, icon))
+        everyday = foods.menu(self.sim.character_id, lang) if foods is not None else []
+        # 过节那几样排在前面；平时也有同名的（企鹅的小鱼）就不列两遍
+        festive = {food_id for food_id, _label, _icon in out}
+        out.extend(food for food in everyday if food[0] not in festive)
+        return out
+
+    def feed(self, food: str, emoji: str = "") -> None:
+        """喂它一口（右键菜单和托盘都走这里）。
+
+        和你点开右键菜单是一回事：正在放的剧情、脚下的灯谜先收起；睡着的话叫醒它吃；
+        你把它藏在托盘里点的，先请它回到屏幕上——吃完不会自己再藏回去。"""
+        self.sim.interrupt()
+        if self.sim.state == "sleep":
+            self.sim.command("wake")
+        if not self.window.isVisible():
+            self.window.set_hidden(False)
+        self.window.feed(food, emoji)
+
+    def extra_items(self) -> List[Tuple[str, str, Callable[[], None]]]:
+        """「此刻才有的几样」：[(图标, 菜单上的字, 点下去做的事), …]。过完这一天就没有了。
+
+        收藏册要它叼回来过东西才出：没开始攒的时候，不拿一个空册子提醒你。"""
+        now = time.time()
+        sim = self.sim
+        items: List[Tuple[str, str, Callable[[], None]]] = []
+        if self.festivals.riddles(now) and not sim.policy.is_quiet_hours(now):
+            items.append((RIDDLE_ICON, i18n.tr("menu_riddle"), self.start_riddle))
+        if sim.collection.count > 0:
+            items.append((COLLECTION_ICON, i18n.tr("menu_collection"), self.show_collection))
+        if self._card_day_today(now):
+            items.append((NOTE_CARD_ICON, i18n.tr("menu_note_card"), self.show_note_card))
+        return items
+
+    def start_riddle(self) -> bool:
+        """出一道今天还没问过的灯谜。和喂它一样：先把手头的事放下，睡着就叫醒。"""
+        self.sim.interrupt()
+        if self.sim.state == "sleep":
+            self.sim.command("wake")
+        if not self.window.isVisible():
+            self.window.set_hidden(False)
+        return self.sim.start_riddle(time.time())
 
     def set_festivals(self, on: bool) -> bool:
         """菜单、托盘上的「节日模式」。它是一项设置：写进配置文件，下次启动还记得。
@@ -656,6 +982,8 @@ class PetApp:
             character=self.sim.character_id,
             variant=self.sim.variant,
             **self._hooks(),
+            extras=self.extra_items,
+            **self._food_hooks(),
         )
         self.bus.subscribe(
             "pet.state_changed",
@@ -694,11 +1022,115 @@ class PetApp:
                 memories=self.memories,
                 forget_memory=self.forget_memory,
                 clear_memories=self.forget_all_memories,
+                personality=self.personality_snapshot,
+                reset_personality=self.reset_personality,
+                open_privacy=self.open_privacy,
+                chat_history_count=lambda: self.chat_store.count(),
+                clear_chat_history=self.clear_chat_history,
+                hotkeys_supported=pet_platform.hotkey_supported,
+                hotkey_failures=lambda: dict(self._hotkey_failures),
             )
             self.settings.finished.connect(self._forget_settings)
         self.settings.show()
         self.settings.raise_()
         self.settings.activateWindow()
+
+    # ------------------------------------------------------------ 它的脾气、你的数据
+    def personality_snapshot(self) -> Dict[str, float]:
+        """它最近在三根轴上各偏向多少（-1 ~ 1），给设置窗口画那三根小条用。"""
+        from deskling.behavior.personality import AXES
+
+        return {axis: self.sim.personality.value(axis) for axis in AXES}
+
+    def reset_personality(self) -> bool:
+        """设置里「忘掉它的脾气」：回到没有明显偏向的样子。返回原来是不是真有偏向。"""
+        changed = self.sim.personality.reset()
+        self.sim.progress_dirty = True
+        self._persist()
+        return changed
+
+    def clear_chat_history(self) -> bool:
+        """设置里「清空对话记录」：文件里的和它脑子里刚聊过的一起清。返回文件里那份有没有清掉。"""
+        ok = self.chat_store.clear()  # 先动文件：成没成有回话
+        self.conversation.clear_history()  # 再忘掉接着聊用的那一段
+        return ok
+
+    def open_privacy(self) -> None:
+        """隐私中心（非模态的小窗）：它本地存了你的什么、各占多大地方，想删哪一类就删哪一类。
+        每次打开都重新数一遍，上次删过的不会再出现在清单里。"""
+        from deskling.ui.privacy_center import PrivacyCenter
+
+        old, self._privacy = self._privacy, None
+        if old is not None:
+            old.close()
+        center = PrivacyCenter(
+            self.home,
+            on_deleted=self._on_data_deleted,
+            before_delete=self._on_before_delete,
+        )
+        self._privacy = center
+        center.show()
+        center.raise_()
+        center.activateWindow()
+
+    def _on_before_delete(self, ids) -> None:
+        """隐私中心正要删日志：先让出日志文件，不然前脚删掉、后脚又写出一个新的来。"""
+        if "logs" in ids:
+            logging_setup.release_log_files()
+
+    def _on_data_deleted(self, ids) -> None:
+        """你在隐私中心里删了哪几类：它脑子里那一份跟着没了，马上落盘一次——
+        不然下一回存盘，又把删掉的写了回去。"""
+        gone = list(ids)
+        self.sim.forget_data(gone)
+        if "chat" in gone:
+            self.conversation.clear_history()
+        self._persist()
+        if "festivals" in gone:
+            self.window.refresh_festivals()  # 屏幕上的年味、戴着的围巾也收起来
+
+    # ------------------------------------------------------------ 全局快捷键
+    def _apply_hotkeys(self, hotkeys) -> None:
+        """按设置登记全局快捷键。开关关着（默认就是关的）一个也不登记。
+        没设上的（写法认不出、被别的程序占着、这个系统不支持）记下来：设置窗口问的时候给它。"""
+        if not hotkeys.enabled:
+            self.hotkeys.clear()
+            self._hotkey_failures = {}
+        else:
+            self._hotkey_failures = self.hotkeys.apply(
+                {"come": hotkeys.come, "pat": hotkeys.pat, "chat": hotkeys.chat}
+            )
+        show = getattr(self.settings, "show_hotkey_failures", None)
+        if callable(show):
+            # 一个都设上了也说一声：设置窗口把上一回那句「没设上」收回去
+            show(dict(self._hotkey_failures))
+
+    def _on_hotkey(self, action: str) -> None:
+        """快捷键按下了：「叫它过来」「摸一下」「和它聊天」。你把它藏在托盘里的时候，先请它出来。"""
+        if not self.window.isVisible():
+            self.window.set_hidden(False)
+        if action == "come":
+            self.come_to_cursor()
+        elif action == "pat":
+            x, y = HOTKEY_PAT_SPOT
+            self.sim.pat(x, y - self.window._bubble_extra)  # 睡着的话会摸醒，和用鼠标点一样
+        elif action == "chat":
+            self.window.toggle_chat()
+
+    def come_to_cursor(self) -> None:
+        """快捷键「叫它过来」：鼠标在另一块屏幕上，就挪到那块屏幕去；在同一块上，就走过来。"""
+        from PySide6.QtCore import QPoint
+
+        from deskling.ui.screens import screen_of
+
+        pos = self._cursor_pos()
+        if pos is None:
+            return
+        screen = self.app.screenAt(QPoint(*pos))
+        if screen is not None and screen is not screen_of(self.window):
+            self.window.come_to_cursor_screen()
+        else:
+            self.sim.command("come", cursor_x=pos[0])
 
     def _forget_settings(self, _result: int) -> None:
         dialog, self.settings = self.settings, None
@@ -707,10 +1139,14 @@ class PetApp:
 
     def apply_settings(self, config: AppConfig, muted: bool) -> None:
         """设置窗口保存之后调用：让正在跑的这只立刻按新设置来，不用重启。"""
+        from deskling.ui import fonts
+
         update_was_on = self.config.update.auto_check
         packs_were = self.config.packs.enabled
         lang_was = i18n.language()
         festivals_were = self.festivals.enabled
+        # 先换好字号，下面重设的窗口才按新的一档来
+        size_was = fonts.set_text_size(config.ui.text_size)
         self.config = config
         lang = i18n.set_language(
             config.ui.language
@@ -726,11 +1162,21 @@ class PetApp:
             self.set_muted(muted)
         self.conversation.config = config
         self.daily_lines.config = config
+        self.window.apply_appearance(high_contrast=config.ui.high_contrast)  # 字号、高对比
+        for widget in self._side_windows():  # 开着的陪伴卡、收藏册、心意卡、隐私中心、衣柜也跟着换
+            fonts.refresh_text(widget, size_was)
+        self._apply_hotkeys(config.hotkeys)
         self._sync_update_watch(config.update.auto_check, update_was_on)
         if config.packs.enabled != packs_were:
             self._apply_packs(config)
         if lang != lang_was:
             self._reload_stories()
+            for widget in self._side_windows():
+                retranslate = getattr(widget, "retranslate", None)
+                if callable(retranslate):
+                    retranslate()
+            if self.tray is not None:
+                self.tray.refresh_menu()  # 提示语跟着换
 
     def _apply_packs(self, config: AppConfig) -> None:
         """资源包的启用清单变了：重装包、重建精灵图，正在跑的这只立刻跟上。"""
@@ -853,6 +1299,7 @@ class PetApp:
 
     def _on_quit(self) -> None:
         self._stop_update_timer()
+        self.hotkeys.clear()  # 全局快捷键是向系统借的，走之前还回去
         worker, self._update_worker = self._update_worker, None
         if worker is not None:
             # 还在问 GitHub 的话等它问完：线程跑着的时候进程退出，Qt 会报错。
@@ -867,7 +1314,8 @@ class PetApp:
 
     def _schedule_smoke(self, total_ms: int) -> None:
         """按比例安排一串互动：摸、跳舞、拎起松手、睡觉摸醒、换角色换形态，
-        再把专注、番茄钟、配角、选项、节日小物、右键菜单各走一遍。
+        再把专注、番茄钟、配角、选项、节日小物、右键菜单各走一遍；喂它一口，
+        收藏册、心意卡、隐私中心、衣柜各建出来画一遍。
 
         设置窗口和托盘也各走一遍，确认打包之后它们还能建出来。设置窗口只打开再取消，
         不会写任何东西，更不会碰系统里的开机自启；节日模式的开关要写配置文件，所以冒烟里不碰它。
@@ -939,11 +1387,34 @@ class PetApp:
             self.window.fu.hide_decor()
 
         def menu_roundtrip():
-            # 右键菜单整个搭一遍再画出来（不弹出）：口袋、年夜饭、专注、番茄钟这几项都在
+            # 右键菜单整个搭一遍再画出来（不弹出）：口袋、喂它吃点东西、专注、番茄钟这几项都在
             builder = self.window.menu_builder()
             menu = builder.build(self.window, self.sim.character, self.sim.variant, self.sim.muted)
             menu.grab()
             menu.deleteLater()
+
+        def extras_roundtrip():
+            # 喂它一口；能喂的东西、此刻才有的几样各问一遍；收藏册、心意卡、隐私中心建出来画一遍再关
+            foods = self.feed_items()
+            if foods:
+                self.feed(foods[0][0], foods[0][2] if len(foods[0]) > 2 else "")
+            self.extra_items()
+            self._dream_for(())
+            self.show_collection()
+            self._collection.grab()
+            self._collection.close()
+            # 衣柜：戴上、摘下各来一下，窗口建出来画一遍；挑过的马上落盘
+            self.show_wardrobe()
+            self._wardrobe.grab()
+            self.sim.wear("head", "santa_hat")
+            self.sim.take_off("head")
+            self._wardrobe.close()
+            self.show_note_card()
+            self._note_card.grab()
+            self._note_card.close()
+            self.open_privacy()
+            self._privacy.grab()
+            self._privacy.close()
 
         last = registered()[-1]
         at(0.02, open_and_cancel_settings)
@@ -961,6 +1432,7 @@ class PetApp:
         at(0.84, lambda: self.sim.set_variant(last.variant_ids[0]))
         at(0.60, stage_roundtrip)
         at(0.62, menu_roundtrip)
+        at(0.63, extras_roundtrip)
         at(0.64, stage_off)
         at(0.84, lambda: self.set_focus(True))
         at(0.88, lambda: self.set_focus(False))

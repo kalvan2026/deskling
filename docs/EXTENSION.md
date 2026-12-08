@@ -11,16 +11,21 @@
 | 改台词、加台词、让台词分时段说 | 角色文件，或主目录的 `lines/<角色id>.txt`，见「台词」一节 |
 | 写一段剧情 | `resources/stories/*.json`，见「剧情」一节 |
 | 加一个节日、改节日的日子 | 主目录的 `festivals.json`，见「节日」一节 |
-| 加一种节日配饰或环境效果 | `render/accessories.py` + `behavior/festivals.py` 里的名单 |
+| 加一条灯谜 | 主目录的 `festivals.json`，见「节日」一节 |
+| 加一种吃的 | 主目录的 `foods.json`，见「投喂、收藏和心意卡」一节 |
+| 收藏的小东西、心意卡上写什么 | 写死在代码里（`behavior/collection.py`、`behavior/cards.py`），见同一节 |
+| 加一种配饰（能戴在身上的） | `characters/accessories.py` 登记一条 + `render/accessories.py` 写画法，见「节日」 |
+| 加一种节日小物或环境效果 | `render/decor.py` + `behavior/festivals.py` 里的名单 |
 | 让一个配角登场 | 剧情文件里的 `npc_enter` / `npc_exit` 步骤，画面在 `ui/npc_window.py` |
 | 调它什么时候说话、专注、番茄钟 | `behavior/respond.py` 等几个模块，见「数值都在哪」一节 |
 | 叫声 | `audio/synth.py` 里的合成配方，或者一个 wav |
 | AI 的人设、口癖 | 角色文件里的 `persona`、`catchphrase` |
-| 换模型服务商 | 设置窗口的「AI 对话」，或 `config.json` 的 `ai` 段 |
+| 换模型服务商 | 设置窗口的「AI 对话」（预设表在 `ai/providers.py`），或 `config.json` 的 `ai` 段 |
 | 加一种界面语言 | `core/i18n.py`（`resources/i18n/<代码>.json`） |
 | 监听它的一举一动 | `core/events.py` 事件总线 |
 | 加配置项 | `core/config.py`，再到设置窗口里加上 |
 | 适配新系统 | `platform/` |
+| 加一个全局快捷键 | 动作和写法在 `ui/hotkeys.py`、`app.py`，登记靠平台层，见「适配新系统」 |
 
 不写代码的扩展走资源包（下一节）；可执行的插件接口还没有，也没有稳定的约定。
 想往这个方向做，先开个 issue 聊。
@@ -38,19 +43,24 @@
 
 然后 `make preview` 在对照图里能看到它，`make test` 会检查它合不合法。
 
-两处跟角色相关的登记也要顺手做：
+几处跟角色相关的登记也要顺手做：
 
 - 默认角色是 `characters/base.py` 里的 `DEFAULT_CHARACTER_ID`（现在是鸭鸭）。
   想让新来的用户第一次领养的是别的角色，改这里。
 - 托盘头像取的是造型画布上「脸」的那一块，每个角色的裁剪范围登记在
-  `ui/tray.py` 的 `_HEAD_RECTS` 里。新角色记得去填一个，不然托盘会用
-  画布上方居中的一块兜底。
-- 想让它在节日戴上帽子，给角色填 `hat_anchor`：站立时头顶的位置（画面坐标）。
-  不填就不戴——帽子不会画到半空里去。`make preview` 的对照图末尾有每个角色
-  戴帽子的那一行，照着调最省事。
-- 想让它在春节围上红围巾，到 `render/accessories.py` 的 `_SCARVES` 里按 `hat_anchor`
-  填一项。围巾是围在脖子上的，每个角色的脖子离头顶多远不一样，所以没法自动算。
-  不填就不围。对照图末尾每个角色也有一行戴围巾的。
+  `ui/tray.py` 的 `_HEAD_RECTS` 里（猫、鸭、企鹅都在）。新角色记得去填一个，不然托盘会用
+  画布上方居中的一块兜底。资源包用模板捏的角色按体型自己算（`packs.head_rect_for`）。
+- 想让它戴上帽子，给角色填 `hat_anchor`：站立时头顶的位置（画面坐标）。窗口里日常用的那批帧
+  只给登记了 `hat_anchor` 的角色画配饰（`render/sprites.py`），对照图也只给它们留了戴帽子那一行
+  ——自己画的角色要填；资源包用模板捏的角色按体型算好了，不用管。直接调 `render/compose.py`
+  的 `draw_pet` 时，没登记的也能戴：渲染时量它站着的样子，取头顶当落点。填完看
+  `make preview` 的对照图末尾戴帽子那一行，照着调最省事。
+- 想让帽子在点头、低头的时候还贴在头上，再登记 `head_pivot`（头绕哪一点转）；猫、鸭、
+  企鹅都登记了。不登记就只跟着上下挪，见「加一种动画或表情」。
+- 红围巾的带子压在哪儿，是每个角色照着自己的脖子量的（猫压住下巴和项圈，鸭压住头和
+  身子的接缝），所以登记表 `characters/accessories.py` 里 `red_scarf` 的 `fits` 按角色各写了
+  一条。新角色不填也围得上：渲染时按量出来的轮廓估一条，围在脸底下、脚上头。想调准，
+  照着猫那一条给你的角色也写一条。对照图末尾给围巾量过尺寸的角色各有一行戴围巾的。
 
 ```python
 from deskling.characters.base import Character, Lines, Variant, register
@@ -83,7 +93,7 @@ register(
         emoji="🍡",
         variants=(Variant("m", "白团子", PAL, {"en": "White Mochi"}),),
         draw=draw,
-        hat_anchor=(88.0, 15.0),  # 可选：节日帽子戴在哪。不填就不戴
+        hat_anchor=(88.0, 15.0),  # 站立时头顶在哪儿，帽子落在那儿。不填，窗口里就不给它画配饰
         lines=Lines(
             idle=("啾~", "软软的"),  # 平时闲逛
             land=("啾！",),  # 落地
@@ -92,7 +102,7 @@ register(
             owner_back=("你回来啦！",),  # 主人回来
             greeting="啾~ 团子来啦",  # 启动见面
             bye=("下次见~",),  # 可选：退出前的道别。不填用所有角色共用的那句
-            # 还有可选的 come / morph / morph_variant（过来、变身、换形态的回应），
+            # 还有可选的 come / morph / morph_variant（叫它过来、变身、换形态的回应），
             # 不填就变身的那些时刻不说话。
             # 分时段的 timed、分心情的 mood 也能写在这里（{标签: (台词, ...)}），
             # 更常见的做法是写进台词方案 JSON，见下面的「台词」一节
@@ -113,21 +123,27 @@ register(
 - **`o` 是姿态参数**，字段含义见 `render/poses.py`。你必须照顾到的是：
   - `o["lying"]`：趴着睡。画一个压扁的造型。
   - `o["eye"]`：`open` / `closed` / `happy` / `wide`。
-  - `o["mouth"]`：`n` / `o` / `smile`。
+  - `o["mouth"]`：`n` / `o` / `smile` / `flat`（闭成一条扁扁的线）。
   - `o["lstyle"]`：腿型 `stand` / `walk` / `dangle` / `splay` / `kick` / `sit`，配合 `o["ph"]`
     （步行相位）。
   - `o.get("gaze")`：可选，`(dx, dy)`，发呆时眼珠朝鼠标偏过去的一点偏移量。姿态表里没有这个键，
     只有按需渲染的「眼神帧」才带。把它原样传给 `parts.eye(..., gaze=...)` 就有眼神跟随；
     不传就和从前画的一模一样。后加的几个键也是一样，不带就什么都不变：`head_dy` /
   `head_rot`（低头、点头）、`gape`（打哈欠）、`reach`（前爪往前伸）、`prop`
-  （手里拿的东西：`book` 小书、`broom` 小扫帚，由 `render/compose.py` 画在角色前面）。
-- 现在的状态一共十六个：`idle`、`blink`、`walk`、`sleep`、`held`、`fall`、`dance`、`purr`
-  （被摸着打呼噜）；`stretch` / `groom` / `chase`（发呆时的小动作）；`read`（看书）、
-  `nod`（点头）、`hug`（拥抱）、`yawn`（打哈欠）、`sweep`（扫尘）。后面这八个只是画面，
-  不是行为状态：行为层仍然是站着、发呆、睡觉这些，画面上再盖一层姿势。
-- 所有状态、所有形态的帧都会在启动时渲染一遍，**任何一帧抛异常，程序都起不来**。
-  写完一定跑 `make preview`。节日配饰帧和眼神帧不在这批里：它们用到才渲染，对照图末尾
-  各有一段。
+  （手里拿的东西：`book` 小书、`broom` 小扫帚，由 `render/compose.py` 画在角色前面）、
+  `prop_rot`（手里的扫帚摆到哪儿）、`ear`（耳朵或呆毛往哪边倒，-1 到 1）、`munch`
+  （嚼东西，0 到 1；带了它就不看 `mouth`）。`ear` 和 `munch` 是各角色自己画的，
+  见「加一种动画或表情」。
+- 现在的状态一共二十一个。`idle`、`blink`、`walk`、`sleep`、`held`、`fall`、`dance`、
+  `purr`（被摸着打呼噜）是行为状态。后面十三个只是画面，不是行为状态——行为层仍然是
+  站着、发呆、睡觉这些，画面上再盖一层姿势：`stretch` / `groom` / `chase`（发呆时的小
+  动作）、`sweep`（拿小扫帚扫尘）、`read`（看书）、`nod`（点头）、`hug`（拥抱）、
+  `yawn`（打哈欠）、`listen`（侧耳听）、`ear_wiggle`（抖耳朵）、`fetch`（叼着东西
+  回来）、`eat`（嚼东西）、`shake`（甩头）。
+- 帧是按需渲染的：哪只角色、哪个形态第一次用到，才把它那一组基本帧（所有状态，连同
+  镜像）一次画完，之后换状态就不用再等。**任何一帧抛异常，取帧的时候就会抛出来**（这一组
+  存不进缓存，下次还会再画、再抛），写完一定跑 `make preview`。节日配饰帧和眼神帧也不在
+  这一批里：用到才渲染，对照图末尾各有一段。
 - 公共部件在 `render/parts.py`（眼睛、腮红、四肢、蝴蝶结、项圈、睫毛），
   基础图形在 `render/primitives.py`（画笔、渐变、椭圆、贴纸块）。
 
@@ -156,9 +172,10 @@ register(
 
 ## 加一种动画或表情
 
-1. 在 `render/poses.py` 的 `STATES` 里加状态名，在 `build_poses()` 里加分支，
-   返回这个状态的每一帧参数。
-2. 如果用到新的腿型（`lstyle`），到每个角色的腿部函数里处理它。别忘了 `examples/` 里的示例角色。
+1. 在 `render/poses.py` 里加状态名（`NEW_STATES`；`STATES` 是它和 `OLD_STATES` 接起来的），
+   在 `build_poses()` 里加分支，返回这个状态的每一帧参数。
+2. 如果用到新的腿型（`lstyle`），到每个角色的腿部函数里处理它：猫、鸭、企鹅，别忘了
+   `examples/` 里的示例角色。
 3. 如果它是一个新的行为状态（会走路、会自己结束），还要在 `behavior/sim.py` 的状态机里加上；
    只是表情的话不用。
 
@@ -172,24 +189,30 @@ register(
 `IDLE_ACTIONS` 并在一起抽（现在是春节年味期的 `sweep`，由节日引擎给出），过了这段时间
 就抽不到了，不用改代码。
 
-剧情里的姿势（看书、点头、拥抱、打哈欠）又是另一回事：它们是 `behavior/sim.py` 在放剧情
-时往画面上盖的一层，放完这一步就收起来，和发呆小动作互不相干。
+小蝴蝶、飘雪这些「环境小物」，和圣诞帽、红围巾、小灯笼这些配饰的画法，都在
+`render/accessories.py`（配饰戴在哪儿、怎么加一种，见「节日」）。屏幕右上角的灯笼和
+左上角的福字贴不跟着角色走，是 `ui/decor_window.py` 另开的两个小窗口，画法在 `render/decor.py`。
 
-小蝴蝶、飘雪、圣诞帽、红围巾这些「环境小物」在 `render/accessories.py`。屏幕右上角的
-灯笼和左上角的福字贴不跟着角色走，是 `ui/decor_window.py` 另开的两个小窗口，
-画法在 `render/decor.py`。
+剧情里的姿势（看书、点头、拥抱、打哈欠、扫尘、伸懒腰、侧耳听）又是另一回事：它们是
+`behavior/sim.py` 在放剧情时往画面上盖的一层，放完这一步就收起来，和发呆小动作互不相干。
 
 **加一个新姿势要动哪里**，以「拥抱」为例：`render/poses.py` 里加状态和帧，帧里带上
 `reach`（前爪往前伸的程度）。`reach`、`gape`（嘴张开）、`sit`（坐着）这几个键是各角色
-自己的绘制函数处理的——猫在 `characters/cat.py`，鸭在 `characters/duck.py`，用模板捏的
-角色在 `render/template.py`——老姿势不带这些键，画出来和从前一样。手里的东西（小书、
-小扫帚）在 `render/compose.py` 的 `draw_prop` 里画，握点在 `render/parts.py` 的 `GRIP`。
-想让它点头、低头的时候帽子还贴在头上，给角色登记 `head_pivot`（头绕哪一点转）；
-不登记就只跟着上下挪。最后在 `behavior/story.py` 的 `STEP_KINDS` 和 `POSE_STEPS` 里登记，
-剧情文件才用得上这个 `do`。
+自己的绘制函数处理的——猫在 `characters/cat.py`，鸭在 `characters/duck.py`，企鹅在
+`characters/penguin.py`，用模板捏的角色在 `render/template.py`——老姿势不带这些键，画出来
+和从前一样。手里的东西（小书、小扫帚）在 `render/compose.py` 的 `draw_prop` 里画，握点在
+`render/parts.py` 的 `GRIP`。想让它点头、低头的时候帽子还贴在头上，给角色登记
+`head_pivot`（头绕哪一点转）；不登记就只跟着上下挪。最后在 `behavior/story.py` 的
+`STEP_KINDS` 和 `POSE_STEPS` 里登记，剧情文件才用得上这个 `do`。
+
+耳朵和嘴也是各角色自己画的：可选键 `ear`（-1 到 1，正数往外倒、负数往里立）决定耳朵
+倒向哪边，`munch`（0 到 1）是嚼东西时嘴一张一合。猫画的是两只耳朵，鸭和企鹅是头顶的
+呆毛（企鹅的翅尖也跟着抖），模板团子甩头顶的蝴蝶结，没有蝴蝶结就整个身子极轻地晃。
+嘴的优先级是 `gape` > `munch` > `flat` > `mouth`。
 
 发呆时的眼神跟随在 `render/gaze.py`：眼珠的偏移收成 3×3 个格子，中间那格就是原来的帧，
-所以发呆的每一帧只多出 8 个方向的版本，用到才渲染；缓存满 64 张就整个清掉重来。
+所以发呆的每一帧只多出 8 个方向的版本，用到才渲染；最多留 64 张（`GAZE_CACHE_MAX`），
+超了就把最久没看过的那个方向让出去。系统开了「减弱动态效果」时发呆不看鼠标。
 
 ## 资源包
 
@@ -256,8 +279,9 @@ packs/<包id>/
 - `id` 是形态 id（小写字母或数字，最多 16 个字符，存档里记的是它），不能和已有形态撞名。
 - `base` 是底形态，缺省用第一个；没写的键全部继承它。
 - `decor` 可选。猫猫有 `collar`（项圈）、`ear_bow`（耳根蝴蝶结）、`lashes`（睫毛）；
-  鸭鸭有 `neck_bow`、`head_bow`、`lashes`。写角色没有的装饰名会被忽略并记日志。
-- 目前支持这种玩法的是猫猫和鸭鸭；以后新内置角色会带上同样的口子。
+  鸭鸭有 `neck_bow`、`head_bow`、`lashes`；企鹅有 `scarf`（小围巾）、`head_bow`、`lashes`。
+  写角色没有的装饰名会被忽略并记日志。
+- 目前支持这种玩法的是猫猫、鸭鸭和企鹅（`packs.py` 的 `_VARIANT_TABLES`）。
 
 ### 覆盖台词
 
@@ -265,8 +289,9 @@ packs/<包id>/
 包里写了哪份语言，取词就用哪份；没写的语言自动落回内置方案——只翻译了中文的包
 不影响英文用户。切换界面语言立刻按新语言取词。
 
-能覆盖的是闲逛、落地、入睡、睡醒、主人回来这些「事件栏」，加上分时段的 `timed`、
-分心情的 `mood` 和退出道别的 `bye`，写法见下文「台词」。
+能覆盖的是闲逛、落地、入睡、睡醒、主人回来这些「事件栏」，加上「叫它过来」的 `come`、
+变身和换形态的 `morph` / `morph_variant`、分时段的 `timed`、分心情的 `mood`、分脾气的
+`personality`、投喂的 `feed` 和退出道别的 `bye`，写法见下文「台词」。
 
 ### 换叫声
 
@@ -344,7 +369,7 @@ packs/<包id>/
   装饰可选 `bow` 头顶蝴蝶结 / `lashes` / `collar`）；整个 `variants` 缺省时
   自动补一个和角色同名的形态。
 - `lines` 必须有 `zh` 段（它就是角色自带的中文台词）；有 `en` 段英文就跟着生效。
-  和事件栏并列的 `timed`、`mood`、`bye` 也认，写法同「台词」一节。
+  和事件栏并列的 `timed`、`mood`、`personality`、`feed`、`bye` 也认，写法同「台词」一节。
   台词的规矩见设计理念：一句不超过 14 个字，说具体的事，不催不怪不卖惨。
 - 想让它有叫声，在包里加 `sounds/<角色id>.wav` 或 `voices/<角色id>.json`；
   什么都不放就是一只安静的团子。
@@ -358,8 +383,10 @@ packs/<包id>/
 包是纯数据，加载器不执行任何代码。官方的在线包市场还没有做，也没有任何联网
 下载逻辑；`schema_version` 字段是为它预留的版本判断。想讨论方向，开 issue。
 
-包能改的只有上面四样。剧情、节日表、所有角色共用的兜底台词（`shared.json`）不随包走：
-它们只从随程序发布的资源目录里读，节日表另外可以放主目录（见「节日」）。
+包能改的只有上面四样。剧情、节日表、食物表、所有角色共用的兜底台词（`shared.json`）
+不随包走。剧情和 `shared.json` 只从随程序发布的资源目录里读；节日表和食物表另外可以放
+主目录（见「节日」和「投喂、收藏和心意卡」）。灯谜写在节日表里，所以主目录也能加；
+收藏的小东西、心意卡的文字、配饰写死在代码里，哪儿都改不了。
 
 ## 台词
 
@@ -398,10 +425,12 @@ packs/<包id>/
 | `greeting` | 启动时走进来的见面话（只有一句） | 必须 |
 | `idle` | 闲逛时自言自语的台词池 | 必须 |
 | `land` / `sleep` / `wake` / `owner_back` | 落地 / 入睡 / 睡醒 / 因为你回来而惊醒 | 必须 |
-| `come` / `morph` / `morph_variant` | 收到「过来」指令 / 变身成另一个角色（说新角色的话）/ 换形态 | 可选，空着不说话 |
+| `come` / `morph` / `morph_variant` | 收到「叫它过来」的指令 / 变身成另一个角色（说新角色的话）/ 换形态 | 可选，空着不说话 |
 | `bye` | 退出前回头说的道别 | 可选，空着用共用的那句 |
 | `timed` | 分时段的闲逛台词，`{标签: [台词, ...]}` | 可选，没配的标签用共用的那份 |
 | `mood` | 分心情的闲逛台词，`{心情名: [台词, ...]}` | 可选，没配的心情用共用的那份 |
+| `personality` | 分脾气的闲逛台词，`{偏向: [台词, ...]}`。偏向是 `clingy` 黏人、`independent` 独立、`lively` 活泼、`quiet` 安静、`tsundere` 傲娇、`direct` 直率 | 可选，没配的偏向用共用的那份 |
+| `feed` | 喂它吃的时候说的，`{爱吃程度: [台词, ...]}`，键是 `love` / `ok` / `no` / `full`（今天吃够了）；另有 `tsundere`、`direct` 两栏可选，是脾气把「还行」的那一口改了口味时说的（见「分脾气：`personality`」） | 可选，没配的用共用的那份 |
 
 ### 分时段：`[标签]` 写法和 `timed`
 
@@ -434,12 +463,30 @@ packs/<包id>/
 此刻有心情（不是 `calm`）的时候，它随口说话有四成概率说这种心情的一句，
 并且尽量不连着说同一句。`calm` 的台词平时不会专门去说。
 
+### 分脾气：`personality`
+
+脾气不是设定出来的，是处出来的：黏人↔独立、活泼↔安静、傲娇↔直率三根轴上的偏移，按你们
+每天怎么相处（聊了多少、摸了几回）慢慢变，一天结算一次，以周计（`behavior/personality.py`）。
+偏得明显的时候，它闲逛想说话有三成概率（`PetSim` 的 `TRAIT_LINE_CHANCE`）换成这种脾气的
+一句：角色自己的 `personality` 和 `shared.json` 的 `personality` 拼成一个池子，不够两句就不换。
+
+傲娇↔直率这一根还管着嘴（`Personality.taste`）：食物表上写 `ok` 的那几样，偏傲娇的时候
+咬一口就摇头，偏直率的时候吃得香；`love` 和 `no` 不变，那是它本来的口味。口味变了的那一口，
+先从 `feed` 一节的 `tsundere` / `direct` 两栏里挑一句（角色自己的和共用的拼成一个池子），
+没写就按这一口的口味说。另外两根轴不管嘴。
+
 ### 共用的兜底：`shared.json`
 
 `resources/lines/shared.json` 是所有角色共用的一份，一种语言一段，结构固定：
 
 - `timed`：角色没配的时段标签从这里取；
 - `mood`：角色没配的心情从这里取；
+- `personality`：角色没配的脾气偏向从这里取；
+- `feed`：喂它吃的时候说的，按爱吃程度分 `love` / `ok` / `no`，`full` 是今天吃够了，
+  `tsundere` / `direct` 是脾气改了口味的那一口说的（见「分脾气：`personality`」）；
+- `found`：叼着东西回来时说的那几句；
+- `riddle`：猜灯谜时说的，`right` / `wrong` 两栏；`wrong` 里的 `{answer}` 说的时候换成
+  对的那个；
 - `bond`：羁绊升到某一级时说的话。键是等级号（`"2"` 到 `"6"`），值是这一级的台词；
 - `bye`：退出道别，角色没配 `bye` 时用；
 - `care`：它主动关心你的那几句，按场合分段：`bedtime`（夜深了劝你睡）、`focus_end`
@@ -513,6 +560,7 @@ packs/<包id>/
 | `id`（章） | 章的 id，不能为空 |
 | `title`（章 / 片段） | 一句话，或者 `{"zh": "…", "en": "…"}`。片段的标题就是右键「回看故事」菜单里那一项 |
 | `items` | 这一章送得出的纪念物：`{id: {"emoji", "zh", "en"}}`。`zh`、`en` 至少写一个——只写图标的不算有名字，校验会报出来 |
+| `signal` | 章末留着悬念的那几天它偶尔的小动作：`{"after": 片段id, "until": 片段id, "hours": "17:00-20:00"}`。看过 `after` 那一段之后才有，看过 id 以 `until` 开头的任何一段（下一章）之后就停；`hours` 这几个钟点里它会侧耳听一会儿。只是画面，不说话，不改进度。三个键都要写 |
 | `beats` | 片段列表。一个片段都没有的文件当作没有这一章 |
 | `beats[].id` | 片段的 id。**所有章节里不能重复**：进度记的是它，回看也按它找 |
 | `beats[].trigger.moments` | 允许在哪些时刻开讲：`startup`、`return`、`rest`。不写就是三种都行 |
@@ -522,6 +570,9 @@ packs/<包id>/
 | `beats[].trigger.needs_flag` | 要先有过这个标记 |
 | `beats[].trigger.forbids_flag` | 有这个标记就不讲。两个互斥的分支各写一个 |
 | `beats[].trigger.festival` | 节日篇：只在这个节日（节日表里的 id）的档期内排。不写就是主线 |
+| `beats[].trigger.hours` | 只在一天里的这几个钟点开讲，写成 `"16:00-21:00"`。说的是钟点，不是日历 |
+| `beats[].trigger.min_level` | 羁绊到了这一级才讲 |
+| `beats[].recap` | 这一段讲了什么的一句话（中文不超过 14 个字）。你没看完就跳过去了，下一段开讲前它先补这一句 |
 | `beats[].scene` | 一串步骤，从上往下放。写坏的一步被跳过 |
 
 三种时刻都是你本来就会看它一眼的时候：`startup`（启动后走进来、到了老地方，歇三秒）、
@@ -542,7 +593,7 @@ packs/<包id>/
 | `edge` | 只给 `go_edge` 用：走到 `left` 还是 `right` 那一边，缺省 `right` |
 | `npc` | 配角的 id。现在只有 `snail` |
 | `give` | 这一步送你一件纪念物（`items` 里的 id）。已经有了就不重复送 |
-| `choices` | 最多两个选项，每个是 `{"id", "label", "flag", "reply"}`：点一个，它说 `reply` 那句、记下 `flag` 这个标记，接着往下放 |
+| `choices` | 最多三个选项，每个是 `{"id", "label", "flag", "reply"}`：点一个，它说 `reply` 那句、记下 `flag` 这个标记，接着往下放 |
 | `if_flag` | 有其中**任何一个**标记才做这一步。写一个字符串或字符串数组 |
 | `if_not_flag` | 有其中任何一个标记就跳过这一步 |
 
@@ -556,7 +607,7 @@ packs/<包id>/
 | `go_edge` | 一直走到屏幕的 `edge` 那一边（去接配角、送配角）。走到了就走下一步，走不到最多等 30 秒 |
 | `hop` | 小跳一下（落地不叫、不说落地台词） |
 | `hearts` | 冒五颗爱心 |
-| `read` / `nod` / `hug` / `yawn` / `sweep` / `stretch` | 摆一个姿势，停满 `hold`（至少 1.2 秒）。行为上还是站着 |
+| `read` / `nod` / `hug` / `yawn` / `sweep` / `stretch` / `listen` | 摆一个姿势（看书、点头、拥抱、打哈欠、扫尘、伸懒腰、侧耳听），停满 `hold`（至少 1.2 秒）。行为上还是站着 |
 | `npc_enter` / `npc_exit` | 配角上场、退场，要写 `npc`。配角开口前会自己上场 |
 
 放的时候守几条规矩，都来自设计理念：
@@ -570,6 +621,9 @@ packs/<包id>/
 - **不是你打断的，先搁下，不算看过。** 你开始专注、电脑睡了一觉（两拍之间隔了五分钟
   以上）、锁屏、换了界面语言、关掉节日模式时正在放的节日篇——这些时候没放完的那段
   以后会重新讲。
+- **跳过去的，下一段开头补一句。** 被你打断的那段算看过；它写了 `recap` 的话，下一段
+  开讲前先把这句补上（紧挨着的几段连着跳过，最多连着补三句），补过就不再翻旧账。
+  先搁下的那种不用补——它以后会从头讲。
 - **选项不勉强。** 停在选项上等你 45 秒，不选就当没问过，接着往下放，不记任何标记。
   选哪个都没有惩罚。回看的时候不出选项，台词按你当初的选择走。
 - **可以回看。** 右键菜单「回看故事」按片段重放，不动进度，想什么时候看都行。
@@ -582,6 +636,7 @@ packs/<包id>/
 「这件事发生过」用。
 
 进度存在存档的 `story` 段：`seen`（看过的片段 id）、`seen_at`（每段是哪天看的）、
+`skipped`（被打断算看过、还没补前情提要的那几段）、
 `flags`（标记和记下的时刻）、`choices`（每个片段你选了哪个）、`items`（拿到的纪念物）。
 说明见[隐私说明](PRIVACY.md)。
 
@@ -607,8 +662,9 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
 
 - 叙事红线：台词和选项里出现「对不起」「别丢下」「抛弃」「好孤单」这类让人愧疚的词，
   一条条列出来。词表是 `behavior/story.py` 的 `GUILT_WORDS`；
-- 不认识的字段（章节顶层、`trigger` 里、步骤里、纪念物里）——多半是拼错了；
-- 纪念物只有图标、没有名字。
+- 不认识的字段（章节顶层、`signal` 里、片段里、`trigger` 里、步骤里、纪念物里）——多半是拼错了；
+- 纪念物只有图标、没有名字；
+- 不认识的配角（`npc` 写了名单外的名字）。
 
 句子长短、引用对不对、配角在不在场上，两种模式都查。
 
@@ -616,7 +672,7 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
 ## 节日
 
 节日按日期触发，也是数据。内置的表在 `src/deskling/resources/festivals.json`，一共
-十四个条目：冬至、圣诞、元旦、腊八，再加春节的一串（年关的信、年味、团圆、除夕、
+十四个条目：冬至、圣诞、元旦、腊八、情人节，再加春节的一串（年关的信、年味、除夕、
 年夜饭、红包、跨年、拜年、迎财神、元宵）。
 
 **春节那几天的日期是按 2027 年的农历写的**（除夕 2 月 5 日、初一 2 月 6 日）。
@@ -665,14 +721,17 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
 | `name` | 名字，不写就用 id |
 | `start` / `end` | `月-日`，含两端。`start` 比 `end` 大就是跨年的区间（比如 12 月 30 日到 1 月 2 日） |
 | `lines` | `{"zh": [...], "en": [...]}`，见面时说的。要的语言没配回退中文 |
-| `accessory` | 配饰名：`santa_hat`（圣诞帽）或 `red_scarf`（红围巾）。写别的名字当作没有 |
-| `effect` | 环境效果：`snow`（窗口顶上那片雪）、`lantern`（屏幕右上角的灯笼）、`fu_sticker`（左上角的福字贴）。写别的名字当作没有。同一天几个节日各带一样，会一起挂出来 |
+| `accessory` | 戴在身上的配饰：`santa_hat`（圣诞帽）、`red_scarf`（红围巾）、`lantern`（头顶的小灯笼），或者配饰登记表里别的 id（见「加一种配饰」）。写别的名字当作没有。几个节日各带一样会一起戴上 |
+| `effect` | 屏幕上另挂的小物：`snow`（窗口顶上那片雪）、`lantern`（屏幕右上角的大红灯笼，和戴在头顶的小灯笼不是一件）、`fu_sticker`（左上角的福字贴）。写别的名字当作没有。同一天几个节日各带一样，会一起挂出来 |
 | `reaction` | 见面时的小动效：`hop`（蹦两下）、`hearts`、`dance`。一天只做一次 |
 | `daily` | `{"月-日": {"zh": "…", "en": "…"}}`：节日期间每天主动说一句，一天只说一次 |
 | `wish` / `wish_window` | 零点那一句，比如 `{"zh": "新年快乐", "en": "Happy New Year!"}`。`wish_window` 是它管用的钟点（`"00:00-06:00"`），不写就是整天。一年只说一次 |
 | `collect` | 年货：`[{"id", "zh", "en", "emoji", "label_zh", "label_en"}, …]`，`zh` / `en` 是置办时它说的话，`emoji` 和 `label_*` 是它摆在口袋里的样子 |
 | `gifts` | 红包里的东西，写法和 `collect` 一样 |
 | `feed` | 投喂菜单：`{"吃的id": {"zh", "en", "label_zh", "label_en"}}`，`zh` / `en` 是喂它时它说的话 |
+| `riddles` | 灯谜：`[{"q": …, "options": […], "answer": 1}, …]`。`q` 和每个选项是字符串或 `{"zh", "en"}`，`answer` 是对的那个选项的下标（从 0 数）。选项不足两个、下标不对的那条跳过 |
+| `reward` | 猜对灯谜给的小东西，写法和 `collect` 的一项一样（`zh` / `en` 是它递给你时说的话）。整个节日只给一次，拿过之后再猜对只是夸夸你 |
+| `card` | `true`：这一天它递给你一张心意卡（见「投喂、收藏和心意卡」），一天只给一次 |
 | `_` 开头的键 | 注释，随便写 |
 
 **想自己定**：在主目录放一份 `festivals.json`，结构一样。内置的表在前，你这份按 `id`
@@ -680,24 +739,49 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
 `accessory` 和 `effect` 写 `null`），不在内置表里的 id 就是新加的。日期每年要人工核对一遍，
 尤其是农历的节日。主目录的表只在启动时读，改完要重启。
 
+灯谜长这样（内置的元宵节摘了一条，略去英文）：
+
+```json
+{
+  "id": "lantern_festival", "name": "元宵", "start": "02-20", "end": "02-20",
+  "accessory": "lantern", "effect": "lantern",
+  "riddles": [
+    {"q": "白天睡夜里醒，程序员老朋友",
+     "options": ["咖啡", "熬夜", "鼠标"], "answer": 1}
+  ],
+  "reward": {"id": "lantern_charm", "zh": "小灯笼拿好，你猜对了", "emoji": "🏮",
+             "label_zh": "小灯笼"}
+}
+```
+
 **到了日子会发生什么**：
 
 - **见面那一句。** 启动那天要是正过着节，走进来时的见面话换成这个节日的第一句
-  （按界面语言取）。同一天几个节日，说排在前面那个的；这一句一天只说一次，
-  同一天重启不会再说。
+  （按界面语言取）。同一天几个节日，说档期最短的那个的，和配饰是同一条规则
+  （除夕落在年味期里，说的是除夕自己那句）；档期一样长，说排在前面那个的。
+  这一句一天只说一次，同一天重启不会再说。
 - **每天一句。** 带 `daily` 的节日，那几天里每天主动说一句（每 20 秒看一次有没有该说的）。
   带 `wish` 的，在 `wish_window` 里说零点那一句，一年只说一次；说过了，当天的 `daily`
   就不再说。
 - **小动效。** 带 `reaction` 的节日，看到它在闲着就做一下，一天只做一次。它正忙
   （睡着、放剧情、专注里、免打扰时段）就先留着，空下来再补，不会白白错过。
-- **戴配饰、挂小物。** 窗口每 30 秒看一次日期，跨过零点不用重启。配饰要角色登记了
-  `hat_anchor` 才戴得上。灯笼、福字贴是屏幕角上另外两个小窗口，和桌宠的窗口互不相干。
+- **戴配饰、挂小物。** 窗口每 30 秒看一次日期，跨过零点不用重启。配饰落在角色登记的
+  头顶上（没登记 `hat_anchor` 的角色在窗口里不戴，见「加一只宠物」）。同一天几个节日各带一样，
+  会一起戴上；挤在同一个位置的（帽子和头顶的小灯笼都在头上）留层级高的那件。
+  这几天同一个位置上主人自己挑的先收着，过完节还在（见「配饰：主人挑的」）。
+  灯笼、福字贴是屏幕角上另外两个小窗口，和桌宠的窗口互不相干。
 - **年货和红包。** 带着年货（`collect`）的节日活跃的那段时间，每天第一次和它互动
   （聊天或摸头）置办一样；带着 `gifts` 的节日活跃时，每天第一次摸头拆一个红包。
   攒到的东西列在右键菜单「它的小口袋」里，纯装饰，攒不齐没有任何损失。
   同一段日子里发呆时还会多一个小动作：拿小扫帚扫尘。
 - **年夜饭。** 带着 `feed` 的节日活跃时，右键菜单多一个「喂它吃年夜饭」，点一样它说
   一句、冒几颗爱心。它在专注里看书、睡着、放着剧情时不接这一口。
+- **猜灯谜。** 带 `riddles` 的节日那天，右键菜单多一个「猜灯谜」：点一下它侧耳听，出一道
+  选择题。猜对了给你 `reward`（冒出那样小东西，说它自带的那一句；今天已经拿过就只是
+  夸夸你），猜错了它把对的答案告诉你。等你 45 秒，不答就当没问过；同一条一天只问一次。
+  免打扰时段不出现。
+- **心意卡。** 带 `card` 的节日那天，它挑一个不打扰的时候递给你一张心意卡（每 20 秒
+  看一次该不该递），一天只给一次；右键菜单里也留着入口。
 - **节日篇。** 剧情片段的 `trigger.festival` 写了这个节日的 id，就只在这段时间排
   （见「剧情」）。
 - 你第一次在节日里用它的那天，记一笔里程碑 `first_festival`（存进羁绊那一段）。
@@ -706,15 +790,51 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
 重复说、重复发。关掉设置的「节日彩蛋」（`behavior.festivals_enabled`）之后，这些全都没有，
 改了立刻生效；正在放的节日篇先搁下，不算看过。
 
-**加一种配饰或效果**（要写代码）：节日表里写的名字要在 `behavior/festivals.py` 的
-`ACCESSORIES` / `EFFECTS` / `REACTIONS` 名单里才会生效。
+**加一种配饰**（要写代码）只动两处，角色和窗口都不用改：
 
-- **配饰**画在 `render/accessories.py`：加一个 `draw_xxx(p, ax, ay)` 并在 `draw_accessory`
-  里按名字分派，`ax`、`ay` 是角色的 `hat_anchor`。戴在头上的（要跟着点头、低头一起动）
-  把名字加进 `HEAD_WORN`。围在脖子上的得给每个角色在 `_SCARVES` 里量好尺寸——
-  围巾带压住哪儿、垂下来的一截从哪儿接出来，每个角色都不一样，没有通用算法。
-  画布在头顶上方只留了二十来个像素，竖得太高的东西会被裁掉。改完 `make preview`：
-  对照图末尾有每个角色戴配饰的那一行。
+1. 登记表 `characters/accessories.py` 里 `register()` 一条 `Accessory`：戴在哪个位置
+   （`slot`）、层级（`z`，大的画在上面）、跟不跟着头动（`follow`：`FOLLOW_HEAD` 跟着头
+   点头、低头；`FOLLOW_NECK` 只在头低下去时跟着挪一部分；`FOLLOW_NONE` 钉在画布上）、
+   中英文名字，还有每个角色怎么戴（`fits` 按角色 id 写 `Fit`，`default` 给没登记的角色）。
+2. 画法写在 `render/accessories.py`：一个函数 `draw(p, ax, ay, params)`，`register_painter`
+   按配饰 id 登记进去。`(ax, ay)` 是它在这个角色身上的落点，`params` 是登记表里这个角色
+   的尺寸（没登记就是空的，递给画法是 `None`）。返回画没画。
+
+```python
+from deskling.characters import accessories as registry
+from deskling.characters.accessories import FOLLOW_HEAD, SLOT_HEAD, Accessory
+from deskling.render import accessories
+
+
+def draw_flower(p, ax, ay, params):  # 画在落点 (ax, ay) 上
+    ...
+    return True
+
+
+accessories.register_painter("flower", draw_flower)
+registry.register(
+    Accessory(id="flower", slot=SLOT_HEAD, z=20, follow=FOLLOW_HEAD, zh="小花", en="Flower")
+)
+```
+
+节日表里的 `accessory` 写它的 id，那几天它就戴着。平时主人能不能在衣柜里挑，看
+`festival_only`（小灯笼是节日专属的，不进衣柜）。同一个位置只能戴一件，层级高的留下
+（一样高留 id 靠后的）。
+落点默认是角色登记的 `hat_anchor` 加 `Fit.offset`；连头顶都没登记的角色，直接调 `draw_pet`
+时由渲染时量轮廓兜底（窗口里那批帧不给它画，见「加一只宠物」）。画布在头顶上方只有
+二十来个像素，竖得太高的东西会被裁掉。围巾那种每个角色
+尺寸都不一样的，给 `fits` 按角色写；想给没登记的角色估一份，给画法配上
+`guess(shape, ax, ay)`。趴着睡觉的帧默认不戴，要戴就把 `worn_lying` 设成 `True`。
+改完 `make preview`：对照图末尾有每个角色戴配饰的那一行。
+
+节日表和别的代码只认登记过的配饰：`behavior/festivals.py` 的 `ACCESSORIES` 里是内置的
+三个名字，自己加的不用往那儿写。登记表本身不依赖 Qt，可它所在的 `deskling.characters`
+包一导入就把角色的绘制代码、连着 PySide6 一起带进来，所以行为层不在模块顶层导入它
+（节日表只问「登记表加载了没有」，见 `festivals.drawable`）。
+
+**加一种环境效果或小动效**（要写代码）：节日表里写的名字要在 `behavior/festivals.py` 的
+`EFFECTS` / `REACTIONS` 名单里才会生效。
+
 - **环境效果**里，`snow` 由 `ui/pet_window.py` 在桌宠窗口里画。别的名字交给
   `ui/decor_window.py`：屏幕角上的一件小物一个窗口，`PetWindow.decor_for` 按名字挑窗口，
   画法在 `render/decor.py`（灯笼、蜗牛都在这个文件里）。加新的效果要在
@@ -722,6 +842,49 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
   的时候，灯笼不摆、光晕不呼吸，但还是亮着。
 - **小动效**（`REACTIONS`）在 `behavior/sim.py` 的 `festival_reaction` 里，本质是让它
   执行一个指令：`hop` 是跳两下，别的名字原样当指令交给它。加一种小动效等于加一个指令。
+
+
+## 配饰：主人挑的
+
+除了节日给它戴的，主人平时也能给它打扮。「给它打扮」的衣柜是 `ui/wardrobe.py` 的
+`WardrobeDialog`：能挑的就是登记表里不是 `festival_only` 的那几件，按戴的位置分组，
+每一格是它戴着这一件的样子。窗口不认识 sim，只靠几个回调（`wear`、`take_off`、`outfit`、
+`look`、`festival`），在 `app.py` 里接上 sim 和节日表；回调出了错只记日志、在窗口底下
+说一句。
+
+- `PetSim.wear(slot, accessory_id)` / `PetSim.take_off(slot)` 记下主人想让它戴什么，读出来
+  是 `PetSim.outfit`（`{位置: 配饰 id}` 的拷贝）。它们只记这一本账，不碰状态机和随机流；
+  挑不动（不认识、不是戴在这个位置的、节日专属的、本来就戴着）返回 `False`，什么都不变。
+  换了发 `pet.outfit_changed`。
+- 此刻身上实际戴着的，是节日要它戴的（`FestivalEngine.accessories(now)`）加上主人挑的：
+  `characters/accessories.py` 的 `dress(festival, outfit)` 算好了，同一个位置节日优先。
+  画面拿它的结果去画（`render/compose.py` 的 `draw_pet(..., accessories=...)`，老的
+  `accessory=` 只认一件，照旧能用）。
+- 存档里是 `outfit` 一段（比如 `{"head": "santa_hat"}`），没有就不写；读的时候不认识的
+  条目丢掉。`PetSim(..., outfit=...)` 可以把存档里的那一段直接递进去。
+
+
+## 投喂、收藏和心意卡
+
+这三样资源包都带不了：吃的和节日菜能在主目录的表里改，小东西和心意卡的文字写死在代码里。
+
+- **吃的**在 `src/deskling/resources/foods.json`：顶层按角色 id 分节，每样是
+  `{吃的id: {"emoji", "zh", "en", "like"}}`，`like` 是它爱不爱吃（`love` / `ok` / `no`），
+  其中 `ok` 的那几样看它最近的脾气（见「分脾气：`personality`」）。
+  `_shared` 一节是大家都吃的，别的 `_` 开头的键是注释。右键菜单的「喂它吃点东西」只列这个
+  角色自己的那几样；资源包带来的角色没有自己的表，就列大家都吃的。想在主目录放一份
+  `foods.json`：内置的表在前，你这份按角色、按吃的覆盖。节日菜（年夜饭的鱼、元宵的汤圆）
+  不写在这儿，写在节日表的 `feed` 里。它没有饥饿值，喂它是逗它：一天最多喂六口
+  （`PetSim.FEED_MAX_A_DAY`）。
+- **收藏的小东西**是它闲着时叼回来的：虫子、落叶、纽扣、回形针、糖、羽毛、硬币、弹簧、
+  贴纸、玻璃珠、花生、旧邮票，一共十二件，写死在 `behavior/collection.py` 的 `ITEMS` 里
+  （每件是 `Trinket(id, emoji, zh, en, note_zh, note_en)`）。一天最多叼一件，没叼过的优先；
+  攒到的记在存档的 `collection` 段，右键菜单「它的收藏册」翻着看。没有集齐奖励，也没有
+  限时。猜灯谜赢来的东西也列在收藏册里。
+- **心意卡**是它写给你的一张小卡片，文字在 `behavior/cards.py` 的 `valentine_card`：
+  每一行都从本地的记录里来（领养那天、在一起几天、它记住的你说过的话），记录里没有的
+  就不写。哪一天给由节日表的 `card` 决定（内置的是情人节）。文字写死在代码里，
+  主目录和资源包都覆盖不了。
 
 
 ## 数值都在哪
@@ -757,17 +920,48 @@ python scripts/story_check.py --no-strict 路径/章节.json  # 不管叙事红�
 - **行为层的零碎**在 `behavior/sim.py` 的类常量：剧情里的选项等多久（`CHOICE_WAIT_SEC`，
   45 秒）、两拍之间隔多久算电脑睡了一觉（`SCENE_MAX_GAP_SEC`，五分钟）、迎接时停在
   鼠标旁边多远（`RETURN_BESIDE_PX`）、两次提起你说过的事至少隔多久
-  （`MEMORY_RECALL_COOLDOWN`，三小时）。
+  （`MEMORY_RECALL_COOLDOWN`，三小时）、叼东西回来（`FETCH_*`：发着呆时隔 12 秒看一次，
+  每次有 5% 的把握，一件都还没有时头一件容易三倍；刚露面的四分钟内不叼，叼回来给你看
+  3.6 秒）、章末的悬念（`SIGNAL_*`：上一章留了尾巴的那几天，每次看有三成半的把握朝屏幕
+  那边侧耳听 3.2 秒，一天最多三次，两次至少隔半小时）、脾气台词的概率
+  （`TRAIT_LINE_CHANCE`，三成）、吃一口的工夫和一天最多几口（`FEED_SEC`、`FEED_MAX_A_DAY`）。
+- **脾气怎么变**在 `behavior/personality.py`：偏移最多到哪儿（`MAX_OFFSET`）、几天算处出来
+  （`TIME_CONSTANT_DAYS`，七天）、偏过多少才看得出来（`CLEAR_AT`）、安静的时候咽下多少话
+  （`HOLD_BACK`）、活泼的时候主动找你的事容易多少（`BOOST`）；傲娇↔直率那一根怎么改它的
+  口味（`taste`，只动「还行」的那一档）。一天里陪满 `MIN_DAY_SECONDS`
+  （20 分钟）才算相处过的一天。
+
+### 自己起一个 `PetSim`
+
+行为层不依赖 Qt，测试和轨迹脚本都是直接构造它：
+
+```python
+PetSim(character=None, variant=None, muted=False, *, config=None, linebook=None,
+       sink=None, bus=None, rng=random, clock=time.time, bond=None, mood=None,
+       stats=None, story=None, reduced_motion=False, respond=None, memory=None,
+       festivals=None, personality=None, collection=None, foods=None, outfit=None)
+```
+
+什么都不递也能跑，其余的都按默认值自己建；`rng` 和 `clock` 换掉就能复现一段轨迹。
+sink 可以不递（不递就是不出声）；递了的话要有 `say(text)`、`call()`、`purr(level)` 三个方法，
+这一轮没有新增的。想让外面的代码知道它的一举一动，递一个 `EventBus` 给 `bus`
+（见「监听它的举动」）。
+隐私中心删了哪几类数据，把类别递给 `forget_data(categories)`，内存里那一份跟着清掉：认
+`bond`、`mood`、`stats`、`story`、`respond`、`memory`、`festivals`、`personality`、
+`collection`；对话记录、日志、缓存不归它管，递进来直接跳过。
 
 ## 叫声
 
-猫和鸭自带真实录音，其他内置角色的叫声由代码合成。找一个角色的叫声，依次看：
+猫和鸭自带真实录音，其他内置角色（现在是企鹅）的叫声由代码合成。找一个角色的叫声，依次看：
 
-1. **用户自己的录音**：主目录下 `sounds/<角色id>.wav`。
-2. **随程序发布的录音**：`src/deskling/resources/sounds/<角色id>.wav`（猫、鸭在这里）。
-3. **合成**：`audio/synth.py` 里登记的配方。
+1. **用户自己的录音**：主目录下 `sounds/<角色id>.wav`（想给企鹅换一段录音，就放
+   `sounds/penguin.wav`）。
+2. **资源包的录音**：`packs/<包id>/sounds/<角色id>.wav`。
+3. **随程序发布的录音**：`src/deskling/resources/sounds/<角色id>.wav`（猫、鸭在这里）。
+4. **合成**：`audio/synth.py` 里登记的配方（合成过一次的缓存在主目录 `cache/sounds/` 里，
+   下回直接放缓存）。
 
-呼噜声也走这三步，只是音色 id 有四个：`purr`（轻）、`purr_mid`（中）、`purr_loud`（响）、
+呼噜声也走这几步，只是音色 id 有四个：`purr`（轻）、`purr_mid`（中）、`purr_loud`（响）、
 `purr_fade`（松手以后越来越轻的那段尾音）。想换成自己录的，往主目录 `sounds/` 里放
 `purr.wav`、`purr_mid.wav`、`purr_loud.wav`。只放 `purr.wav` 的话，摸久了切到中档、
 响档时听到的还是合成的。
@@ -797,7 +991,8 @@ synth.register_voice(
 )
 ```
 
-猫猫和鸭鸭的配方就在 `audio/synth.py` 里，照着调最省事。
+猫猫、鸭鸭、企鹅的配方就在 `audio/synth.py` 里（`CAT_MEOW`、`DUCK_QUACK`、`PENGUIN_SQUINK`），
+照着调最省事。
 
 ### 自己写采样
 
@@ -825,13 +1020,20 @@ synth.register_recipe("mochi", _chirp)
 - **人设**：角色文件里的 `persona` 和 `catchphrase` 会被拼进对话的系统提示词
   和每日台词的生成提示词（`ai/chat.py`、`ai/daily_lines.py`）。每次提问时还会
   带上它此刻的处境（`app.py` 的 `_chat_context`）：该怎么称呼你（你告诉过它名字，
-  就是你的名字；没告诉过，按羁绊阶段用一句固定的称呼）、现在是什么心情、
-  它记得的你说过的事（`behavior/memory.py` 的 `prompt_context`：名字，加上最近
+  就是你的名字；没告诉过，按羁绊阶段用一句固定的称呼）、现在是什么心情、最近显出来的
+  脾气（`behavior/personality.py` 的 `prompt`，偏向不明显就不带）、在一起几天到了哪个
+  阶段、它记得的你说过的事（`behavior/memory.py` 的 `prompt_context`：名字，加上最近
   8 条喜好和要做的事）。这几样是程序自己拼的，角色文件里不用写。
   记忆是原样发给模型服务商的，所以往提示词里多加一样东西之前先想清楚，
   并在[隐私说明](PRIVACY.md)里写明。
 - **服务商**：任何 OpenAI 兼容的 `chat/completions` 接口。在设置窗口的「AI 对话」里
-  填接口地址和模型，或者改 `config.json` 的 `ai` 段。参数和排错见 [配置说明](CONFIGURATION.md)。
+  选预设或者填接口地址和模型，或者改 `config.json` 的 `ai` 段。预设表在 `ai/providers.py`
+  的 `PROVIDERS`（智谱、DeepSeek、月之暗面、通义千问、OpenAI、Ollama、LM Studio；最后
+  两家是本地的，Key 可以不填）。地址和模型名以各家文档为准，预设里的没有联网核对过。
+  参数和排错见 [配置说明](CONFIGURATION.md)。
+- **对话记录**：每个角色一份，存在主目录的 `chat-history.json`（`ai/history.py`），每个
+  角色最多留最近 100 条，单条最多 500 个字。启动时（换了角色也是）把这个角色最近三天里
+  的最后 12 条载回来当上下文，接着聊。它和记忆一样会发给模型服务商；隐私中心可以清空。
 - 只有智谱的接口会自动带上 `thinking: {"type": "disabled"}`。别家需要特殊字段的话，
   在配置里写 `ai.extra_body`，它原样合并进请求体。
 - 需要写代码适配的服务商（签名、流式之外的协议）目前没有扩展位，提 issue 讨论。
@@ -853,6 +1055,7 @@ synth.register_recipe("mochi", _chirp)
 | `pet.character_changed` | `character` | 换了角色 |
 | `pet.variant_changed` | `variant` | 换了形态 |
 | `pet.mute_changed` | `muted` | 静音开关 |
+| `pet.outfit_changed` | `slot`（位置）、`accessory`（配饰 id，摘掉是 `None`） | 你给它戴上或摘下一件配饰（主人挑的那一身，节日自己戴的不发） |
 | `pet.owner_back` | | 因为你回来而惊醒（它是因为你离开才睡下的） |
 | `pet.owner_returned` | `away_sec`（离开了多久）、`tier`（`short` / `medium` / `long` / `day`） | 它发觉你走开过（20 秒以上）又回来了；关掉「回来时迎上来」也照发 |
 | `pet.purr_started` | `streak`（一分钟里连着摸到第几次，最多 6） | 开始打呼噜 |
@@ -864,10 +1067,12 @@ synth.register_recipe("mochi", _chirp)
 | `pet.story_started` | `beat`（片段 id）、`replay` | 开始放一段剧情，回看也算 |
 | `pet.story_ended` | `beat`、`replay`、`skipped`（是不是被打断的） | 一段剧情放完，或者被你打断 |
 | `pet.story_cancelled` | `beat` | 一段剧情先搁下了：不算看过，以后还会放 |
-| `pet.choices` | `beat`、`options`（`[(id, 文字), …]`）、`timeout`（等几秒） | 剧情停在选项上等你点 |
+| `pet.choices` | `beat`、`options`（`[(id, 文字), …]`）、`timeout`（等几秒） | 剧情停在选项上等你点；猜灯谜也算，这时 `beat` 是 `riddle` |
 | `pet.choice_made` | `beat`、`choice`（选了哪个）、`flag`（记下的标记，可能是空的） | 你点了一个选项 |
 | `pet.npc` | `npc`（配角 id）、`on`（上场还是退场） | 配角上场、退场 |
 | `pet.item_given` | `item`（纪念物 id） | 它送了你一件纪念物 |
+| `pet.item_found` | `item`（小东西的 id）、`emoji`、`label`（它叫这个名字） | 它叼回来一件小东西，或者你猜对灯谜赢来一样 |
+| `pet.riddle_ended` | `festival`（节日 id）、`answered`（你答没答） | 灯谜到此为止：答完了、到点了、被别的事打断 |
 | `pet.clock_shifted` | `seconds`（时针往回跳了多少秒，负数） | 系统时间被往回拨了 |
 | `pet.bond_level_up` | `level`（新等级，1–6）、`name`（这一级的中文名） | 羁绊升了一级 |
 | `owner.context_changed` | `state`、`slot`、`late_night`、`idle_sec` | 你的状态变了，见下 |
@@ -923,7 +1128,7 @@ off()  # 取消订阅
 
 ## 适配新系统
 
-在 `platform/` 下加一个模块，提供下面这十六个函数，再到 `core/paths.py` 的 `system()` 和
+在 `platform/` 下加一个模块，提供下面这十九个函数，再到 `core/paths.py` 的 `system()` 和
 `platform/__init__.py` 的 `_SYSTEM_TO_NAME` 里登记，并把函数名补进
 `tests/test_platform.py` 的 `BACKEND_API`：
 
@@ -943,19 +1148,44 @@ off()  # 取消订阅
 | `autostart_supported()` | 这个系统能不能设置开机自启 | 返回 `False` |
 | `autostart_enabled()` | 现在是不是开机自启 | 返回 `False` |
 | `set_autostart(enabled)` | 打开或关掉开机自启；成功返回 `None`，失败返回一句说明 | 返回说明 |
-| `reduce_motion_enabled()` | 系统开了「减弱动态效果」吗。开着时界面动效只留淡入淡出 | 返回 `False` |
+| `reduce_motion_enabled()` | 系统开了「减弱动态效果」吗。开着时界面动效只留淡入淡出，桌宠不压扁、眼珠不跟、耳朵不动。要问得快：主窗口每 20 秒问一遍，运行中改了这个开关不用重启 | 返回 `False` |
 | `preferred_language()` | 系统界面语言，如 `"zh-Hans-CN"`，给「跟随系统」用 | 返回空串，由 `core/i18n.py` 自己兜底 |
+| `hotkey_supported()` | 这个系统能不能登记全局快捷键 | 返回 `False` |
+| `hotkey_register(key, mods, handler)` | 登记一个组合键，被按下时调无参的 `handler()`。成功返回 `None`，失败返回原因码 | 返回 `"unsupported"` |
+| `hotkey_unregister(key, mods)` | 注销；没登记过也静默 | 不抛异常就行 |
+
+全局快捷键有三个约定，照着写才接得上 `ui/hotkeys.py`：
+
+- `key` 是统一键码：字母和数字用大写 ASCII 码（`ord("A")` 到 `ord("Z")`、`ord("0")` 到
+  `ord("9")`），功能键是 300 加序号（F1 是 301，一直到 F12），空格是 32。`mods` 是统一
+  修饰键位掩码：Ctrl=1、Alt（macOS 的 Option）=2、Shift=4、Cmd / Win=8。后端自己翻译成
+  系统的虚拟键码和修饰键标志。
+- 失败的原因码只有三个：`"unsupported"`（这个系统做不到）、`"conflict"`（组合键已经占了：
+  自己重复登记的都会报；被别的程序占了的只有 Windows 报得出来，macOS 查不出来，照样
+  登记成功）、`"error"`。三个函数都不抛异常。
+- `handler` **可能在任意线程被调**，上层负责转回主线程（macOS 上按设计在主线程，Windows 上
+  在一条后台接收线程上）。只登记用户自己在设置里写的那几个组合键，不装全局键盘钩子，
+  也不记录、不打印任何按键。不带 Ctrl / Alt / Cmd 的裸键各后端都不登记（会把正常打字吞掉）。
+
+这一路是怎么接起来的：动作和组合键的写法在 `ui/hotkeys.py`（现在有三个动作：`come` 叫它过来、
+`pat` 摸一下、`chat` 和它聊天），`app.py` 的 `_apply_hotkeys` 按设置登记，`HotkeyManager` 把按下
+转成 `triggered` 信号回到主线程，再由 `_on_hotkey` 分派。开关默认是关的，一个也不登记。
 
 三个内置后端各自验证到什么程度，照实说：
 
 - **macOS**：呼噜声的循环播放、音量（`afplay -v`）、锁屏和息屏检测都在真机上试过。
   锁屏只试到「锁着」这一头；亮屏没锁时算没锁，只有测试里的对照，还没在真机上复核。
+  全局快捷键只在 macOS 上试过登记、冲突、注销，以及按下后派发到回调；真的按键没有按过。
+  「减弱动态效果」的开关在真机上读到过「关着」这一头；开着的那一头、运行中把它打开，
+  只有替身的测试。
 - **Windows**：循环播放靠 winsound，音量用 `waveOutSetVolume`，锁屏问的是终端服务的
-  会话标志。都是照文档写的，只过了 CI，没有经过真机检验。
+  会话标志，「减弱动态效果」问的是 `SPI_GETCLIENTAREAANIMATION`。都是照文档写的，
+  只过了 CI，没有经过真机检验。全局快捷键（`RegisterHotKey`）只有假后端的测试。
 - **Linux**：音量只有 `paplay`、`canberra-gtk-play`、`ffplay` 这几个播放器吃这个参数，
   `aplay` 不认，照原声放；读不到锁屏，一律当作没锁；息屏读的是 X11 的 DPMS，Wayland 下
   读不到。都没在真实桌面上验证过。macOS 和 Linux 的播放器自己不会循环，
-  所以都是「一段长录音撑着」。
+  所以都是「一段长录音撑着」。全局快捷键不支持，设置里照实说用不了；
+  没有跨桌面的「减弱动态效果」开关，一律当没开。
 
 锁屏和息屏是隐私上最敏感的两个函数：只许回答「是 / 否」。系统接口顺带返回的别的信息
 （会话里的用户名、域名）不读、不记、不写日志；问不出来或出了错一律返回 `False`。

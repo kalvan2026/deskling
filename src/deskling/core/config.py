@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Mapping, Optional
 
+from deskling.ai import providers
 from deskling.core import paths
 
 log = logging.getLogger(__name__)
@@ -29,13 +30,18 @@ ENV_API_KEY = "DESKLING_API_KEY"
 ENV_API_BASE = "DESKLING_API_BASE"
 ENV_MODEL = "DESKLING_MODEL"
 
+DEFAULT_PROVIDER = "zhipu"  # 默认那家服务商（预设表见 ai/providers.py）
 DEFAULT_API_BASE = "https://open.bigmodel.cn/api/paas/v4/chat/completions"
 DEFAULT_MODEL = "glm-4-flash"
+
+# 气泡字号的三档：小、中、大（设置里选）。数值见 ui/fonts.py
+TEXT_SIZES = ("s", "m", "l")
 
 # 已认识的配置项。多出来的键会记进 AppConfig.warnings，方便发现拼写错误。
 KNOWN_KEYS = {
     "ai": {
         "enabled",
+        "provider",
         "api_base",
         "model",
         "api_key",
@@ -62,7 +68,8 @@ KNOWN_KEYS = {
         "memory_enabled",
     },
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
-    "ui": {"language"},
+    "ui": {"language", "text_size", "high_contrast"},
+    "hotkeys": {"enabled", "come", "pat", "chat"},
     "update": {"auto_check"},
     "packs": {"enabled"},
     "sound": {"volume"},
@@ -132,6 +139,8 @@ def _int(value: Any, default: int, lo: int, hi: int) -> int:
 @dataclass(frozen=True)
 class AIConfig:
     enabled: bool = True
+    # 哪家服务商（ai/providers.py 里的预设 id）。只认 provider、不写地址时用预设的地址和模型
+    provider: str = DEFAULT_PROVIDER
     api_base: str = DEFAULT_API_BASE
     model: str = DEFAULT_MODEL
     api_key: str = ""
@@ -151,8 +160,16 @@ class AIConfig:
 
     @property
     def configured(self) -> bool:
-        """能不能调 AI：开着、且 Key 看起来是真的。"""
-        return self.enabled and not is_placeholder(self.api_key)
+        """能不能调 AI：开着，且 Key 看起来是真的。地址指向本机（Ollama、LM Studio
+        这类本地模型）时不用 Key：请求不出这台电脑。"""
+        return self.enabled and (
+            providers.is_local(self.api_base) or not is_placeholder(self.api_key)
+        )
+
+    @property
+    def local(self) -> bool:
+        """模型跑在这台电脑上：对话不联网。"""
+        return providers.is_local(self.api_base)
 
     @property
     def effective_max_tokens(self) -> int:
@@ -211,9 +228,23 @@ class SleepConfig:
 
 @dataclass(frozen=True)
 class UIConfig:
-    """界面偏好。language: auto 跟随系统，或 "zh" / "en"。"""
+    """界面偏好。language: auto 跟随系统，或 "zh" / "en"。
+    text_size 是气泡字号的三档（s / m / l），high_contrast 是高对比气泡。"""
 
     language: str = "auto"
+    text_size: str = "m"
+    high_contrast: bool = False
+
+
+@dataclass(frozen=True)
+class HotkeysConfig:
+    """全局快捷键：召唤、摸一下、对话。默认关着——登记全局组合键会一直占着它，
+    别的程序就用不了这个组合了，用户打开开关才登记。空串表示这个动作不设快捷键。"""
+
+    enabled: bool = False
+    come: str = "Ctrl+Alt+Shift+D"
+    pat: str = "Ctrl+Alt+Shift+P"
+    chat: str = "Ctrl+Alt+Shift+C"
 
 
 @dataclass(frozen=True)
@@ -244,6 +275,7 @@ class AppConfig:
     packs: PacksConfig = field(default_factory=PacksConfig)
     sound: SoundConfig = field(default_factory=SoundConfig)
     pomodoro: PomodoroConfig = field(default_factory=PomodoroConfig)
+    hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
     source: str = "<defaults>"  # 配置文件路径；没找到文件时是 <defaults>
     warnings: tuple = ()  # 加载时发现的问题
 
@@ -275,6 +307,7 @@ def settings_values(cfg: AppConfig) -> dict:
             "memory_enabled": cfg.behavior.memory_enabled,
         },
         "ai": {
+            "provider": cfg.ai.provider,
             "api_base": cfg.ai.api_base,
             "model": cfg.ai.model,
             "reply_max_chars": cfg.ai.reply_max_chars,
@@ -283,6 +316,14 @@ def settings_values(cfg: AppConfig) -> dict:
         },
         "ui": {
             "language": cfg.ui.language,
+            "text_size": cfg.ui.text_size,
+            "high_contrast": cfg.ui.high_contrast,
+        },
+        "hotkeys": {
+            "enabled": cfg.hotkeys.enabled,
+            "come": cfg.hotkeys.come,
+            "pat": cfg.hotkeys.pat,
+            "chat": cfg.hotkeys.chat,
         },
         "update": {
             "auto_check": cfg.update.auto_check,
@@ -372,7 +413,34 @@ def _pomodoro_config(raw: Mapping) -> PomodoroConfig:
 def _ui_config(raw: Mapping) -> UIConfig:
     sec = _section(raw, "ui")
     language = str(sec.get("language") or "auto").strip().lower()
-    return UIConfig(language=language or "auto")
+    size = str(sec.get("text_size") or "m").strip().lower()
+    return UIConfig(
+        language=language or "auto",
+        text_size=size if size in TEXT_SIZES else "m",
+        high_contrast=_bool(sec.get("high_contrast"), False),
+    )
+
+
+# 写法认不认得出由 ui/hotkeys.py 管（它会把写法翻成键码）；这里只管长短和去空白
+_HOTKEY_MAX = 40
+
+
+def _combo(value: Any, default: str) -> str:
+    """组合键的写法：原样留着（空串表示不设），太长的截掉，免得一句长话写进配置文件。"""
+    text = str(value if value is not None else default).strip()
+    if len(text) > _HOTKEY_MAX:
+        return default
+    return text
+
+
+def _hotkeys_config(raw: Mapping) -> HotkeysConfig:
+    sec = _section(raw, "hotkeys")
+    return HotkeysConfig(
+        enabled=_bool(sec.get("enabled"), False),
+        come=_combo(sec.get("come"), HotkeysConfig.come),
+        pat=_combo(sec.get("pat"), HotkeysConfig.pat),
+        chat=_combo(sec.get("chat"), HotkeysConfig.chat),
+    )
 
 
 def _update_config(raw: Mapping) -> UpdateConfig:
@@ -395,8 +463,12 @@ def _packs_config(raw: Mapping) -> PacksConfig:
 
 def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
     sec = _section(raw, "ai")
-    api_base = str(sec.get("api_base") or DEFAULT_API_BASE).strip()
-    model = str(sec.get("model") or DEFAULT_MODEL).strip()
+    # 选了哪家预设：没写地址和模型就填预设的。没写预设（老配置文件）就从地址认
+    preset = providers.provider_by_id(str(sec.get("provider") or "").strip().lower())
+    fallback_url = preset.base_url if preset is not None else DEFAULT_API_BASE
+    fallback_model = (preset.model if preset is not None else "") or DEFAULT_MODEL
+    api_base = str(sec.get("api_base") or fallback_url).strip()
+    model = str(sec.get("model") or fallback_model).strip()
     api_key = str(sec.get("api_key") or "").strip()
     extra = sec.get("extra_body")
     extra_body = dict(extra) if isinstance(extra, Mapping) else None
@@ -409,6 +481,7 @@ def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
     model = str(env.get(ENV_MODEL) or model)
     return AIConfig(
         enabled=_bool(sec.get("enabled"), True),
+        provider=providers.provider_for(api_base).id,
         api_base=api_base,
         model=model,
         api_key=api_key,
@@ -437,6 +510,12 @@ _FLAT_EXTRA_KEYS = {
     "volume": ("sound", "volume"),
     "pomodoro_work_min": ("pomodoro", "work_min"),
     "pomodoro_break_min": ("pomodoro", "break_min"),
+    "text_size": ("ui", "text_size"),
+    "high_contrast": ("ui", "high_contrast"),
+    "hotkeys_enabled": ("hotkeys", "enabled"),
+    "hotkey_come": ("hotkeys", "come"),
+    "hotkey_pat": ("hotkeys", "pat"),
+    "hotkey_chat": ("hotkeys", "chat"),
 }
 
 
@@ -446,14 +525,16 @@ def config_from_values(**values) -> AppConfig:
     认这些参数：api_base、model、api_key、reply_max_chars、
     daily_lines_enabled、
     daily_lines_count、auto_min、auto_max、idle_sleep_sec、nap_chance、
-    random_call_interval、festivals_enabled、language、update_auto_check、packs_enabled，
+    random_call_interval、festivals_enabled、language、update_auto_check、packs_enabled、
+    provider、
     以及 ``_FLAT_EXTRA_KEYS`` 里的那些（hourly_line_budget、quiet_hours_start、
     focus_mode、bedtime_weekday、volume、pomodoro_work_min……）。没传的用默认值。
     """
     raw: dict = {
         "ai": {
-            "api_base": values.get("api_base", DEFAULT_API_BASE),
-            "model": values.get("model", DEFAULT_MODEL),
+            "provider": values.get("provider", DEFAULT_PROVIDER),
+            "api_base": values.get("api_base", ""),
+            "model": values.get("model", ""),
             "api_key": values.get("api_key", ""),
             "reply_max_chars": values.get("reply_max_chars", 100),
             "daily_lines_enabled": values.get("daily_lines_enabled", True),
@@ -530,6 +611,7 @@ def config_from_dict(
         packs=_packs_config(raw),
         sound=_sound_config(raw),
         pomodoro=_pomodoro_config(raw),
+        hotkeys=_hotkeys_config(raw),
         source=source,
         warnings=warnings,
     )

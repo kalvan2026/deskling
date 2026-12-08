@@ -53,7 +53,21 @@
 动作（``do``）：``idle``、``look_left`` / ``look_right``、``walk_left`` / ``walk_right``
 （配 ``distance``）、``hop``、``hearts``、``go_edge``（配 ``edge``）、``npc_enter`` /
 ``npc_exit``（配 ``npc``），以及几个小动作 ``read``、``nod``、``hug``、``yawn``、
-``sweep``、``stretch``。选项最多两个，选哪个都不会被记恨，之后它会记得你选过什么。
+``sweep``、``stretch``、``listen``（侧着耳朵听，不说话）。选项最多三个，选哪个都不会
+被记恨，之后它会记得你选过什么。
+
+还有三样是给「一章连着讲好几天」用的：
+
+- ``trigger.hours``：这一段只在一天里的某段时间开讲（``"16:00-21:00"``）。
+  它说的是钟点，不是日历——晚装的人到了那个钟点照样看得到。
+- ``trigger.min_level``：羁绊到了这一级才讲。
+- ``recap``：这一段讲了什么的一句话。你没看完就跳过去了，下一段开讲前它先补这一句。
+
+章末的 ``signal`` 是留着悬念的那几天它偶尔的小动作（只是画面，不说话）::
+
+    "signal": {"after": "ch3_secret", "until": "ch4", "hours": "17:00-20:00"}
+
+看过 ``after`` 那一段之后才有，看过以 ``until`` 开头的任何一段（下一章）之后就停。
 """
 
 from __future__ import annotations
@@ -64,6 +78,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+from deskling.behavior.festivals import in_day_window
 
 log = logging.getLogger(__name__)
 
@@ -85,13 +101,15 @@ STEP_KINDS = (
     "yawn",
     "sweep",
     "stretch",
+    "listen",
 )
-POSE_STEPS = ("read", "nod", "hug", "yawn", "sweep", "stretch")  # 只是画面上的姿势，状态还是站着
+POSE_STEPS = ("read", "nod", "hug", "yawn", "sweep", "stretch", "listen")  # 只是画面上的姿势
 EDGES = ("left", "right")
 SPEAKERS = ("pet", "snail")  # 一句话谁说：桌宠，还是配角蜗牛
 NPCS = ("snail",)  # 配角：现在只有蜗牛邮递员「慢慢」（画面在 ui/npc_window.py）
 BUILT_IN_FLAGS = ("first_return",)  # 引擎自己会记的里程碑：剧情文件里可以引用，不用自己设置
-MAX_CHOICES = 2  # 一段剧情里的选项最多两个：多了是问卷，不是陪伴
+MAX_CHOICES = 3  # 一段剧情里的选项最多三个（灯谜要三选一）：再多就是问卷，不是陪伴
+MAX_RECAPS = 3  # 开讲前最多补几句前情
 MAX_BEAT_STEPS = 60
 DEFAULT_HOLD = 3.0  # 一步停多久：要盖过气泡显示一句台词的时间
 MAX_LINE_LEN = 14  # 中文一句的上限；超了的不念，宁可少一句
@@ -161,6 +179,17 @@ class Choice:
 
 
 @dataclass(frozen=True)
+class Signal:
+    """一段悬念留着的那几天，它偶尔会有的小动作（只是画面，不说话）：
+    看过 ``after`` 那一段之后才有，看过以 ``until`` 开头的任何一段之后就停，
+    而且只在一天里的 ``hours``（``"17:00-20:00"``）这段时间。"""
+
+    after: str = ""
+    until: str = ""
+    hours: str = ""
+
+
+@dataclass(frozen=True)
 class Step:
     """一步：一个动作配一句台词，可选配角、纪念物、选项，以及这一步的条件。"""
 
@@ -191,6 +220,9 @@ class Beat:
     needs_flag: str = ""  # 需要的里程碑标记（"" = 不管）
     forbids_flag: str = ""  # 不能有的标记（用于互斥分支）
     festival: str = ""  # 仅在对应节日生效时触发（"" = 主线，不看日历）
+    hours: str = ""  # 只在一天里的这段时间开讲（"" = 不管几点）
+    min_level: int = 0  # 羁绊到了这一级才讲（0 = 不管）
+    recap: str = ""  # 这一段讲了什么的一句话：你跳过了它，下一段开讲前先补这一句
 
     def due(
         self,
@@ -200,9 +232,16 @@ class Beat:
         days: int,
         flags: Sequence[str],
         active_festivals: Sequence[str] = (),
+        now: float = 0.0,
+        level: int = 0,
     ) -> bool:
-        """此刻这个片段该不该放（除「与上一个片段隔几天」之外的条件）。"""
+        """此刻这个片段该不该放（除「与上一个片段隔几天」之外的条件）。
+        ``hours`` 要看钟点，所以给了 ``now``（大于 0）才判；没给就当不限时间。"""
         if moment not in self.moments:
+            return False
+        if self.hours and now and not in_day_window(now, self.hours):
+            return False
+        if self.min_level and level < self.min_level:
             return False
         if self.festival and self.festival not in active_festivals:
             return False
@@ -220,7 +259,8 @@ class Beat:
         return bool(self.festival)
 
 
-TOP_FIELDS = ("_说明", "id", "title", "items", "beats")  # 章节文件顶层认得的字段
+TOP_FIELDS = ("_说明", "id", "title", "items", "beats", "signal")  # 章节文件顶层认得的字段
+BEAT_FIELDS = ("id", "title", "trigger", "scene", "recap")  # 一个片段认得的字段
 ITEM_FIELDS = ("emoji", "zh", "en")
 
 
@@ -241,12 +281,24 @@ def _parse_items(raw: object) -> Dict[str, Item]:
     return out
 
 
+def _signal(raw: object) -> Optional[Signal]:
+    if not isinstance(raw, Mapping):
+        return None
+    signal = Signal(
+        after=str(raw.get("after") or "").strip(),
+        until=str(raw.get("until") or "").strip(),
+        hours=str(raw.get("hours") or "").strip(),
+    )
+    return signal if signal.after else None
+
+
 @dataclass(frozen=True)
 class Story:
     id: str
     title: str
     beats: Tuple[Beat, ...] = ()
     items: Mapping[str, Item] = field(default_factory=dict)  # 这一章送得出手的纪念物
+    signal: Optional[Signal] = None  # 章末留着悬念的那几天，它偶尔的小动作
 
 
 def _text(value: object, lang: str) -> str:
@@ -269,6 +321,17 @@ def _number(value: object, default: float) -> float:
     except (TypeError, ValueError):
         return default
     return num if num == num and num >= 0 else default
+
+
+def _hours_ok(window: str) -> bool:
+    """``"17:00-20:00"`` 这样的写法对不对（只看格式，不看现在几点）。"""
+    try:
+        start_raw, end_raw = str(window or "").split("-")
+        start_h, start_m = (int(x) for x in start_raw.strip().split(":"))
+        end_h, end_m = (int(x) for x in end_raw.strip().split(":"))
+    except ValueError:
+        return False
+    return 0 <= start_h <= 23 and 0 <= end_h <= 23 and 0 <= start_m <= 59 and 0 <= end_m <= 59
 
 
 def _flag_list(value: object) -> Tuple[str, ...]:
@@ -388,6 +451,11 @@ def parse_story(data: object, lang: str = "zh") -> Optional[Story]:
                 needs_flag=str(trigger.get("needs_flag") or "").strip(),
                 forbids_flag=str(trigger.get("forbids_flag") or "").strip(),
                 festival=str(trigger.get("festival") or "").strip(),
+                hours=str(trigger.get("hours") or "").strip(),
+                min_level=int(_number(trigger.get("min_level"), 0.0)),
+                recap=_trim(
+                    _text(raw.get("recap"), lang), lang, story_id, f"beats[{raw['id']}].recap"
+                ),
             )
         )
     if not beats:
@@ -397,6 +465,7 @@ def parse_story(data: object, lang: str = "zh") -> Optional[Story]:
         title=_text(data.get("title"), lang) or story_id,
         beats=tuple(beats),
         items=_parse_items(data.get("items")),
+        signal=_signal(data.get("signal")),
     )
 
 
@@ -445,6 +514,25 @@ def validate_story(data: object, *, strict: bool = False) -> List[str]:
                 for field_name in value:
                     if str(field_name) not in ITEM_FIELDS:
                         errors.append(f"items.{iid}.{field_name}: 不认识的字段")
+    signal = data.get("signal")
+    if signal is not None:
+        if not isinstance(signal, Mapping):
+            errors.append("signal: 必须是对象")
+        else:
+            for key, rule in (
+                ("after", "要写看过哪一段之后才有"),
+                ("until", "要写看过以什么开头的片段之后就停"),
+                ("hours", '要写成 "17:00-20:00" 这样'),
+            ):
+                value = signal.get(key)
+                if not isinstance(value, str) or not value.strip():
+                    errors.append(f"signal.{key}: {rule}")
+            for key in signal:
+                if str(key) not in ("after", "until", "hours"):
+                    errors.append(f"signal.{key}: 不认识的字段")
+            hours = str(signal.get("hours") or "")
+            if not _hours_ok(hours):
+                errors.append(f'signal.hours: 写法不对（要写成 "17:00-20:00"）: {hours}')
     raw_beats = data.get("beats")
     if not isinstance(raw_beats, list) or not raw_beats:
         errors.append("beats 必须是非空数组")
@@ -473,6 +561,8 @@ def validate_story(data: object, *, strict: bool = False) -> List[str]:
         "needs_flag",
         "forbids_flag",
         "festival",
+        "hours",
+        "min_level",
     }
     for bi, raw in enumerate(raw_beats):
         prefix = f"beats[{bi}]"
@@ -486,6 +576,16 @@ def validate_story(data: object, *, strict: bool = False) -> List[str]:
             errors.append(f"{prefix}: 重复的片段 id '{bid}'")
         else:
             seen_ids.add(bid)
+        if strict:
+            for key in raw:
+                if str(key) not in BEAT_FIELDS:
+                    errors.append(f"{prefix}.{key}: 不认识的字段")
+        recap_zh = _text(raw.get("recap"), "zh")
+        if recap_zh and len(recap_zh) > MAX_LINE_LEN:
+            errors.append(f"{prefix}.recap: 中文超过 {MAX_LINE_LEN} 字（{len(recap_zh)} 字）")
+        recap_en = _text(raw.get("recap"), "en")
+        if recap_en and len(recap_en) > MAX_LINE_EN_LEN:
+            errors.append(f"{prefix}.recap: 英文超过 {MAX_LINE_EN_LEN} 个字符")
         trigger = raw.get("trigger")
         if trigger is not None:
             if not isinstance(trigger, Mapping):
@@ -494,6 +594,16 @@ def validate_story(data: object, *, strict: bool = False) -> List[str]:
                 for key in trigger:
                     if str(key) not in trigger_fields:
                         errors.append(f"{prefix}.trigger.{key}: 不认识的字段")
+                hours = str(trigger.get("hours") or "")
+                if hours.strip() and not _hours_ok(hours):
+                    errors.append(
+                        f'{prefix}.trigger.hours: 写法不对（要写成 "16:00-21:00"）: {hours}'
+                    )
+                min_level = trigger.get("min_level")
+                if min_level is not None and (
+                    not isinstance(min_level, int) or isinstance(min_level, bool) or min_level < 0
+                ):
+                    errors.append(f"{prefix}.trigger.min_level: 必须是非负整数")
                 for m in trigger.get("moments", ()) or ():
                     if str(m) not in MOMENTS:
                         errors.append(f"{prefix}.trigger.moments: 不认识的时刻 '{m}'")
@@ -640,6 +750,7 @@ class StoryPlayer:
         self.flags: Dict[str, float] = {}
         self.items: List[str] = []
         self.choices_made: Dict[str, str] = {}  # 片段 id -> 选了哪个
+        self.skipped: List[str] = []  # 没看完就跳过的片段（下一段开讲前先补一句前情）
         self._playing: Optional[Beat] = None
         self._replay = False
         self._index = 0
@@ -650,11 +761,14 @@ class StoryPlayer:
     # ------------------------------------------------------------ 进度
     def load_progress(self, progress: Optional[Mapping]) -> None:
         self.seen, self.flags, self.items = [], {}, []
-        self.seen_at, self.choices_made = {}, {}
+        self.seen_at, self.choices_made, self.skipped = {}, {}, []
         if isinstance(progress, Mapping):
             raw_seen = progress.get("seen")
             if isinstance(raw_seen, (list, tuple)):
                 self.seen = [str(x) for x in raw_seen if isinstance(x, str)]
+            raw_skipped = progress.get("skipped")
+            if isinstance(raw_skipped, (list, tuple)):
+                self.skipped = [str(x) for x in raw_skipped if isinstance(x, str)]
             raw_flags = progress.get("flags")
             if isinstance(raw_flags, Mapping):
                 for key, value in raw_flags.items():
@@ -678,10 +792,60 @@ class StoryPlayer:
             out["seen_at"] = dict(sorted(self.seen_at.items()))
         if self.choices_made:
             out["choices"] = dict(sorted(self.choices_made.items()))
+        if self.skipped:
+            out["skipped"] = list(self.skipped)
         return out
 
     def has_progress(self) -> bool:
         return bool(self.seen or self.flags or self.items)
+
+    def note_skipped(self, beat_id: str) -> None:
+        """这一段没看完就过去了：记下来，下一段开讲前先补一句它讲了什么。"""
+        if beat_id and beat_id not in self.skipped:
+            self.skipped.append(beat_id)
+            self.changed = True
+
+    def note_replayed(self, beat_id: str) -> None:
+        """你回看过了这一段：不用再给你补它的前情。"""
+        if beat_id in self.skipped:
+            self.skipped.remove(beat_id)
+            self.changed = True
+
+    def recap_for(self, beat: Beat) -> Tuple[str, ...]:
+        """开讲这一段之前该补的几句前情：紧挨着它前面的那几段里，你没看完就跳过去的，
+        各自的一句话（片段没写 recap 就不补）。
+
+        只往回看到第一段你好好看完的为止：更早的早补过了，不再翻旧账；最多补
+        ``MAX_RECAPS`` 句，免得下一段还没开讲先念一大段。补过之后由 ``note_recapped``
+        把它们从存档里划掉。"""
+        for story in self.stories:
+            for index, prev in enumerate(story.beats):
+                if prev.id != beat.id:
+                    continue
+                out: List[str] = []
+                for earlier in reversed(story.beats[:index]):
+                    if earlier.id not in self.skipped:
+                        break
+                    if earlier.recap:
+                        out.append(earlier.recap)
+                    if len(out) >= MAX_RECAPS:
+                        break
+                out.reverse()
+                return tuple(out)
+        return ()
+
+    def note_recapped(self, beat: Beat) -> None:
+        """这一段开讲前的几句前情补过了：它前面的旧账翻篇，不再补，也不留在存档里。
+        （这一段自己要是也没看完，随后由 ``note_skipped`` 记上。）"""
+        for story in self.stories:
+            ids = [other.id for other in story.beats]
+            if beat.id not in ids:
+                continue
+            settled = set(ids[: ids.index(beat.id) + 1])
+            if any(old in settled for old in self.skipped):
+                self.skipped = [old for old in self.skipped if old not in settled]
+                self.changed = True
+            return
 
     def grant_item(self, item_id: str) -> bool:
         """发一件纪念物；已经有了不重复发。"""
@@ -775,8 +939,12 @@ class StoryPlayer:
         days: int,
         active_festivals: Sequence[str] = (),
         now: float = 0.0,
+        level: int = 0,
     ) -> Optional[Beat]:
         """此刻有没有该放的片段：按章节、按顺序，第一个没看过又满足条件的那一个。
+
+        ``level`` 是现在的羁绊等级（片段可以写 ``min_level``），``now`` 现在几点
+        （片段可以写只在黄昏讲）。
 
         主线片段没轮到，就挡住同一章后面的片段；被互斥标记跳过的、以及不在档期里的
         节日片段不挡——过完年回来，节日的故事让路，主线接着讲。
@@ -798,10 +966,36 @@ class StoryPlayer:
                     days=days,
                     flags=list(self.flags),
                     active_festivals=active_festivals,
+                    now=now,
+                    level=level,
                 ) and self._gap_ok(beats, index, now):
                     return beat
                 break
         return None
+
+    @staticmethod
+    def _in_waiting(signal: Optional[Signal], seen: Sequence[str]) -> bool:
+        """这一章的等待期开始了吗、还没走完：看过留下悬念的那一段（``after``），
+        下一章（``until`` 开头的任何一段）还没开讲。"""
+        if signal is None or signal.after not in seen:
+            return False
+        return not any(seen_id.startswith(signal.until) for seen_id in seen if signal.until)
+
+    def waiting(self) -> bool:
+        """章末留着悬念的那几天（见 ``_in_waiting``）。只是画面上的事：它偶尔朝屏幕那边
+        听一听、睡着时偶尔梦到那个剪影，都只在这几天里。"""
+        return any(self._in_waiting(story.signal, self.seen) for story in self.stories)
+
+    def signal_due(self, now: float) -> bool:
+        """章末留着悬念的那几天：此刻它会不会偶尔朝屏幕那边听一听（只是画面）。
+        看过 ``after`` 那一段才有，看过以 ``until`` 开头的任何一段就停。"""
+        for story in self.stories:
+            signal = story.signal
+            if not self._in_waiting(signal, self.seen):
+                continue
+            if not signal.hours or in_day_window(now, signal.hours):
+                return True
+        return False
 
     # ------------------------------------------------------------ 放
     def begin(self, beat: Beat, replay: bool = False) -> None:

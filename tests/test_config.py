@@ -306,7 +306,97 @@ def test_packs_enabled_round_trip(clean_env):
 
 def test_settings_values_carries_the_language(clean_env):
     c = cfg.config_from_dict({"ui": {"language": "en"}}, env={})
-    assert cfg.settings_values(c)["ui"] == {"language": "en"}
+    assert cfg.settings_values(c)["ui"] == {
+        "language": "en",
+        "text_size": "m",
+        "high_contrast": False,
+    }
+
+
+# ---------------------------------------------------------------- 服务商预设
+def test_a_preset_fills_in_the_address_and_the_model():
+    ai = cfg.config_from_dict(
+        {"ai": {"provider": "deepseek", "api_key": "sk-fake-key-for-test-0000"}}
+    ).ai
+    assert ai.provider == "deepseek" and ai.api_base.startswith("https://api.deepseek.com/")
+    assert ai.model == "deepseek-chat" and ai.configured
+    # 写了地址和模型就听用户的
+    mine = cfg.config_from_dict(
+        {"ai": {"provider": "deepseek", "api_base": "https://x.example/v1", "model": "m"}}
+    ).ai
+    assert mine.api_base == "https://x.example/v1" and mine.model == "m"
+
+
+def test_an_old_config_file_without_a_provider_still_names_the_right_one():
+    """老配置文件里只有地址：从地址认出是哪家，对不上就是自定义。"""
+    for base, name in [
+        (cfg.DEFAULT_API_BASE, "zhipu"),
+        ("https://api.moonshot.cn/v1/chat/completions", "moonshot"),
+        ("http://127.0.0.1:11434/v1/chat/completions", "ollama"),
+        ("https://example.invalid/v1/chat/completions", "custom"),
+        ("http://127.0.0.1:8080/v1/chat/completions", "custom"),
+    ]:
+        assert cfg.config_from_dict({"ai": {"api_base": base}}).ai.provider == name, base
+    assert cfg.config_from_dict({}, env={}).ai.provider == cfg.DEFAULT_PROVIDER
+    assert cfg.config_from_dict({"ai": {"provider": "nope"}}).ai.provider == "zhipu"
+
+
+def test_a_local_model_needs_no_key():
+    """Ollama、LM Studio 这类本地模型：请求不出这台电脑，不用 Key。"""
+    local = cfg.config_from_dict({"ai": {"provider": "ollama"}}).ai
+    assert local.configured and local.local
+    assert local.extra_body == {}, "关深度思考的参数只对智谱发，本地模型不认"
+    remote = cfg.config_from_dict(
+        {"ai": {"provider": "ollama", "api_base": cfg.DEFAULT_API_BASE}}
+    ).ai
+    assert not remote.configured and not remote.local, "地址改到网上去了，就还是要 Key"
+    assert not cfg.config_from_dict({"ai": {"provider": "ollama", "enabled": False}}).ai.configured
+    # 看着像本机、其实不是：地址里带着用户名或者写在了别的机器上
+    assert not cfg.config_from_dict(
+        {"ai": {"api_base": "http://localhost.example.com/v1"}}
+    ).ai.configured
+
+
+def test_the_provider_round_trips_through_the_settings():
+    values = cfg.settings_values(
+        cfg.config_from_dict({"ai": {"provider": "qwen", "api_key": "k"}}, env={})
+    )
+    assert values["ai"]["provider"] == "qwen"
+    assert cfg.config_from_values(provider="qwen").ai.provider == "qwen"
+
+
+# ---------------------------------------------------------------- 字号、高对比、快捷键
+def test_text_size_has_three_steps_and_falls_back_to_the_middle():
+    ui = cfg.config_from_dict({}, env={}).ui
+    assert ui.text_size == "m" and ui.high_contrast is False
+    for size in ("s", "m", "l", " L "):
+        assert (
+            cfg.config_from_dict({"ui": {"text_size": size}}).ui.text_size == size.strip().lower()
+        )
+    for odd in ("xl", "", None, 3):
+        assert cfg.config_from_dict({"ui": {"text_size": odd}}).ui.text_size == "m", odd
+    assert cfg.config_from_dict({"ui": {"high_contrast": True}}).ui.high_contrast is True
+    values = cfg.settings_values(
+        cfg.config_from_dict({"ui": {"text_size": "l", "high_contrast": True}}, env={})
+    )
+    assert values["ui"] == {"language": "auto", "text_size": "l", "high_contrast": True}
+    rebuilt = cfg.config_from_values(text_size="l", high_contrast=True)
+    assert rebuilt.ui.text_size == "l" and rebuilt.ui.high_contrast is True
+
+
+def test_shortcuts_are_off_until_the_user_turns_them_on():
+    keys = cfg.config_from_dict({}, env={}).hotkeys
+    assert keys.enabled is False and keys.come and keys.pat and keys.chat, "默认关着，组合键先想好"
+    mine = cfg.config_from_dict(
+        {"hotkeys": {"enabled": True, "come": "Ctrl+Alt+D", "pat": "", "chat": "x" * 99}}
+    ).hotkeys
+    assert mine.enabled and mine.come == "Ctrl+Alt+D" and mine.pat == ""
+    assert mine.chat == keys.chat, "太长的不收，回默认"
+    assert cfg.config_from_dict({"hotkeys": "oops"}).hotkeys == keys
+    values = cfg.settings_values(cfg.config_from_dict({}, env={}))["hotkeys"]
+    assert values == {"enabled": False, "come": keys.come, "pat": keys.pat, "chat": keys.chat}
+    rebuilt = cfg.config_from_values(hotkeys_enabled=True, hotkey_pat="Ctrl+Alt+P")
+    assert rebuilt.hotkeys.enabled and rebuilt.hotkeys.pat == "Ctrl+Alt+P"
 
 
 def test_config_from_values_takes_a_language(clean_env):

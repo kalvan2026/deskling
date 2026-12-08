@@ -2,6 +2,7 @@
 
 Wayland 下没有统一的键鼠空闲和息屏接口，idle_seconds() 会返回 0.0、screen_off()
 返回 False，「主人离开自动睡」功能因此不生效，其它功能不受影响。
+全局快捷键在 Linux 上不做（X11、Wayland 都不行），hotkey_supported() 返回 False。
 """
 
 import ctypes
@@ -338,4 +339,25 @@ def set_autostart(
         path.write_text(entry, encoding="utf-8")
     except OSError as e:
         return f"没能打开开机自启：{e}"
+    return None
+
+
+# ---------------------------------------------------------------- 全局快捷键
+def hotkey_supported() -> bool:
+    """这个系统上能不能登记全局快捷键。Linux 上做不到，返回 False。
+
+    X11 得自己抢键（XGrabKey）再跑一条事件循环，Wayland 下根本没有跨程序的全局快捷键
+    接口（每个合成器一套协议），所以不做：hotkey_register 一律返回 "unsupported"，
+    设置里的快捷键在这一栏照实说「这个系统用不了」，别的不受影响。
+    """
+    return False
+
+
+def hotkey_register(key, mods, handler) -> Optional[str]:
+    """登记一个全局快捷键。Linux 上不做，一律返回 "unsupported"（见 hotkey_supported）。"""
+    return "unsupported"
+
+
+def hotkey_unregister(key, mods) -> None:
+    """注销一个全局快捷键。没登记过也静默；Linux 上什么都不做。"""
     return None

@@ -28,7 +28,7 @@ from deskling.behavior.bond import ACCOMPANY_POINT_SEC, LEVELS, BondTracker  # n
 DAYS = 100  # 模拟多少天
 HOURS_PER_DAY = 4.0
 TICK_SEC = 1.0  # 程序里也是一秒记一次陪伴时间
-BASE = 1796342400.0  # 2026-12-04 00:00:00 UTC。只是个起点，用来区分「今天」
+BASE = 1796342400.0  # 固定起点（UTC），只是用来区分「今天」
 # 文档串里的说法：等级 -> 第几天到达
 EXPECTED_DAYS = {2: 2, 3: 7, 4: 25, 5: 60, 6: 100}
 

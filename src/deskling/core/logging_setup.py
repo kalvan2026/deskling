@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import logging.handlers
 import sys
@@ -61,6 +62,22 @@ def setup_logging(
         except OSError:
             path = None
     return path
+
+
+def release_log_files(root: Optional[logging.Logger] = None) -> int:
+    """把占着的日志文件放开（主人在隐私中心里删日志之前调）。返回放开了几个。
+
+    放开之后这一次运行不再写日志文件，只留控制台那份：刚删掉就马上又建一个新文件，
+    像是没删成。下次启动照常写。"""
+    root = logging.getLogger() if root is None else root
+    released = 0
+    for handler in list(root.handlers):
+        if isinstance(handler, logging.FileHandler):
+            root.removeHandler(handler)
+            with contextlib.suppress(Exception):  # 关不上也不拦着后面的事
+                handler.close()
+            released += 1
+    return released
 
 
 def install_excepthook() -> None:

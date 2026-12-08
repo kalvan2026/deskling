@@ -1,0 +1,30 @@
+{
+  "_说明": "投喂的食物表：按角色分节（节名是角色 id），_shared 是所有角色都能吃的。每样写的字段：emoji、zh、en（名字）、like（它爱不爱吃：love 最喜欢 / ok 还行 / no 不爱吃）。没有饥饿值，不喂也没有任何影响。想加或者改，在应用主目录放一份同样的 foods.json，按角色、按食物 id 覆盖。下划线开头的键是给人看的说明，程序不读。",
+  "cat": {
+    "dried_fish": {"emoji": "🐟", "zh": "小鱼干", "en": "Dried fish", "like": "love"},
+    "treat": {"emoji": "🍖", "zh": "猫条", "en": "A treat stick", "like": "love"},
+    "freeze_dried": {"emoji": "🦐", "zh": "冻干", "en": "Freeze-dried bite", "like": "ok"},
+    "catnip": {"emoji": "🌿", "zh": "猫薄荷", "en": "Catnip", "like": "love"},
+    "lemon": {"emoji": "🍋", "zh": "柠檬", "en": "A lemon", "like": "no"}
+  },
+  "duck": {
+    "crumbs": {"emoji": "🍞", "zh": "面包屑", "en": "Bread crumbs", "like": "love"},
+    "worm": {"emoji": "🪱", "zh": "小虫子", "en": "A little worm", "like": "love"},
+    "corn": {"emoji": "🌽", "zh": "玉米粒", "en": "Corn kernels", "like": "ok"},
+    "rice_ball": {"emoji": "🍙", "zh": "饭团", "en": "A rice ball", "like": "ok"},
+    "chili": {"emoji": "🌶️", "zh": "辣椒", "en": "A chili", "like": "no"}
+  },
+  "penguin": {
+    "fish": {"emoji": "🐟", "zh": "小鱼", "en": "A little fish", "like": "love"},
+    "krill": {"emoji": "🦐", "zh": "磷虾", "en": "Krill", "like": "love"},
+    "ice_cube": {"emoji": "🧊", "zh": "冰块", "en": "An ice cube", "like": "ok"},
+    "cookie": {"emoji": "🍪", "zh": "饼干", "en": "A cookie", "like": "no"},
+    "squid": {"emoji": "🦑", "zh": "小鱿鱼", "en": "A little squid", "like": "ok"}
+  },
+  "_shared": {
+    "tangyuan": {"emoji": "🍡", "zh": "汤圆", "en": "Tangyuan", "like": "ok"},
+    "biscuit": {"emoji": "🍪", "zh": "小饼干", "en": "A biscuit", "like": "ok"},
+    "apple": {"emoji": "🍎", "zh": "苹果", "en": "An apple", "like": "ok"},
+    "berry": {"emoji": "🫐", "zh": "蓝莓", "en": "Blueberries", "like": "ok"}
+  }
+}

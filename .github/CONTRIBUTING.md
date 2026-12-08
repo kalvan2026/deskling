@@ -2,9 +2,9 @@
 
 谢谢你想让这只小家伙变得更好。这份文档讲怎么搭环境、怎么提 PR。
 
-- 想加一只新宠物、一批台词、一种叫声：看 [扩展规范](docs/EXTENSION.md)。
-- 代码风格、测试要求、提交流程：看 [开发规范](docs/DEVELOPMENT.md)。
-- 它应该是什么性格、说话什么味道：看 [设计理念](docs/design/PRINCIPLES.md)。
+- 想加一只新宠物、一批台词、一种叫声：看 [扩展规范](../docs/EXTENSION.md)。
+- 代码风格、测试要求、提交流程：看 [开发规范](../docs/DEVELOPMENT.md)。
+- 它应该是什么性格、说话什么味道：看 [设计理念](../docs/design/PRINCIPLES.md)。
 
 ## 最容易的三种贡献
 

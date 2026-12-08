@@ -11,7 +11,7 @@
 """
 
 # 内置角色。新增的角色在这里 import。
-from deskling.characters import cat, duck  # noqa: E402,F401
+from deskling.characters import cat, duck, penguin  # noqa: E402,F401
 from deskling.characters.base import (  # noqa: F401
     DEFAULT_CHARACTER_ID,
     Character,

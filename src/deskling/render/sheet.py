@@ -6,6 +6,8 @@
   戴帽子的样子）；
 - **红围巾**：每个角色形态戴红围巾的发呆帧，外加戴着围巾做新姿势的关键帧
   （头低下去、仰起来的时候最容易穿帮，要能一眼看到）；
+- **帽子和围巾一起戴**（衣柜里挑的一身）：每个形态的发呆帧、头低下去和歪到一边的
+  关键帧，再看一眼它看向鼠标的时候两件都还在；
 - **眼神跟随**：每个角色发呆的第一帧，眼珠朝八个方向各偏一点的样子。
 """
 
@@ -16,7 +18,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
 from deskling.characters import registered
 from deskling.layout import SH, SW
 from deskling.render.accessories import scarf_neck
-from deskling.render.gaze import GAZE_DIRECTIONS
+from deskling.render.gaze import GAZE_DIRECTIONS, gaze_vector
 from deskling.render.poses import STATES
 from deskling.render.sprites import SpriteBank
 
@@ -26,13 +28,28 @@ SHEET_BG = (228, 224, 232)
 LABEL = (50, 40, 46)
 PREVIEW_ACCESSORY = "santa_hat"
 PREVIEW_SCARF = "red_scarf"
+PREVIEW_OUTFIT = {"head": PREVIEW_ACCESSORY, "neck": PREVIEW_SCARF}  # 帽子和围巾一起戴
+OUTFIT_CHECKS = (("fetch", 12), ("listen", 5), ("yawn", 3))  # 头低到地上、歪到一边、仰起来
 SCARF_IDLE_FRAMES = 2  # 每个形态戴围巾的发呆帧取几帧（四个形态正好一行）
 # 戴着围巾看一遍的新姿势关键帧：头低下去、仰起来的时候最容易和围巾穿帮
-SCARF_CHECKS = (("yawn", 3), ("nod", 2), ("read", 0), ("hug", 1), ("sweep", 2))
+# （侧耳听歪到最狠、叼东西低到地上、吃东西咬一口和嚼、摇头甩到一边）
+SCARF_CHECKS = (
+    ("yawn", 3),
+    ("nod", 2),
+    ("read", 0),
+    ("hug", 1),
+    ("sweep", 2),
+    ("listen", 5),
+    ("fetch", 12),
+    ("eat", 3),
+    ("eat", 14),
+    ("shake", 3),
+)
 
 
 def sheet_cells(bank: SpriteBank) -> list:
-    """对照图上的每一格：(标签, 位图)。先基本帧，再配饰帧，再围巾帧，再眼神帧。"""
+    """对照图上的每一格：(标签, 位图)。先基本帧，再配饰帧，再围巾帧，再一身两件，
+    再眼神帧。"""
     cells = []
     characters = registered()
     for ch in characters:
@@ -62,6 +79,24 @@ def sheet_cells(bank: SpriteBank) -> list:
             scarf = bank.frames(ch.id, variant, state, accessory=PREVIEW_SCARF)
             if j < len(scarf):
                 cells.append((f"{ch.id}:{variant} {state} #{j} +{PREVIEW_SCARF}", scarf[j]))
+
+        # 帽子和围巾一起戴：帽子整个跟着头走、围巾只跟一部分，头低下去、歪到一边的时候看一眼
+        # 挤没挤到一起；再看一眼它看向鼠标的时候（眼神帧）两件都还在
+        for variant in ch.variants:
+            frames = bank.frames(ch.id, variant.id, "idle", accessories=PREVIEW_OUTFIT)
+            if frames:
+                tag = f" +{PREVIEW_ACCESSORY} +{PREVIEW_SCARF}"
+                cells.append((f"{ch.id}:{variant.id} idle{tag}", frames[0]))
+        variant = ch.variant_ids[0]
+        for state, j in OUTFIT_CHECKS:
+            frames = bank.frames(ch.id, variant, state, accessories=PREVIEW_OUTFIT)
+            if j < len(frames):
+                cells.append((f"{ch.id}:{variant} {state} #{j} +hat +scarf", frames[j]))
+        frame = bank.gaze_frame(
+            ch.id, variant, "idle", 0, False, gaze_vector((1, 1)), accessories=PREVIEW_OUTFIT
+        )
+        if frame is not None:
+            cells.append((f"{ch.id}:{variant} gaze +hat +scarf", frame))
 
     for ch in characters:
         variant = ch.variant_ids[0]

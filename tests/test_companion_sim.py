@@ -2,7 +2,7 @@
 
 respond.py / pomodoro.py / memory.py 各自的算法在别的文件里单测；这里看的是
 它们接到桌宠身上之后一拍一拍推出来对不对，外加存档和事件总线的几处约定。
-时间全部用固定时间戳和假时钟，基准是 2027-01-13（周三）正午；键鼠空闲探测器
+时间全部用固定时间戳和假时钟，基准固定在某个周三的正午；键鼠空闲探测器
 由测试给数，不碰真实系统。
 """
 
@@ -95,6 +95,7 @@ def make_sim(clock, cfg=None, seed=7, **kwargs):
     )
     stage.sim = sim
     sim.PAUSE_CHANCE = 0.0  # 不许随机停下：它自己冒出来的闲话不混进来
+    sim.FETCH_CHANCE = 0.0  # 也不叼东西回来（那一套在 test_fetch.py）
     sim.place_at(960, FLOOR)
     sim.set_state("idle", duration=3600, now=clock())
     return sim, stage

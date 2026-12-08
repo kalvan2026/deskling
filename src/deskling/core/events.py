@@ -18,6 +18,7 @@ sim 只负责发事件，不关心谁在听。订阅者的异常会被隔离，�
 ``pet.character_changed``  ``character`` 新角色 id
 ``pet.variant_changed``    ``variant`` 新形态 id
 ``pet.mute_changed``       ``muted`` 当前是否静音
+``pet.outfit_changed``     ``slot`` 哪个位置, ``accessory`` 新挑的那件（摘了是 ``None``）
 ``pet.entered``            （无）开机走进来，走到了老地方
 ``pet.exited``             （无）谢幕走完了
 ``pet.owner_back``         （无）主人离开后回来了
@@ -31,10 +32,13 @@ sim 只负责发事件，不关心谁在听。订阅者的异常会被隔离，�
 ``pet.story_started``      ``beat`` 片段 id, ``replay`` 是不是回看
 ``pet.story_ended``        ``beat``, ``replay``, ``skipped`` 是不是被打断的
 ``pet.story_cancelled``    ``beat`` 先搁下的那段（不算看过，以后还会放）
-``pet.choices``            ``beat``, ``options`` ``[(id, 文字), …]``, ``timeout`` 等几秒
+``pet.choices``            ``beat``（灯谜时是 ``riddle``）, ``options`` ``[(id, 文字), …]``,
+                           ``timeout`` 等几秒
 ``pet.choice_made``        ``beat``, ``choice`` 选的哪个, ``flag`` 记下的标记
 ``pet.npc``                ``npc`` 配角 id, ``on`` 上场还是退场
 ``pet.item_given``         ``item`` 纪念物 id
+``pet.item_found``         ``item``, ``emoji``, ``label``：它叼回来一件小东西，或者猜对灯谜赢来的
+``pet.riddle_ended``       ``festival`` 节日 id, ``answered`` 你答没答
 ``pet.clock_shifted``      ``seconds`` 时针往回跳了多少秒（负数）
 ``owner.context_changed``  ``state`` 主人状态, ``slot`` 时段, ``late_night``, ``idle_sec``
 =========================  ==========================================================

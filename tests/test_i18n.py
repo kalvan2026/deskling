@@ -161,7 +161,8 @@ NEW_KEYS = {
     "bedtime_note",
     "bedtime_weekday",
     "bedtime_weekend",
-    # 陪伴页
+    # 陪伴页；专注页（免打扰时段、专注与陪伴）和它共用下面这些词
+    "tab_focus",
     "tab_company",
     "sect_restraint",
     "set_hourly_budget",
@@ -213,6 +214,63 @@ NEW_KEYS = {
     "tray_pomodoro_stop",
     "tray_festivals",
     "tray_focus_tip",
+    # 常规页：字号、高对比、隐私中心
+    "set_text_size",
+    "set_text_size_s",
+    "set_text_size_m",
+    "set_text_size_l",
+    "set_high_contrast",
+    "set_high_contrast_hint",
+    "set_privacy",
+    "set_privacy_hint",
+    "set_privacy_open",
+    "privacy_open_failed",
+    # 快捷键页：全局快捷键（hotkey_* 是和 ui/hotkeys.py 共用的原因码词条）
+    "tab_hotkeys",
+    "sect_hotkeys",
+    "set_hotkeys",
+    "set_hotkeys_hint",
+    "hotkey_unsupported",
+    "set_hotkeys_note",
+    "set_hotkey_come",
+    "set_hotkey_pat",
+    "set_hotkey_chat",
+    "set_hotkey_none",
+    "set_hotkey_taken",
+    "hotkey_bad",
+    "hotkey_duplicate",
+    "hotkey_conflict",
+    "hotkey_error",
+    # AI 页：服务商、对话记录
+    "set_provider",
+    "set_provider_hint",
+    "ai_provider_zhipu",
+    "ai_provider_deepseek",
+    "ai_provider_moonshot",
+    "ai_provider_qwen",
+    "ai_provider_openai",
+    "ai_provider_ollama",
+    "ai_provider_lmstudio",
+    "ai_provider_custom",
+    "set_api_key_local_hint",
+    "set_chat_history",
+    "set_chat_history_unread",
+    "set_chat_history_clear",
+    "set_chat_history_clear_title",
+    "set_chat_history_clear_text",
+    "set_chat_history_cleared",
+    "set_chat_history_clear_failed",
+    # 陪伴页：性格
+    "sect_personality",
+    "set_personality_hint",
+    "set_personality_unclear",
+    "set_personality_trait",
+    "set_personality_unread",
+    "set_personality_reset",
+    "set_personality_reset_title",
+    "set_personality_reset_text",
+    "set_personality_reset_done",
+    "set_personality_reset_failed",
 }
 
 
@@ -349,6 +407,94 @@ def test_every_new_key_is_really_used_by_the_ui(qtbot, tmp_path, monkeypatch, au
     FakeBox.pick = "cancel"
     dialog.memory.setChecked(False)
 
+    # 隐私、对话记录、性格这几行只在有人给了回调的时候才出，快捷键的说明看这个系统用不用得了：
+    # 再建两个窗口把它们都走到
+    state = {  # 它的脾气、对话记录的条数、上一次没登记上的快捷键
+        "traits": {"clingy": 0.2, "lively": -0.1, "tsundere": 0.0},
+        "chat_count": 7,
+        "broken": False,  # 打开它，读、删、调回默认一起出故障
+        "failures": {},
+    }
+
+    def answer(value):
+        """``broken`` 开着就出故障，否则回答 ``value``（``value`` 可以是个算答案的函数）。"""
+        if state["broken"]:
+            raise OSError("磁盘只读")
+        return value() if callable(value) else value
+
+    def reset_personality():
+        was_changed = answer(any(state["traits"].values()))
+        state["traits"] = dict.fromkeys(state["traits"], 0.0)
+        return was_changed
+
+    def clear_chats():
+        answer(None)
+        state["chat_count"] = 0
+        return True
+
+    full = SettingsDialog(
+        config_from_dict({"ai": {"api_key": "k"}}, env={}),
+        home=tmp_path,
+        muted=False,
+        on_save=noop,
+        personality=lambda: answer(dict(state["traits"])),
+        reset_personality=reset_personality,
+        open_privacy=lambda: answer(None),
+        chat_history_count=lambda: answer(state["chat_count"]),
+        clear_chat_history=clear_chats,
+        hotkeys_supported=lambda: True,
+        hotkey_failures=lambda: dict(state["failures"]),
+    )
+    no_hotkeys = SettingsDialog(  # 这个系统用不了快捷键：开关的说明换一句
+        config_from_dict({}, env={}),
+        home=tmp_path,
+        muted=False,
+        on_save=noop,
+        hotkeys_supported=lambda: False,
+    )
+    for extra in (full, no_hotkeys):
+        qtbot.addWidget(extra)
+    monkeypatch.setitem(settings_module.TAKEN_SHORTCUTS, platform.platform_name(), ("Ctrl+Space",))
+    full.hotkeys_on.blockSignals(True)  # 开关开着三行才校验；登记是应用层的事，这里不排保存
+    full.hotkeys_on.setChecked(True)
+    full.hotkeys_on.blockSignals(False)
+    full._sync_hotkey_rows()
+
+    def walk_the_new_rows(win):
+        """这次新加的那几块挨个走一遍，每种提示都说一次。"""
+        state.update(broken=False, chat_count=7, failures={})
+        state["traits"] = {"clingy": 0.2, "lively": -0.1, "tsundere": 0.0}
+        win._refresh_personality()
+        win._refresh_chat_history()
+        win.privacy_btn.click()
+        win.api_base.setText("http://127.0.0.1:11434/v1/chat/completions")  # 本地模型：不用 Key
+        win.api_base.setText("https://llm.example.invalid/v1/chat/completions")  # 哪家预设都不是
+        edits = win._hotkey_edits
+        edits["come"].setText("Ctrl+Space")
+        win.show_hotkey_failures({})  # 系统常占着的组合键：提醒一句，不拦
+        win.show_hotkey_failures({"come": "conflict"})  # 上一次没登记上：被占用了
+        edits["pat"].setText("Ctrl+Space")
+        win.show_hotkey_failures({})  # 和别的动作用了同一个组合键
+        edits["chat"].setText("乱写")
+        win.show_hotkey_failures({})  # 写法认不出来
+        edits["chat"].setText("Ctrl+Alt+Shift+J")
+        win.show_hotkey_failures({"chat": "bogus"})  # 不认识的原因码按出错说
+        FakeBox.pick = "cancel"
+        win.history_clear.click()  # 先问一句，点了取消
+        win._personality_reset.click()
+        state["broken"] = True
+        FakeBox.pick = "confirm"  # 点了「清空」「调回默认」，可这会儿出故障了
+        win.history_clear.click()  # 清不掉
+        win._personality_reset.click()  # 调不回去
+        win._refresh_personality()  # 读不出来
+        win._refresh_chat_history()  # 数不出来
+        win.privacy_btn.click()  # 打不开
+        state["broken"] = False
+        win._refresh_personality()  # 又读得出来了：「调回默认」亮回来
+        win.history_clear.click()  # 清空了
+        win._personality_reset.click()  # 调回默认了
+        FakeBox.pick = "cancel"
+
     def menus(running):
         PetMenuBuilder(
             set_character=noop,
@@ -396,7 +542,9 @@ def test_every_new_key_is_really_used_by_the_ui(qtbot, tmp_path, monkeypatch, au
     try:
         for lang in ("zh", "en"):
             i18n.set_language(lang)
-            dialog._retranslate()
+            for window in (dialog, full, no_hotkeys):
+                window._retranslate()
+            walk_the_new_rows(full)
             for running in (False, True):
                 menus(running)
     finally:

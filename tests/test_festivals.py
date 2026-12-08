@@ -156,7 +156,8 @@ class TestCalendar:
         assert "lantern" in eng.effects(first)
         assert eng.idle_actions(first) == ("sweep",) and eng.in_spring_season(first)
         last = _at(2027, 2, 20)
-        assert eng.accessory(last) == "red_scarf", "元宵这天还留着"
+        assert eng.accessory(_at(2027, 2, 19)) == "red_scarf", "年味的最后一天之前都是围巾"
+        assert eng.accessory(last) == "lantern", "元宵这天还留着年味，但它提的是小灯笼"
         after = _at(2027, 2, 21)
         assert eng.active(after) == () and eng.accessory(after) is None, "02-21 撤掉"
         assert eng.effects(after) == () and eng.lines(after, "zh") == []
@@ -280,17 +281,64 @@ class TestMidnightWish:
         )
         assert fresh.take_daily(_at(2027, 2, 7, 12)) == "初二啦，多吃点好吃的", "初二照常"
 
+    @pytest.mark.parametrize(
+        "day, festival_id, line",
+        [
+            ((12, 21), "winter_solstice", "今晚最长，我陪你"),  # 圣诞期里的冬至
+            ((1, 26), "spring_atmosphere", "快过年啦，围巾暖暖的"),  # 年味头一天，没人抢
+            ((2, 4), "spring_atmosphere", "快过年啦，围巾暖暖的"),  # 年味期里平日的见面话
+            ((2, 5), "spring_eve", "今晚我陪你守岁"),  # 年味期里的除夕
+            ((2, 14), "valentine", "今天好多人在送花"),  # 年味期里的情人节
+            ((2, 20), "lantern_festival", "元宵节，吃汤圆啦"),  # 年味最后一天是元宵
+        ],
+    )
+    def test_the_hello_goes_to_the_shortest_season(self, day, festival_id, line):
+        """同一天叠着几个带台词的节日：见面说档期最短的那个的，和戴什么配饰是同一条规则。
+        不然年味期里的除夕、情人节、元宵，见面话全是「快过年啦」。"""
+        eng = FestivalEngine()
+        hello = eng.take_greeting(_at(2027, day[0], day[1], 18))
+        assert hello is not None and hello.id == festival_id
+        assert hello.lines_for("zh")[0] == line
+
+    def test_equal_seasons_keep_the_one_listed_first(self):
+        table = (
+            Festival(id="first", name="甲", start="03-01", end="03-03", lines={"zh": ("甲好",)}),
+            Festival(id="second", name="乙", start="03-01", end="03-03", lines={"zh": ("乙好",)}),
+        )
+        assert FestivalEngine(events=table).take_greeting(_at(2027, 3, 2, 9)).id == "first"
+
+    def test_a_broken_date_counts_as_a_long_season_and_does_not_win(self):
+        """日期写坏的节日（2 月 30 日）照样按字面比出档期来，只是算不出有几天：当作一整年，
+        抢不过只过一天的那个。"""
+        table = (
+            Festival(
+                id="broken", name="写坏了的日子", start="02-30", end="03-05", lines={"zh": ("坏",)}
+            ),
+            Festival(id="day", name="一天", start="03-01", end="03-01", lines={"zh": ("好",)}),
+        )
+        at = _at(2027, 3, 1, 9)
+        both = FestivalEngine(events=table)
+        assert [ev.id for ev in both.active(at)] == ["broken", "day"]
+        assert both.take_greeting(at).id == "day"
+
     def test_the_hello_is_said_once_a_day_even_when_festivals_stack_up(self):
-        """除夕那天叠着好几个带台词的节日：见面只说排在前面那一个的，
+        """除夕那天叠着好几个带台词的节日：见面只说一个，说了就记到这一天，
         同一天重启也不换成另一个再说一遍。"""
         eng = FestivalEngine()
         eve = _at(2027, 2, 5, 18)
-        assert len([ev for ev in eng.active(eve) if ev.lines_for()]) >= 2
+        assert [ev.id for ev in eng.active(eve) if ev.lines_for()] == [
+            "spring_atmosphere",
+            "spring_eve",
+        ]
         first = eng.take_greeting(eve)
-        assert first is not None and first.id == "spring_atmosphere"
+        assert first is not None and first.id == "spring_eve"
+        assert eng.take_greeting(eve + 3600) is None, "年味的那句也不再说"
         again = FestivalEngine()
         again.load_dict(eng.to_dict())  # 同一天重启：从存档读回来
-        assert again.take_greeting(eve + 3600) is None
+        assert again.take_greeting(eve + 7200) is None
+        assert (
+            again.take_greeting(_at(2027, 2, 6, 18)).lines_for("zh")[0] == "快过年啦，围巾暖暖的"
+        ), "第二天照常"
         assert again.take_greeting(_at(2028, 2, 5, 18)) is not None, "明年照常打招呼"
 
     def test_the_reunion_dinner_menu(self):
@@ -516,3 +564,141 @@ class TestOnThePet:
         assert sim.festival_lines(clk()) is True and sink.said[-1] == "大年初一，新年好呀", (
             "打开之后照常说"
         )
+
+
+# ====================================================================
+# 元宵灯谜、情人节心意卡：都是固定时间戳，不写任何文件
+# ====================================================================
+LANTERN = _at(2027, 2, 20, 19)
+VALENTINE = _at(2027, 2, 14, 10)
+
+
+class TestLanternRiddles:
+    """灯谜：三选一，猜对给一盏小灯笼，一天里同一条不问第二遍。"""
+
+    def test_the_table_has_enough_riddles_and_they_fit_the_bubble(self):
+        eng = FestivalEngine()
+        riddles = eng.find("lantern_festival").riddles
+        assert len(riddles) >= 10, "十条起步：猜几条就见底了不像个灯会"
+        for riddle in riddles:
+            assert 2 <= riddle.size <= 3 and 0 <= riddle.answer < riddle.size
+            assert 0 < len(riddle.question()) <= 14
+            assert all(0 < len(riddle.option(i)) <= 14 for i in range(riddle.size))
+            assert riddle.question("en") and all(riddle.option(i, "en") for i in range(riddle.size))
+            assert len(set(riddle.options_zh)) == riddle.size, "选项不重复"
+        assert len({riddle.question() for riddle in riddles}) == len(riddles), "谜面不重复"
+
+    def test_each_riddle_is_offered_once_a_day_and_only_on_the_day(self):
+        eng = FestivalEngine()
+        total = len(eng.find("lantern_festival").riddles)
+        assert eng.riddles(LANTERN - DAY) == [] and eng.riddles(LANTERN + DAY) == []
+        offered = eng.riddles(LANTERN)
+        assert [(fid, index) for fid, index, _ in offered] == [
+            ("lantern_festival", index) for index in range(total)
+        ]
+        eng.note_riddle(LANTERN, "lantern_festival", 0)
+        assert [index for _, index, _ in eng.riddles(LANTERN + 60)] == list(range(1, total)), (
+            "问过的今天不再问"
+        )
+        assert eng.riddles(_at(2028, 2, 20, 19)), "明年元宵重新问"
+
+    def test_solving_gives_the_lantern_once_and_only_on_the_day(self):
+        eng = FestivalEngine()
+        reward = eng.riddle_solved(LANTERN, "lantern_festival")
+        assert reward is not None and reward.id == "lantern_charm"
+        assert reward.line() == "小灯笼拿好，你猜对了"
+        assert eng.reward_pocket("zh") == [("🏮", "小灯笼")] and eng.reward_pocket("en") == [
+            ("🏮", "Little lantern")
+        ]
+        assert eng.pocket("zh") == [("🏮", "小灯笼")], "口袋里也看得到"
+        assert eng.riddle_solved(LANTERN + 60, "lantern_festival") is None, "已经有了一盏：不再给"
+        assert eng.riddle_solved(LANTERN + DAY, "lantern_festival") is None, "过了元宵不给"
+        assert eng.riddle_solved(LANTERN, "no_such_festival") is None
+
+    def test_with_festivals_off_there_are_no_riddles(self):
+        eng = FestivalEngine(enabled=False)
+        assert eng.riddles(LANTERN) == []
+        assert eng.riddle_solved(LANTERN, "lantern_festival") is None
+        assert eng.take_card(VALENTINE) is None
+
+    def test_it_survives_the_save_file_and_bad_data(self):
+        eng = FestivalEngine()
+        eng.note_riddle(LANTERN, "lantern_festival", 3)
+        eng.riddle_solved(LANTERN, "lantern_festival")
+        again = FestivalEngine()
+        again.load_dict(eng.to_dict())
+        assert [index for _, index, _ in again.riddles(LANTERN)] == [0, 1, 2] + list(
+            range(4, len(eng.find("lantern_festival").riddles))
+        )
+        assert again.rewards == ["lantern_charm"]
+        broken = FestivalEngine()
+        broken.load_dict(
+            {"rewards": "x", "riddle_asked": [1, None, "2027-02-20:lantern_festival:0"]}
+        )
+        assert broken.rewards == [] and broken._riddle_asked == ["2027-02-20:lantern_festival:0"]
+
+    def test_riddles_from_your_own_table_override_and_broken_ones_are_skipped(self, tmp_path):
+        table = {
+            "events": [
+                {
+                    "id": "lantern_festival",
+                    "name": "灯节",
+                    "start": "02-20",
+                    "end": "02-20",
+                    "reward": {"id": "candy", "emoji": "🍬", "label_zh": "一颗糖"},
+                    "riddles": [
+                        {"q": "站着写，躺着也能写", "options": ["代码", "梦"], "answer": 0},
+                        {"q": "只有两个选项答案却是 5", "options": ["甲", "乙"], "answer": 5},
+                        {"q": "答案没写", "options": ["甲", "乙", "丙"]},
+                        {"q": "一个选项都没有", "options": [], "answer": 0},
+                        "不是一条灯谜",
+                        {
+                            "q": {"zh": "白天睡夜里醒", "en": "Asleep by day"},
+                            "options": [{"zh": "咖啡"}, {"zh": "熬夜"}, {"zh": "鼠标"}],
+                            "answer": 1,
+                        },
+                    ],
+                }
+            ]
+        }
+        (tmp_path / "festivals.json").write_text(
+            json.dumps(table, ensure_ascii=False), encoding="utf-8"
+        )
+        eng = FestivalEngine(home=tmp_path)
+        offered = eng.riddles(LANTERN)
+        assert [(index, riddle.question(), riddle.size) for _, index, riddle in offered] == [
+            (0, "站着写，躺着也能写", 2),
+            (1, "白天睡夜里醒", 3),
+        ], "写坏的三条跳过，其余照留（序号是剩下的第几条）"
+        second = offered[1][2]
+        assert second.question("en") == "Asleep by day", "写了英文谜面：要英文给英文"
+        assert second.answer_text() == "熬夜" and second.answer_text("en") == ""
+        assert second.option(1) == "熬夜" and second.option(9) == "", "没写英文选项：要英文也给中文"
+        assert offered[0][2].question("en") == "站着写，躺着也能写", "没写英文：回退中文"
+        assert eng.riddle_solved(LANTERN, "lantern_festival").pocket("zh") == ("🍬", "一颗糖")
+        assert eng.pocket("zh") == [("🍬", "一颗糖")], "主目录的表把内置的元宵整个盖掉了"
+
+
+class TestValentineCard:
+    """情人节心意卡：一年给一次，只在那天。"""
+
+    def test_the_card_comes_once_a_year_and_only_on_the_day(self):
+        eng = FestivalEngine()
+        assert eng.take_card(VALENTINE - DAY) is None
+        card = eng.take_card(VALENTINE)
+        assert card is not None and card.id == "valentine"
+        assert card.lines_for("zh") == ("今天好多人在送花", "你忙你的，我陪着")
+        assert eng.take_card(VALENTINE + 3600) is None, "一天只给一张"
+        assert eng.take_card(VALENTINE - 60) is None, "把钟拨回去也不给第二张"
+        assert eng.take_card(_at(2028, 2, 14, 10)) is not None, "明年再来一张"
+
+    def test_it_survives_the_save_file_and_a_restart(self):
+        eng = FestivalEngine()
+        assert eng.take_card(VALENTINE) is not None
+        again = FestivalEngine()
+        again.load_dict(eng.to_dict())
+        assert again.take_card(VALENTINE + 7200) is None, "同一天重启：不再给"
+        assert again.take_card(VALENTINE + DAY) is None
+        broken = FestivalEngine()
+        broken.load_dict({"card_days": "x"})
+        assert broken.take_card(VALENTINE) is not None

@@ -1,16 +1,21 @@
-"""Windows 后端：GetLastInputInfo 查键鼠空闲、winsound 放叫声、注册表里的 Run 项做开机自启。
+"""Windows 后端：GetLastInputInfo 查键鼠空闲、winsound 放叫声、注册表里的 Run 项做开机自启、
+RegisterHotKey 登记全局快捷键。
 
 这部分按官方接口实现，只在 CI 上验证过，还没有经过足够的真机检验。
 """
 
+import atexit
 import ctypes
+import functools
 import logging
 import os
 import struct
 import subprocess
+import threading
+from collections import deque
 from ctypes import wintypes
 from pathlib import Path
-from typing import Optional
+from typing import Callable, NamedTuple, Optional
 
 from deskling.core import paths
 
@@ -345,3 +350,400 @@ def _pythonw(python: str) -> str:
     """同一个目录下的 pythonw.exe；没有就还是用原来的解释器。"""
     candidate = Path(python).with_name("pythonw.exe")
     return str(candidate) if candidate.is_file() else python
+
+
+# ---------------------------------------------------------------- 全局快捷键
+# 隐私：只登记用户自己在设置里写的那几个组合键，不装全局键盘钩子。系统只往接收线程的
+# 消息队列里投 WM_HOTKEY，上面带着登记时给的编号；别的程序的按键、别的按键到不了这里，
+# 也不记录、不打印任何按键。
+#
+# RegisterHotKey 不带窗口时，WM_HOTKEY 投进「调用它的那条线程」的消息队列，所以登记、
+# 注销和收消息都搬到一条后台线程上做（_Receiver），别的线程把事情交给它办。
+
+WM_HOTKEY = 0x0312
+WM_QUIT = 0x0012
+PM_NOREMOVE = 0x0000
+ERROR_HOTKEY_ALREADY_REGISTERED = 1409
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN = 0x0001, 0x0002, 0x0004, 0x0008
+MOD_NOREPEAT = 0x4000  # 按住不放只触发一次（Windows 7 起支持），和 macOS 上的一样
+LAST_FREE_ID = 0xBFFF  # 不带窗口的快捷键，编号只能用在 1 到 0xBFFF 之间
+_WAKE_MESSAGE = 0x8000 + 1  # WM_APP + 1：叫醒消息循环去办新交来的事
+_HOTKEY_TIMEOUT = 5.0  # 等接收线程答话最多几秒：它卡住了也不能把调用它的主线程一起拖住
+_REQUIRED_MODIFIERS = 1 | 2 | 8  # 统一修饰键位里的 Ctrl、Alt、Cmd（Windows 上是 Win 键）
+
+# 统一修饰键位（Ctrl=1、Alt=2、Shift=4、Cmd=8）→ RegisterHotKey 的标志
+_WIN_MODIFIERS = (
+    (8, MOD_WIN),  # Cmd 位在 Windows 上是 Win 键
+    (4, MOD_SHIFT),
+    (2, MOD_ALT),
+    (1, MOD_CONTROL),
+)
+
+
+def _win_key_code(key: int) -> Optional[int]:
+    """统一键码 → Windows 虚拟键码。字母数字的虚拟键码就是大写 ASCII 码，F1 是 0x70。
+    不认识的键返回 None。"""
+    if ord("A") <= key <= ord("Z") or ord("0") <= key <= ord("9"):
+        return key
+    if 301 <= key <= 312:
+        return 0x70 + key - 301
+    if key == 32:
+        return 0x20  # VK_SPACE
+    return None
+
+
+def _win_modifiers(mods: int) -> int:
+    """统一修饰键位掩码 → RegisterHotKey 的修饰键标志。不认识的位丢掉。"""
+    return sum(flag for bit, flag in _WIN_MODIFIERS if mods & bit)
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int32), ("y", ctypes.c_int32)]
+
+
+class _MSG(ctypes.Structure):
+    """WinUser.h 的 MSG，字段用定宽类型写：哪个系统上排出来都一样，测试才测得了。"""
+
+    _fields_ = [
+        ("hwnd", ctypes.c_void_p),
+        ("message", ctypes.c_uint32),
+        ("wParam", ctypes.c_size_t),
+        ("lParam", ctypes.c_ssize_t),
+        ("time", ctypes.c_uint32),
+        ("pt", _POINT),
+    ]
+
+
+class _HotKeyApi:
+    """真的 user32 / kernel32，装好原型放在一起；测试时整个换成假的。
+
+    只有 Windows 上才构造得出来（ctypes.WinDLL 别处没有）。use_last_error=True 让
+    ctypes 在每次调用之后把线程的错误码收起来，last_error() 读到的才不会是别的调用留下的。
+    """
+
+    def __init__(self) -> None:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32")
+        msg = ctypes.POINTER(_MSG)
+        user32.RegisterHotKey.restype = wintypes.BOOL
+        user32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
+        user32.UnregisterHotKey.restype = wintypes.BOOL
+        user32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
+        user32.PeekMessageW.restype = wintypes.BOOL
+        user32.PeekMessageW.argtypes = [
+            msg,
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.UINT,
+            wintypes.UINT,
+        ]
+        user32.GetMessageW.restype = wintypes.BOOL  # 出错时返回 -1，不能只当 0 / 1 看
+        user32.GetMessageW.argtypes = [msg, wintypes.HWND, wintypes.UINT, wintypes.UINT]
+        user32.PostThreadMessageW.restype = wintypes.BOOL
+        user32.PostThreadMessageW.argtypes = [
+            wintypes.DWORD,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+        kernel32.GetCurrentThreadId.argtypes = []
+        self.register = user32.RegisterHotKey
+        self.unregister = user32.UnregisterHotKey
+        self.peek_message = user32.PeekMessageW
+        self.get_message = user32.GetMessageW
+        self.post_thread_message = user32.PostThreadMessageW
+        self.current_thread_id = kernel32.GetCurrentThreadId
+        self.last_error = ctypes.get_last_error
+
+
+class _Registration(NamedTuple):
+    key: int
+    mods: int
+    handler: Callable[[], None]
+
+
+class _Request:
+    """交给接收线程办的一件事。work 收这个请求本身；result 是（办成了吗，结果）。"""
+
+    __slots__ = ("work", "done", "result", "abandoned")
+
+    def __init__(self, work: Callable[["_Request"], object]) -> None:
+        self.work = work
+        self.done = threading.Event()
+        self.result = (False, None)
+        self.abandoned = False  # 调用方等不及先走了：结果作废，登记上的那一份要撤掉
+
+
+class _Receiver:
+    """在一条后台线程上登记快捷键，并在那条线程上跑 GetMessageW 循环收 WM_HOTKEY。
+
+    没消息的时候 GetMessageW 睡着，不占 CPU；有新的事情交过来时用 PostThreadMessageW
+    投一条消息把它叫醒。收到 WM_HOTKEY 就在接收线程上直接调 handler，由上层转回主线程。
+    stop() 请它退出，退出前它会把自己登记着的快捷键全部注销。
+    按文档实现，没有在真机验证（逻辑有测试，用的是假的 user32）。
+    """
+
+    def __init__(self, api) -> None:
+        self.api = api
+        self.thread_id = 0  # 接收线程的系统线程号，起步之后才有
+        self.dead = threading.Event()  # 接收线程已经退出
+        self._ids = {}  # 编号 → _Registration。只在接收线程上改
+        self._combos = {}  # (key, mods) → 编号
+        self._next_id = 1
+        self._pending = deque()  # 等着办的请求
+        self._lock = threading.Lock()
+        self._ready = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="deskling-hotkeys", daemon=True)
+
+    def start(self) -> bool:
+        """起线程，等它把消息队列建好。没等到返回 False。"""
+        self._thread.start()
+        self._ready.wait(_HOTKEY_TIMEOUT)
+        return bool(self.thread_id)
+
+    def stop(self) -> None:
+        """请它退出，并等一会儿（最多 _HOTKEY_TIMEOUT 秒）。"""
+        self._ready.wait(_HOTKEY_TIMEOUT)
+        if self.thread_id and not self.dead.is_set():
+            try:
+                self.api.post_thread_message(self.thread_id, WM_QUIT, 0, 0)
+            except Exception:  # noqa: BLE001 - 请不动它也只能由它去（守护线程，进程退出时跟着走）
+                log.debug("没能通知快捷键接收线程退出", exc_info=True)
+        if self._thread.ident is not None:
+            self._thread.join(_HOTKEY_TIMEOUT)
+
+    def register(self, key, mods, handler) -> tuple:
+        """在接收线程上登记一个组合键。返回（办成了吗，原因码或 None）。"""
+        work = functools.partial(self._register_one, key=key, mods=mods, handler=handler)
+        return self.submit(work)
+
+    def unregister(self, key, mods) -> None:
+        """在接收线程上注销一个组合键。"""
+        # 键和修饰键走仅关键字参数：work 是按 work(req) 调的，位置参数会整体错一位
+        self.submit(functools.partial(self._unregister_one, key=key, mods=mods))
+
+    def submit(self, work) -> tuple:
+        """把一件事交过去，等它办完。没等到答话返回（False, None）。"""
+        req = _Request(work)
+        if threading.get_ident() == self._thread.ident:
+            # 接收线程自己交来的（回调里又去登记或注销快捷键）：直接办，等自己回话就死锁了
+            try:
+                return True, req.work(req)
+            except Exception:  # noqa: BLE001
+                log.debug("接收线程办事出错", exc_info=True)
+                return False, None
+        with self._lock:
+            if self.dead.is_set():
+                return False, None  # 线程已经退了，不会有人办；别让调用方白等
+            self._pending.append(req)
+        # 叫醒消息循环去办。投不进去的话下面等不到答话，按没办成算
+        self.api.post_thread_message(self.thread_id, _WAKE_MESSAGE, 0, 0)
+        if not req.done.wait(_HOTKEY_TIMEOUT):
+            req.abandoned = True
+            return False, None
+        return req.result
+
+    def _register_one(self, req, *, key, mods, handler) -> Optional[str]:
+        if req.abandoned:
+            return "error"  # 调用方已经不等了
+        if not mods & _REQUIRED_MODIFIERS:
+            return "error"  # 裸键、只带 Shift 的不登记：会把正常打字吞掉，调用方传错了
+        if (key, mods) in self._combos:
+            return "conflict"  # 自己登记过的也算占用
+        ident = self._take_id()
+        if not self.api.register(
+            None, ident, _win_modifiers(mods) | MOD_NOREPEAT, _win_key_code(key)
+        ):
+            code = self.api.last_error()
+            if code == ERROR_HOTKEY_ALREADY_REGISTERED:
+                return "conflict"
+            log.debug("RegisterHotKey 失败，错误码 %s", code)
+            return "error"
+        if req.abandoned:
+            self.api.unregister(None, ident)  # 不留一个没人认领的快捷键
+            return "error"
+        self._ids[ident] = _Registration(key, mods, handler)
+        self._combos[(key, mods)] = ident
+        return None
+
+    def _unregister_one(self, req, *, key, mods) -> None:
+        ident = self._combos.pop((key, mods), None)
+        if ident is None:
+            return  # 没登记过
+        self._ids.pop(ident, None)
+        if not self.api.unregister(None, ident):
+            log.debug("UnregisterHotKey 失败，错误码 %s", self.api.last_error())
+
+    def _take_id(self) -> int:
+        ident = self._next_id
+        self._next_id = ident + 1 if ident < LAST_FREE_ID else 1
+        return ident
+
+    def _fire(self, ident) -> None:
+        """一条 WM_HOTKEY 来了：wParam 是登记时给的编号。只认这个编号，别的不看。"""
+        registration = self._ids.get(ident)
+        if registration is None:
+            return  # 不是我们登记的，或者注销和真正按下之间差了一拍
+        try:
+            registration.handler()
+        except Exception:  # noqa: BLE001 - 回调出错不能把消息循环弄挂
+            log.debug("快捷键回调出错", exc_info=True)
+
+    def _drain(self) -> None:
+        """把等着办的请求一件件办掉。"""
+        while True:
+            with self._lock:
+                if not self._pending:
+                    return
+                req = self._pending.popleft()
+            try:
+                req.result = (True, req.work(req))
+            except Exception:  # noqa: BLE001 - 一件事办砸了不能把线程带走
+                log.debug("接收线程办事出错", exc_info=True)
+                req.result = (False, None)
+            req.done.set()
+
+    def _fail_pending(self) -> None:
+        """线程要退出了：还排着的事全部按没办成回话，别让调用方干等。"""
+        with self._lock:
+            pending, self._pending = list(self._pending), deque()
+        for req in pending:
+            req.result = (False, None)
+            req.done.set()
+
+    def _release_all(self) -> None:
+        for ident in list(self._ids):
+            self.api.unregister(None, ident)
+        self._ids.clear()
+        self._combos.clear()
+
+    def _run(self) -> None:
+        api = self.api
+        msg = _MSG()
+        try:
+            out = ctypes.pointer(msg)
+            # 先 Peek 一下是为了建出这条线程的消息队列：没有队列的话别人没法给它投消息
+            api.peek_message(out, None, 0, 0, PM_NOREMOVE)
+            self.thread_id = api.current_thread_id()
+            self._ready.set()
+            while True:
+                status = api.get_message(out, None, 0, 0)  # 没消息时睡着
+                if status <= 0:
+                    break  # 0 是收到了 WM_QUIT，-1 是出错
+                if msg.message == WM_HOTKEY:
+                    self._fire(msg.wParam)
+                elif msg.message == _WAKE_MESSAGE:
+                    self._drain()
+                # 别的线程消息（系统零星发来的）不看内容，丢掉就是
+        except Exception:  # noqa: BLE001
+            log.debug("快捷键接收线程出错", exc_info=True)
+        finally:
+            self._ready.set()  # 别让还在等它起步的人干等
+            try:
+                self._release_all()
+            except Exception:  # noqa: BLE001
+                log.debug("注销快捷键失败", exc_info=True)
+            self.dead.set()
+            self._fail_pending()
+
+
+_api = None  # _HotKeyApi 缓存；False 表示加载不了（不是 Windows）
+_receiver = None  # 后台接收线程；None 表示还没起过，或者已经停了
+_receiver_lock = threading.Lock()
+
+
+def _hotkey_api():
+    """真的 user32 / kernel32。只有 Windows 才有，所以用到的时候才导入；加载不了返回 False。"""
+    global _api
+    if _api is None:
+        try:
+            _api = _HotKeyApi()
+        except (AttributeError, OSError, ValueError) as e:
+            _api = False
+            log.debug("user32 加载失败，全局快捷键不可用: %s", e)
+    return _api
+
+
+def hotkey_supported() -> bool:
+    """这个系统上能不能登记全局快捷键：user32 加载得上就能。出错按不能算。"""
+    try:
+        return bool(_hotkey_api())
+    except Exception:  # noqa: BLE001
+        log.debug("user32 加载失败", exc_info=True)
+        return False
+
+
+def _ensure_receiver(api) -> Optional[_Receiver]:
+    """拿到（必要时起一条）接收线程。起不来返回 None。"""
+    global _receiver
+    with _receiver_lock:
+        receiver = _receiver
+        if receiver is not None and receiver.api is api and not receiver.dead.is_set():
+            return receiver
+        if receiver is not None:
+            receiver.stop()  # 换了一套 api，或者旧线程已经死了
+        receiver = _Receiver(api)
+        _receiver = receiver
+        if not receiver.start():
+            _receiver = None
+            return None
+        return receiver
+
+
+def hotkey_register(key, mods, handler) -> Optional[str]:
+    """登记一个全局快捷键（RegisterHotKey，不带窗口）。成功返回 None，失败返回原因码。
+
+    key 是统一键码（字母数字的大写 ASCII 码、功能键 300+n、空格 32），mods 是统一修饰键
+    位掩码（Ctrl=1、Alt=2、Shift=4、Cmd=8，Cmd 位在 Windows 上是 Win 键）。登记交给后台的
+    接收线程去做，最多等它 _HOTKEY_TIMEOUT 秒。组合键被按下时调 handler()——是在接收线程
+    上调的，不是主线程，上层要自己转回去。
+
+    失败的原因码："unsupported" 是这个系统上做不到（不是 Windows），"conflict" 是组合键
+    已经被别的程序（或者自己上次登记的）占了，其余都是 "error"，包括接收线程没应答、
+    没带 Ctrl / Alt / Win 的裸键。不抛异常。
+
+    只登记调用方明确要求的组合键，不装全局键盘钩子，回调里只读得到组合键的编号。
+    进程退出前接收线程会把它登记着的全部注销。
+    按住不放只触发一次（MOD_NOREPEAT）。
+    按文档实现，没有在真机验证（逻辑有测试，用的是假的 user32）。
+    """
+    try:
+        api = _hotkey_api()
+        if not api:
+            return "unsupported"
+        if _win_key_code(key) is None:
+            return "error"  # 不认识的键：调用方传错了
+        if not mods & _REQUIRED_MODIFIERS:
+            return "error"  # 裸键、只带 Shift 的不登记：会把正常打字吞掉，调用方传错了
+        receiver = _ensure_receiver(api)
+        if receiver is None:
+            return "error"
+        ok, reason = receiver.register(key, mods, handler)
+        return reason if ok else "error"
+    except Exception:  # noqa: BLE001
+        log.debug("登记快捷键失败", exc_info=True)
+        return "error"
+
+
+def hotkey_unregister(key, mods) -> None:
+    """注销一个组合键。没登记过就什么都不做，不抛异常。"""
+    try:
+        receiver = _receiver
+        if receiver is None or receiver.dead.is_set() or _win_key_code(key) is None:
+            return
+        receiver.unregister(key, mods)
+    except Exception:  # noqa: BLE001
+        log.debug("注销快捷键失败", exc_info=True)
+
+
+def _hotkey_shutdown() -> None:
+    """让接收线程干净退出：注销它登记的全部快捷键，结束消息循环。进程退出前自动跑一遍。"""
+    global _receiver
+    with _receiver_lock:
+        receiver, _receiver = _receiver, None
+    if receiver is not None:
+        receiver.stop()
+
+
+atexit.register(_hotkey_shutdown)

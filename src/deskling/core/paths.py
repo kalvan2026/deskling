@@ -1,7 +1,8 @@
 """目录解析：应用主目录、资源目录、旧版目录迁移。
 
 应用主目录存放用户的东西：config.json（配置）、pet.json（存档）、
-lines/（台词）、cache/（合成叫声等可再生的缓存）、logs/。
+chat-history.json（和它聊过的话，只存本地）、lines/（台词）、
+cache/（合成叫声等可再生的缓存）、logs/。
 
 设置环境变量 ``DESKLING_HOME`` 可以把主目录指到别处（便携模式、测试、
 开发时与正式版并存）。
@@ -21,6 +22,7 @@ ENV_HOME = "DESKLING_HOME"
 
 CONFIG_FILE = "config.json"
 STATE_FILE = "pet.json"
+CHAT_HISTORY_FILE = "chat-history.json"  # 对话记录：你说的和它答的，只存本地
 LINES_DIR = "lines"
 CACHE_DIR = "cache"
 LOGS_DIR = "logs"

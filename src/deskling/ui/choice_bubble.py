@@ -1,6 +1,7 @@
-"""桌宠脚下冒出来的两个小药丸按钮：剧情里它问你一句话，你点一个答。
+"""桌宠脚下冒出来的几个小药丸按钮：剧情里它问你一句话，你点一个答；
+元宵猜灯谜的三个答案也是它们。
 
-文案和 id 都由调用方传入（最多两个）。整排压在桌宠窗口的下沿上，点了一个就关掉并发
+文案和 id 都由调用方传入（最多三个）。整排压在桌宠窗口的下沿上，点了一个就关掉并发
 chosen；摆到点了自己收起来并发 dismissed。
 
 点别的地方不会把它收走：桌宠本来就在你干活的屏幕上，你随手点一下编辑器，
@@ -23,7 +24,7 @@ from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from deskling import platform
-from deskling.ui.fonts import ui_font
+from deskling.ui.fonts import scaled, set_scaled_style, ui_font
 
 log = logging.getLogger(__name__)
 
@@ -47,17 +48,21 @@ SCREEN_GAP = 4  # 窗口离屏幕边至少这么远
 SHADOW_ALPHAS = (18, 12, 7)  # 药丸底下的落影：由大到小的三圈，和输入框胶囊同一个画法
 FADE_MS = 150  # 淡入多久（减弱动态时不做）
 FADE_STEP_MS = 16
-MAX_OPTIONS = 2
+MAX_OPTIONS = 3  # 剧情的选项是两个；灯谜是三选一
 
-_STYLE = f"""
+
+def _style() -> str:
+    """药丸的样式表。每次现算：高度和留白跟着界面字号那一档走。"""
+    h = scaled(PILL_H)
+    return f"""
 QPushButton {{
     background: {SURFACE};
     color: {INK};
     border: 1px solid {FIELD_EDGE};
-    border-radius: {PILL_H // 2}px;
-    padding: 0 {PILL_PAD_X}px;
-    min-height: {PILL_H - 2}px;
-    max-height: {PILL_H - 2}px;
+    border-radius: {h // 2}px;
+    padding: 0 {scaled(PILL_PAD_X)}px;
+    min-height: {h - 2}px;
+    max-height: {h - 2}px;
 }}
 QPushButton:hover {{
     background: {HOVER_BG};
@@ -68,6 +73,7 @@ QPushButton:pressed {{
     border: 1px solid {ACCENT_DEEP};
 }}
 """
+
 
 _GUARD_ERRORS: List[Tuple[str, str]] = []  # 被接住的异常
 
@@ -147,7 +153,8 @@ class ChoiceBubble(QWidget):
         super().__init__(None, _window_flags())
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setStyleSheet(_STYLE)
+        self._anchor: Optional[QPoint] = None
+        self._screen_rect: Optional[QRect] = None
         self._reduced_motion_fn = reduced_motion or _reduced_motion
         self._clock = clock
         self._shift = 0.0  # 测试往前拨的时间
@@ -171,6 +178,7 @@ class ChoiceBubble(QWidget):
             button.setVisible(False)
             layout.addWidget(button)
             self._buttons.append(button)
+        self._restyle()
 
         self._timeout_timer = QTimer(self, singleShot=True, timeout=self._on_timeout)
         self._fade = QTimer(self, interval=FADE_STEP_MS, timeout=self._fade_step)
@@ -205,7 +213,7 @@ class ChoiceBubble(QWidget):
     def offer(
         self, anchor: QPoint, options: Sequence[Tuple[str, str]], *, screen_rect: QRect = None
     ) -> None:
-        """冒出一组选项。options 是 (id, 文案) 的序列，最多用前两个。
+        """冒出一组选项。options 是 (id, 文案) 的序列，最多用前 ``MAX_OPTIONS`` 个。
 
         anchor 是桌宠窗口底边中点的全局坐标：整排药丸水平居中在它上面，
         高度的中线压在它上面（所以会和桌宠的下半身重叠一点）。
@@ -218,21 +226,36 @@ class ChoiceBubble(QWidget):
         self._ids = [i for i, _ in pairs]
         self._texts = [t for _, t in pairs]
 
+        self._anchor, self._screen_rect = QPoint(anchor), screen_rect
+        self._layout(pairs, screen_rect)
+        self._offered = True
+        self._until = self._now() + self._timeout_sec
+        self._timeout_timer.start(int(self._timeout_sec * 1000))
+        self._start_fade()
+        self.show()
+        platform.tune_window(self)
+        self.raise_()
+        self.setWindowOpacity(self._opacity)
+
+    def _layout(self, pairs: Sequence[Tuple[str, str]], screen_rect: Optional[QRect]) -> None:
+        """按现在这一档字号把药丸排一排、量出窗口大小、挪到位。"""
+        pill_h = scaled(PILL_H)
         font = self._buttons[0].font()
         fm = QFontMetrics(font)
         widest = max(fm.horizontalAdvance(t) for _, t in pairs)
-        w = min(PILL_MAX_W, max(PILL_MIN_W, widest + 2 * PILL_PAD_X + 2))
-        room = w - 2 * PILL_PAD_X - 2
+        w = min(scaled(PILL_MAX_W), max(scaled(PILL_MIN_W), widest + 2 * scaled(PILL_PAD_X) + 2))
+        room = w - 2 * scaled(PILL_PAD_X) - 2
         for index, button in enumerate(self._buttons):
             if index >= len(pairs):
                 button.setVisible(False)
                 continue
             button.setText(fm.elidedText(pairs[index][1], Qt.ElideRight, room))
-            button.setFixedSize(w, PILL_H)
+            button.setFixedSize(w, pill_h)
             button.setVisible(True)
 
         win_w = len(pairs) * w + (len(pairs) - 1) * PILL_GAP + 2 * WINDOW_MARGIN
-        win_h = PILL_H + 2 * WINDOW_MARGIN
+        win_h = pill_h + 2 * WINDOW_MARGIN
+        anchor = self._anchor if self._anchor is not None else QPoint(0, 0)
         x = anchor.x() - win_w // 2
         y = anchor.y() - win_h // 2
         if screen_rect is not None and screen_rect.isValid():
@@ -247,14 +270,18 @@ class ChoiceBubble(QWidget):
         self.setFixedSize(win_w, win_h)
         self.move(x, y)
 
-        self._offered = True
-        self._until = self._now() + self._timeout_sec
-        self._timeout_timer.start(int(self._timeout_sec * 1000))
-        self._start_fade()
-        self.show()
-        platform.tune_window(self)
-        self.raise_()
-        self.setWindowOpacity(self._opacity)
+    def _restyle(self) -> None:
+        set_scaled_style(self, _style())
+        for button in self._buttons:
+            button.setFont(ui_font(FONT_SIZE))
+
+    def restyle(self) -> None:
+        """界面字号刚换了一档：药丸的高度、字和留白跟着变。正摆着的那一组原地重排，
+        该等到什么时候还等到什么时候（不因为你换了字号就多等你一会儿）。"""
+        self._restyle()
+        if self._offered and self._ids:
+            self._layout(list(zip(self._ids, self._texts)), self._screen_rect)
+        self.update()
 
     @_guarded()
     def cancel(self) -> None:
@@ -345,7 +372,7 @@ class ChoiceBubble(QWidget):
                         spread / 2, spread / 2 + 1.5, -spread / 2, spread / 2 + 1.5
                     )
                     p.setBrush(QColor(0, 0, 0, alpha))
-                    p.drawRoundedRect(shadow, PILL_H / 2, PILL_H / 2)
+                    p.drawRoundedRect(shadow, scaled(PILL_H) / 2, scaled(PILL_H) / 2)
         finally:
             # 画到一半出错也要把画笔收掉：留着一个没收的 QPainter 迟早出事
             p.end()

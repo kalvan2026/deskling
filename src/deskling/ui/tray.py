@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import (
@@ -27,7 +27,7 @@ from deskling import APP_NAME
 from deskling.core import i18n
 from deskling.layout import ART_DY, SW
 from deskling.ui import icons
-from deskling.ui.menu import pomodoro_text
+from deskling.ui.menu import ExtraItem, extra_actions, feed_menu, pomodoro_text
 from deskling.ui.update import open_release_page
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,8 @@ SIZES = (16, 22, 32, 44)  # 逻辑像素。位图本身是 2 倍大小，高分�
 SCALE = 2
 
 # 专注角标：一枚奶油色的小圆牌，左下角压在头像上。颜色取 DESIGN.md 里的
-# （放左下角是看了两只内置角色定的：右上角有耳朵，右下角压着鸭子的嘴，左上是蝴蝶结）。
+# （放左下角是看了三只内置角色定的：右上角有耳朵，右下角压着鸭嘴和企鹅的喙，
+# 左上和顶上是蝴蝶结和呆毛）。
 # tray-icon（fur-cream 的底）和 ink（小书的颜色），描边是气泡那圈暖褐
 BADGE_RATIO = 0.46  # 角标直径 / 图标边长
 BADGE_FILL = "#fff0de"
@@ -49,6 +50,7 @@ BADGE_INK = "#2f2c42"
 _HEAD_RECTS = {
     "cat": (75, 12, 68, 76),  # 耳朵尖贴着顶边，带一截肩膀
     "duck": (79, 12, 70, 78),  # 嘴要完整：头 + 嘴 + 一截身子
+    "penguin": (84, 12, 68, 76),  # 喙要完整：头 + 喙 + 围巾带；呆毛和蝴蝶结贴着顶边
 }
 
 
@@ -155,6 +157,9 @@ class TrayIcon(QSystemTrayIcon):
         pomodoro_remaining: Optional[Callable[[], int]] = None,
         toggle_festivals: Optional[Callable[[bool], None]] = None,
         festivals_enabled: Optional[Callable[[], bool]] = None,
+        feed_items: Optional[Callable[[], Sequence[Sequence[str]]]] = None,
+        feed: Optional[Callable[..., None]] = None,
+        extras: Optional[Callable[[], Sequence[ExtraItem]]] = None,
         parent=None,
     ) -> None:
         """
@@ -163,8 +168,10 @@ class TrayIcon(QSystemTrayIcon):
         ``toggle_pomodoro`` / ``pomodoro_active`` / ``pomodoro_remaining``
                                                    「开始 / 停止番茄钟（还剩 mm:ss）」
         ``toggle_festivals`` / ``festivals_enabled`` 「节日模式」（可勾选）
+        ``feed_items`` / ``feed``                  「喂它吃点东西」子菜单，语义同右键菜单
+        ``extras``                                 此刻才有的几样：[(图标, 文字, 点下去做的事), ...]
 
-        勾选状态和剩余时间每次弹出菜单时现问；也可以不等它问，状态一变就调
+        勾选状态、吃的和剩余时间每次弹出菜单时现问；也可以不等它问，状态一变就调
         :meth:`set_focus` / :meth:`set_pomodoro` / :meth:`set_festivals` 推过来。
         接了 ``is_focus`` 的，以它为准（推过来的值只当「变了，去问一下」的提醒）。
         """
@@ -189,6 +196,9 @@ class TrayIcon(QSystemTrayIcon):
         self._pomodoro_remaining = pomodoro_remaining
         self._toggle_festivals = toggle_festivals
         self._festivals_enabled = festivals_enabled
+        self._feed_items = feed_items
+        self._feed = feed
+        self._extras = extras
         self._pomodoro: Tuple[bool, int] = (False, 0)  # (进行中, 还剩几秒)
         self._festivals = False
         self._update: Optional[Tuple[str, str]] = None  # (版本号, Release 页地址)
@@ -327,6 +337,13 @@ class TrayIcon(QSystemTrayIcon):
             festivals.setChecked(self._festivals_on())
             festivals.triggered.connect(lambda on: self._toggle_festivals(on))
             menu.addAction(festivals)
+        # 桌宠藏着的时候也能喂它一口、看看它的收藏：它不在屏幕上，这些事就从这里走
+        feed = feed_menu(
+            menu, self._feed_items() if self._feed_items is not None else None, self._feed
+        )
+        if feed is not None:
+            menu.addAction(feed.menuAction())
+        menu.addActions(extra_actions(menu, self._extras))
         if self._open_settings is not None:
             menu.addAction(icons.emoji_icon("⚙️"), i18n.tr("tray_settings"), self._open_settings)
         if self._update is not None:

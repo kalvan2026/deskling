@@ -1,4 +1,5 @@
-"""右键菜单里陪伴卡后面那一组：专注模式、番茄钟、节日模式、年夜饭、它的小口袋。
+"""右键菜单里陪伴卡后面那一组：给它打扮、专注模式、番茄钟、节日模式、喂它吃点东西、
+此刻才有的几样、它的小口袋。
 
 哪一项的回调没接，哪一项就不出；接了的，勾和文案都是右键那一刻现问的。
 """
@@ -7,7 +8,8 @@ from PySide6.QtWidgets import QMenu
 
 from deskling.characters import get
 from deskling.core import i18n
-from deskling.ui.menu import PetMenuBuilder, mmss, pomodoro_text
+from deskling.ui import icons
+from deskling.ui.menu import PetMenuBuilder, feed_menu, mmss, pomodoro_text
 
 POCKET = [("🍂", "一片落叶"), ("🐚", "小贝壳")]
 DINNER = [("fish", "一条鱼"), ("tangyuan", "一碗汤圆"), ("dumpling", "一盘饺子")]
@@ -51,7 +53,7 @@ def builder(**extra):
 
 def full(calls, **overrides):
     """陪伴卡和后面四个都接上。默认：没在专注、番茄钟没开始、节日开着、口袋里有两样、
-    不在饭点（``foods`` 给了吃的才出年夜饭）。
+    没吃的（``foods`` 给了吃的才出「喂它吃点东西」）。
     ``state`` 里的键可以被 ``overrides`` 改（focus / pomodoro / remaining / festivals /
     pocket / foods / show_card）。"""
     state = dict(
@@ -76,6 +78,13 @@ def full(calls, **overrides):
         del extra["show_companion_card"]
     extra.update(state.get("extra", {}))
     return builder(**extra)
+
+
+def paint(icon):
+    """图标画出来是什么样（宽、高、像素）。QIcon 的 cacheKey 一份是一个，
+    比不了两个独立画出来的图标；QImage 又不能放进集合，所以换成字节。"""
+    image = icon.pixmap(32, 32).toImage()
+    return image.width(), image.height(), bytes(image.constBits())
 
 
 def texts(menu):
@@ -104,7 +113,8 @@ def test_each_mode_needs_its_own_callback(qapp):
         "开始番茄钟": dict(toggle_pomodoro=noop),
         "节日模式": dict(toggle_festivals=noop),
         "它的小口袋": dict(pocket_items=lambda: list(POCKET)),
-        "喂它吃年夜饭": dict(feed_items=lambda: list(DINNER), feed=noop),
+        "给它打扮": dict(open_wardrobe=noop),
+        "喂它吃点东西": dict(feed_items=lambda: list(DINNER), feed=noop),
     }
     for title, extra in only.items():
         shown = set(texts(builder(**extra).build(None, get("cat"), "f", False))) - base
@@ -139,6 +149,26 @@ def test_settings_stay_right_before_quit(qapp):
         "设置…",
         "退出",
     ]
+
+
+def test_dressing_it_up_is_a_play_item_right_after_the_card(qapp):
+    """「给它打扮」跟在陪伴卡后面、细线上面：它是逗它的一项，不是模式也不是工具。"""
+    calls = []
+    menu = full(calls, extra={"open_wardrobe": record(calls, "wardrobe")}).build(
+        None, get("cat"), "f", False
+    )
+    assert texts(menu)[-7:-5] == ["陪伴卡", "给它打扮"]
+    actions = menu.actions()
+    assert actions[actions.index(action_named(menu, "给它打扮")) + 1].isSeparator()
+    dress_up = action_named(menu, "给它打扮")
+    assert not dress_up.isCheckable() and not dress_up.icon().isNull()
+    dress_up.trigger()
+    assert calls == [("wardrobe",)]
+
+    menu = full([], show_card=False, extra={"open_wardrobe": noop}).build(
+        None, get("cat"), "f", False
+    )
+    assert texts(menu)[-6:-1] == ["给它打扮", "专注模式", "开始番茄钟", "节日模式", "它的小口袋"]
 
 
 def test_the_group_needs_no_companion_card_callback(qapp):
@@ -237,7 +267,7 @@ def test_an_empty_pocket_does_not_show_a_submenu(qapp):
     assert "它的小口袋" in texts(full([]).build(None, get("cat"), "f", False))
 
 
-# ---------------------------------------------------------------- 年夜饭
+# ---------------------------------------------------------------- 喂它吃点东西
 def test_the_dinner_sits_between_festivals_and_the_pocket(qapp):
     menu = full([], foods=DINNER).build(None, get("cat"), "f", False)
     assert texts(menu)[-7:] == [
@@ -245,7 +275,7 @@ def test_the_dinner_sits_between_festivals_and_the_pocket(qapp):
         "专注模式",
         "开始番茄钟",
         "节日模式",
-        "喂它吃年夜饭",
+        "喂它吃点东西",
         "它的小口袋",
         "退出",
     ]
@@ -254,7 +284,7 @@ def test_the_dinner_sits_between_festivals_and_the_pocket(qapp):
 def test_picking_a_dish_feeds_it_through_the_callback(qapp):
     calls = []
     menu = full(calls, foods=DINNER).build(None, get("cat"), "f", False)
-    dinner = submenu_named(menu, "喂它吃年夜饭")
+    dinner = submenu_named(menu, "喂它吃点东西")
     assert [action.text() for action in dinner.actions()] == ["一条鱼", "一碗汤圆", "一盘饺子"]
     dinner.actions()[1].trigger()  # 点哪一样，就把那一样的 id 交给 feed
     dinner.actions()[0].trigger()
@@ -265,14 +295,98 @@ def test_no_dinner_unless_both_callbacks_are_wired_and_it_is_the_season(qapp):
     """不在饭点 feed_items() 给空列表；只接一半也没法喂：这些情况都不出这一项。"""
     for extra in ({"feed_items": lambda: list(DINNER)}, {"feed": noop}):
         menu = builder(**extra).build(None, get("cat"), "f", False)
-        assert "喂它吃年夜饭" not in texts(menu)
+        assert "喂它吃点东西" not in texts(menu)
     for foods in ([], None):
         menu = builder(feed_items=lambda foods=foods: foods, feed=noop).build(
             None, get("cat"), "f", False
         )
-        assert "喂它吃年夜饭" not in texts(menu)
+        assert "喂它吃点东西" not in texts(menu)
     menu = builder(feed_items=lambda: list(DINNER), feed=noop).build(None, get("cat"), "f", False)
-    assert "喂它吃年夜饭" in texts(menu)
+    assert "喂它吃点东西" in texts(menu)
+
+
+def test_a_dish_with_an_icon_is_handed_over_with_it(qapp):
+    """带图标的吃的是 ``feed(id, 图标)``：飞过去的那一口画的就是这个图标。"""
+    calls = []
+    foods = [("fish", "一条鱼", "🐟"), ("tangyuan", "一碗汤圆", "🍡"), ("dumpling", "一盘饺子", "")]
+    menu = builder(feed_items=lambda: list(foods), feed=record(calls, "feed")).build(
+        None, get("cat"), "f", False
+    )
+    dinner = submenu_named(menu, "喂它吃点东西")
+    assert [action.text() for action in dinner.actions()] == ["一条鱼", "一碗汤圆", "一盘饺子"]
+    assert [paint(action.icon()) for action in dinner.actions()][:2] == [
+        paint(icons.emoji_icon("🐟")),
+        paint(icons.emoji_icon("🍡")),
+    ]
+    for action in dinner.actions():
+        action.trigger()
+    assert calls == [("feed", "fish", "🐟"), ("feed", "tangyuan", "🍡"), ("feed", "dumpling")]
+
+
+def test_a_dish_without_an_icon_gets_a_little_plate(qapp):
+    """没带图标的（老资源包里的节日食物）：摆一个小盘子，图标列不至于空一行。"""
+    menu = builder(feed_items=lambda: list(DINNER), feed=noop).build(None, get("cat"), "f", False)
+    dinner = submenu_named(menu, "喂它吃点东西")
+    assert {paint(action.icon()) for action in dinner.actions()} == {paint(icons.emoji_icon("🍽️"))}
+
+
+def test_a_malformed_dish_list_is_ignored(qapp):
+    """列表里混进了空的、缺名字的：跳过它，别让整个菜单搭不出来。"""
+    foods = [(), ("x",), None, ("fish", "一条鱼")]
+    menu = builder(feed_items=lambda: foods, feed=noop).build(None, get("cat"), "f", False)
+    dinner = submenu_named(menu, "喂它吃点东西")
+    assert [action.text() for action in dinner.actions()] == ["一条鱼"]
+    menu = builder(feed_items=lambda: [(), None], feed=noop).build(None, get("cat"), "f", False)
+    assert "喂它吃点东西" not in texts(menu)
+
+
+def test_feed_menu_is_one_way_to_build_it_for_the_menu_and_the_tray(qapp):
+    parent = QMenu()
+    assert feed_menu(parent, [], noop) is None
+    assert feed_menu(parent, None, noop) is None
+    assert feed_menu(parent, DINNER, None) is None
+    assert parent.actions() == []  # 不出这一项的时候，别留下一个空壳
+    menu = feed_menu(parent, DINNER, noop)
+    assert menu is not None and menu.title() == "喂它吃点东西"
+    assert len(parent.actions()) == 1
+
+
+# ---------------------------------------------------------------- 此刻才有的几样
+def test_extra_items_come_and_go_with_the_moment_and_run_when_clicked(qapp):
+    calls = []
+    items = [("🏮", "猜灯谜", record(calls, "riddle")), ("📖", "它的收藏册", record(calls, "book"))]
+    menu = builder(extra_items=lambda: list(items)).build(None, get("cat"), "f", False)
+    assert texts(menu)[-3:] == ["猜灯谜", "它的收藏册", "退出"]
+    assert [paint(action_named(menu, title).icon()) for title in ("猜灯谜", "它的收藏册")] == [
+        paint(icons.emoji_icon("🏮")),
+        paint(icons.emoji_icon("📖")),
+    ]
+    action_named(menu, "它的收藏册").trigger()
+    action_named(menu, "猜灯谜").trigger()
+    assert calls == [("book",), ("riddle",)]
+
+    # 这一刻没有了（节过完了）：菜单里也就没有了
+    for nothing in (lambda: [], lambda: None):
+        menu = builder(extra_items=nothing).build(None, get("cat"), "f", False)
+        assert texts(menu) == PLAIN_MENU
+
+
+def test_extra_items_sit_between_the_feed_menu_and_the_pocket(qapp):
+    menu = full(
+        [],
+        foods=DINNER,
+        extra={"extra_items": lambda: [("🏮", "猜灯谜", noop)]},
+    ).build(None, get("cat"), "f", False)
+    assert texts(menu)[-8:] == [
+        "陪伴卡",
+        "专注模式",
+        "开始番茄钟",
+        "节日模式",
+        "喂它吃点东西",
+        "猜灯谜",
+        "它的小口袋",
+        "退出",
+    ]
 
 
 # ---------------------------------------------------------------- 回看故事
@@ -301,7 +415,7 @@ def test_replay_submenu_lists_seen_stories_and_replays_the_one_you_pick(qapp):
 def test_every_new_item_carries_its_own_icon(qapp):
     menu = full([], foods=DINNER).build(None, get("cat"), "f", False)
     keys = set()
-    for title in ("专注模式", "开始番茄钟", "节日模式", "喂它吃年夜饭", "它的小口袋"):
+    for title in ("专注模式", "开始番茄钟", "节日模式", "喂它吃点东西", "它的小口袋"):
         icon = action_named(menu, title).icon()
         assert not icon.isNull(), f"菜单项缺图标: {title}"
         keys.add(icon.cacheKey())
@@ -319,7 +433,7 @@ def test_the_new_group_speaks_english(qapp):
             "Focus mode",
             "Stop Pomodoro (01:05 left)",
             "Seasonal touches",
-            "Feed it New Year's dinner",
+            "Feed it something",
             "Its little pocket",
             "Quit",
         ]

@@ -19,9 +19,27 @@
     set_autostart(enabled)      打开或关掉开机自启；成功返回 None，失败返回一句说明
     reduce_motion_enabled()     系统开了「减弱动态效果」吗；拿不到就按没开处理
     preferred_language()        系统界面语言，如 "zh-Hans-CN"；拿不到返回空串
+    hotkey_supported()          这个系统能不能登记全局快捷键
+    hotkey_register(key, mods, handler)
+                                登记一个组合键，被按下时调 handler()；成功返回 None，
+                                失败返回原因码（见下）
+    hotkey_unregister(key, mods)
+                                注销；没登记过也静默
 
 volume 是 0 到 1 的音量（越界会被夹紧），各平台尽力而为：实现不了音量的播放器
 照原声播放，不报错。1.0 时每个平台的命令行都和不带音量时一模一样。
+
+全局快捷键只登记用户自己在设置里写的那几个组合键，不装全局键盘钩子，也不记录、
+不打印任何按键。key 是统一键码：字母和数字用大写 ASCII 码（ord("A") 到 ord("Z")、
+ord("0") 到 ord("9")），功能键是 300 加序号（F1 是 301，一直到 F12），空格是 32。
+mods 是统一修饰键位掩码：Ctrl=1、Alt（macOS 的 Option）=2、Shift=4、Cmd / Win=8。
+后端自己翻译成系统的虚拟键码和修饰键标志。不带 Ctrl / Alt / Cmd 的裸键各后端都不登记
+（会把正常打字吞掉）。handler 是无参回调，**可能在任意线程被调**，上层负责转回主线程
+（macOS 上按设计在主线程；Windows 上在一条后台接收线程上）。
+
+hotkey_register 失败时返回的原因码只有三个："unsupported"（这个系统做不到，比如 Linux）、
+"conflict"（组合键已经占了：自己重复登记的都会报；被别的程序占了的只有 Windows 报得出来，
+macOS 查不出来，照样登记成功）、"error"。三个函数都不抛异常。
 
 别处一律通过本包的门面函数调用，不要直接 import 具体平台模块，
 应用代码里判断操作系统的地方只有 core/paths.py 的 system() 一处。
@@ -216,3 +234,38 @@ def open_file(path) -> bool:
     except Exception:  # noqa: BLE001
         log.debug("打不开 %s", path, exc_info=True)
         return False
+
+
+HOTKEY_REASONS = ("unsupported", "conflict", "error")  # hotkey_register 可能回答的原因码
+
+
+def hotkey_supported() -> bool:
+    """这个系统能不能登记全局快捷键。做不到、出错一律 False。"""
+    try:
+        return bool(current().hotkey_supported())
+    except Exception:  # noqa: BLE001 - 快捷键只是锦上添花，问不出来当没有
+        log.debug("快捷键支持检测失败", exc_info=True)
+        return False
+
+
+def hotkey_register(key, mods, handler) -> Optional[str]:
+    """登记一个全局快捷键，被按下时调 handler()（可能在任意线程）。
+
+    成功返回 None，失败返回原因码（HOTKEY_REASONS 里的一个）。后端答了别的，或者
+    半路出错，都算 "error"。不抛异常。只登记调用方明确要求的这一个组合键。"""
+    try:
+        reason = current().hotkey_register(key, mods, handler)
+    except Exception:  # noqa: BLE001 - 登记不上只是少一个快捷键
+        log.debug("登记快捷键失败", exc_info=True)
+        return "error"
+    if reason is None:
+        return None
+    return reason if reason in HOTKEY_REASONS else "error"
+
+
+def hotkey_unregister(key, mods) -> None:
+    """注销一个全局快捷键。没登记过就是空操作。不抛异常。"""
+    try:
+        current().hotkey_unregister(key, mods)
+    except Exception:  # noqa: BLE001
+        log.debug("注销快捷键失败", exc_info=True)

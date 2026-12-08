@@ -33,19 +33,30 @@ chat reply is scripted for the demo. Real replies come from the model you config
 
 What it can do today:
 
-- **A cat and a duck**, each in two variants. Every sprite is drawn in code, so there are no image
-  assets. The cat and duck calls are real recordings; anything else (the purr, pets built from a
-  template) is synthesized in code.
+- **A cat, a duck, and a penguin**, each in two variants. Every sprite is drawn in code, so there are
+  no image assets. The cat and duck calls are real recordings; anything else (the penguin, the purr,
+  pets built from a template) is synthesized in code.
 - **Its own daily rhythm.** It walks, pauses, and naps on its own. While it daydreams it may stretch or
-  chase a butterfly, and its eyes flick toward your mouse. Stop touching the keyboard and mouse for five
-  minutes and it falls asleep waiting for you. Late at night it slows down and stops starting
-  conversations, nudges you toward bed at most once every half hour, and goes to sleep itself after 2 a.m.
+  chase a butterfly, and its eyes flick toward your mouse. Leave the mouse resting on it for a moment
+  and it twitches an ear; click and it squashes a little and springs back. Stop touching the keyboard
+  and mouse for five minutes and it falls asleep waiting for you. Late at night it slows down and stops
+  starting conversations, nudges you toward bed at most once every half hour, and goes to sleep itself
+  after 2 a.m.
 - **It gets to know you.** While you are at the computer it quietly builds companionship, through six
   stages from a first meeting to family, and changes how it addresses you along the way. The first line
   of the right-click menu shows the current stage, and the companion card counts the days you have been
   together. Ignoring it never costs you any of this.
 - **It has moods.** Being petted makes it happy and your return excites it; a long fall leaves it sulking
   for a moment, and one pat clears it up.
+- **A temperament grows on it.** Depending on how the two of you get along it drifts a little: lots of
+  chat makes it clingy, lots of play makes it lively. Days you were away do not count, and with no
+  drift it behaves exactly as before.
+- **It brings you things, and eats what you offer.** While daydreaming it now and then fetches a little
+  trinket, kept in its collection. Right-click to feed it: it has favorites and dislikes, and the
+  in-between ones follow its temperament. Neither has
+  a hunger bar; nothing happens if you never do it.
+- **You can dress it up.** Right-click and open its wardrobe: click to put a Santa hat or a scarf on it,
+  click again to take it off. Nothing to buy and nothing to unlock, and it is just as fine wearing nothing.
 - **Pet, hold, talk to it.** Click to pet, press and hold and it purrs, drag to pick it up (it falls when
   you let go), right-click for the menu.
 - **When you come back.** Depending on how long you were away, it nods, mentions what it got up to while
@@ -56,16 +67,24 @@ What it can do today:
   machine, and gently brings it up a couple of days later.
 - **It tells stories.** Little scenes with supporting characters who come knocking, choices for you to
   pick, and small keepsakes it gives you. When they play depends only on how close the two of you have
-  grown; the moment you step in, it gets out of your way.
+  grown; the moment you step in, it gets out of your way. If you skipped one, the next begins with a
+  one-line recap.
 - **It keeps track of dates.** On the winter solstice, Christmas, New Year, and Chinese New Year it
-  changes its greeting. From Little New Year it wears a red scarf and gets ready for the holiday with you:
-  stocking up, the New Year's Eve dinner, red envelopes, paying visits.
+  changes its greeting. A few days before Little New Year, right through to Lantern Festival, it wears a
+  red scarf and gets ready for the holiday with you: stocking up, the New Year's Eve dinner, red envelopes,
+  paying visits. On Lantern Festival it poses riddles and eats tangyuan; on Valentine's Day it writes you a
+  little note.
 - **It works alongside you.** After you have been working steadily for a while it goes quiet by itself and
   settles in a corner of the screen with a book. Start a Pomodoro timer and it keeps you company, then
   reminds you to get up and drink some water when time is up.
+- **It dreams.** Once it knows you well, a little dream bubble now and then floats above its head while
+  it sleeps, showing something the two of you did that day.
 - **New lines every day** (needs the AI key too). It writes its own dialogue based on the date and time of day.
 - **A settings window and a tray icon.** Start at login, daily rhythm, sounds, and AI all live in the
-  settings. Hide it from the tray when you don't want it on screen.
+  settings, and the interface comes in three text sizes. Hide it from the tray when you don't want it
+  on screen.
+- **You can see what it knows about you.** The privacy center lists everything about you it keeps on
+  this machine, category by category, and lets you delete any of it.
 - **Your own words, sounds, and pets.** Edit a text file to change what it says. Drop in a wav to change
   its voice. Put a pack in the home directory to add color variants, or describe a brand-new pet in one
   JSON file.
@@ -121,7 +140,8 @@ There is a Linux backend, but no packages yet and it has not been verified on a 
 | Click | Hearts, a line, and a call. Clicking wakes it if it is asleep |
 | Press and hold | It closes its eyes and purrs, louder the longer you hold; hearts keep coming |
 | Drag it | It kicks in protest, falls to the bottom of the screen when you let go, and squawks |
-| Right-click | Stage, switch pet, switch variant, AI chat, sound, commands, companion card, replay stories, settings, quit |
+| Right-click | Stage, switch pet, switch variant, dress it up, feed it, AI chat, sound, commands, companion card, replay stories, settings, quit |
+| Feed it | It bends down for a bite and chews. A favorite delights it; something it dislikes gets a head shake; an in-between one follows its temperament. Six bites a day at most |
 | Come back after a while | Depending on how long you were away: a nod, a word about what it did without you, a heart, or a hug |
 | Leave the computer for five minutes | It falls asleep and waits. When you come back it wakes and says hello |
 | Work steadily for a while | It goes quiet by itself and reads in a corner of the screen: no talking, no calls, no naps. You can switch this on and off by hand too |
@@ -131,9 +151,13 @@ There is a Linux backend, but no packages yet and it has not been verified on a 
 | Tray icon | Hide for a while, bring it back, sound, settings, Pomodoro timer. The icon closes its eyes when the pet is asleep |
 
 AI chat needs a key for an OpenAI-compatible endpoint. Right-click → Settings → AI, enter the key,
-click "test connection", then save. The default is Zhipu's platform; any compatible provider works,
-including a local Ollama server (in which case nothing leaves your machine).
-Everything else works without a key.
+click "test connection", then save. The provider list presets Zhipu, DeepSeek, Moonshot, Qwen, and
+OpenAI, and any compatible provider works. A local Ollama or LM Studio server works too, with no key
+needed; in that case nothing leaves your machine. Everything else works without a key.
+
+**Global hotkeys** are experimental: on the "Shortcuts" page of the settings, assign a key combination each
+for "Call it over", "Pat it", and "Chat with it". Off by default. Only tried on macOS; not
+available on Linux.
 
 **Start at login** is a checkbox on the first page of the settings. On macOS the system mentions a new
 login item the first time; allow it under System Settings → General → Login Items. On Windows it can be
@@ -146,7 +170,8 @@ You can also edit the config file by hand. Every setting is described in the con
 
 A program that lives on your desktop owes you a straight answer here. All it can tell is how long ago
 you last touched the keyboard or mouse, whether the screen is locked, what time it is, where the mouse is
-at this moment (used and then discarded), how you interact with it, and what you yourself tell it. It
+at this moment (used and then discarded), how you interact with it, and what you yourself tell it. Global
+hotkeys (off by default) recognize only the few combinations you wrote down in the settings. It
 does not log keystrokes, read the screen, or look at window titles. All data stays in the home directory.
 Nothing is sent anywhere unless you configure an AI provider. "Check for updates automatically" is an
 option that is off by default; switched on, it goes online at most once a day. Full details in the

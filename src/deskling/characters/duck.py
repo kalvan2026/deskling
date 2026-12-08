@@ -51,6 +51,10 @@ BILL_INSIDE = (168, 82, 74)  # 张嘴时露出的口腔
 # 坐着（姿态键 lstyle = "sit"）时身子怎么转：绕脖子根 (80, 48) 往下转 14 度，屁股坐到
 # 地上。头不跟着转——帽子和围巾是按头待在原地的时候量的。
 DUCK_SIT = (80.0, 48.0, -14.0)
+# 抖耳朵（姿态键 ear = 1）时头顶两根呆毛的尖端各甩开几像素。鸭没有外耳，
+# 头顶那撮呆毛就是它的「耳朵」：整撮往一边倒，两根再略微张开
+DUCK_TUFT_SWING = 6.0
+DUCK_TUFT_SPREAD = 1.4
 
 
 def _legs(o):
@@ -172,24 +176,44 @@ def _head(p, pal, center, r, o, variant, lying=False):
     hx, hy = 0, 0
     # 嘴(先画,压在头后)
     gape = o.get("gape", 0.0)  # 嘴张开的程度 0~1（打哈欠）
+    munch = o.get("munch", 0.0)  # 嚼东西（姿态键 munch 0~1）：嘴一张一合，张得比打哈欠小
+    flat = o.get("mouth") == "flat"  # 摇头嫌弃：下嘴压扁，嘴闭成一条
     vgrad(p, hy, hy + 11, pal["bill"], pal["bill2"])
     pen(p, pal["out"], 2.0)
     rrect(p, hx + r - 9, hy, hx + r + 15, hy + 9.5, 5)
     if gape > 0.0:
         _open_bill(p, hx, hy, r, gape, pal)
+    elif munch > 0.0:
+        _open_bill(p, hx, hy, r, 0.65 * munch, pal)
     else:
         no_pen(p)
         p.setBrush(QColor(*pal["bill2"]))
-        rrect(p, hx + r - 7, hy + 8.5, hx + r + 11, hy + 14, 4.5)
+        rrect(p, hx + r - 7, hy + 8.5, hx + r + 11, hy + (11.5 if flat else 14), 4.5)
     no_pen(p)
     p.setBrush(QColor(*pal["out"]))
     ell(p, hx + r + 3, hy + 3.2, 1.0, 1.0)  # 鼻孔
     # 头
     outline_ell(p, hx, hy, r, r, pal["body_top"], pal["body_bot"], pal["out"])
-    # 发髻
+    # 发髻（头顶两根呆毛）。姿态键 ear 让它甩一下：不带就是原来的样子
+    ear = o.get("ear", 0.0)
+    lift = 1.2 * abs(ear)
     pen(p, pal["body_bot"], 2.4)
-    p.drawLine(QLineF(hx - 4, hy - r + 2, hx - 6, hy - r - 5))
-    p.drawLine(QLineF(hx + 2, hy - r + 1, hx + 4, hy - r - 6))
+    p.drawLine(
+        QLineF(
+            hx - 4,
+            hy - r + 2,
+            hx - 6 + (DUCK_TUFT_SWING - DUCK_TUFT_SPREAD) * ear,
+            hy - r - 5 - lift,
+        )
+    )
+    p.drawLine(
+        QLineF(
+            hx + 2,
+            hy - r + 1,
+            hx + 4 + (DUCK_TUFT_SWING + DUCK_TUFT_SPREAD) * ear,
+            hy - r - 6 - lift,
+        )
+    )
     # 头顶粉蝴蝶结
     if "head_bow" in decor:
         bow(p, hx - 1, hy - r - 1, 7.0, BOW_PINK, pal["out"], ang=-8)

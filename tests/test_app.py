@@ -87,21 +87,6 @@ def test_prepare_home_migrates_old_files_and_creates_the_folder(tmp_path, monkey
 
 
 # ---------------------------------------------------------------- 完整应用
-@pytest.fixture
-def silent_app(home, monkeypatch):
-    """不出声的完整应用。否则测试和 CI 里会真的喵出来。"""
-    monkeypatch.setattr("deskling.platform.play_file", lambda path, volume=1.0: True)
-    # 屏幕一律当「亮着、没锁」：这台机器跑测试的时候锁没锁，不该影响结果
-    monkeypatch.setattr(pet_platform, "screen_locked", lambda: False)
-    monkeypatch.setattr(pet_platform, "screen_off", lambda: False)
-    pet_window._GUARD_ERRORS.clear()
-
-    def build(**kwargs):
-        return app.PetApp(home, config_from_dict({}, env={}), silent=True, **kwargs)
-
-    return build
-
-
 def test_full_app_runs_a_whole_interaction_sequence_cleanly(silent_app, qapp, home):
     pet = silent_app()
     try:
@@ -284,9 +269,11 @@ def test_module_level_import_does_not_need_qapplication():
         "import deskling.app, deskling.core.config, deskling.core.paths; "
         "from deskling.core import events, logging_setup; print('ok')"
     )
+    # 子进程要和测试进程找得到同样的包：有的解释器是靠 PYTHONPATH 才看得到 PySide6 的
+    python_path = os.pathsep.join(p for p in (str(ROOT / "src"), os.environ.get("PYTHONPATH")) if p)
     env = dict(
         os.environ,
-        PYTHONPATH=str(ROOT / "src"),
+        PYTHONPATH=python_path,
         DESKLING_HOME=os.environ["DESKLING_HOME"],
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)

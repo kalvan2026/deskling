@@ -14,11 +14,11 @@ import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Tuple
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QLineF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter
 
 from deskling.layout import GROUND, SW, WALK_AMP
-from deskling.render.parts import BOW_PINK, GRIP, blush, bow, collar, eye, lashes
+from deskling.render.parts import BOW_PINK, GRIP, blush, bow, collar, eye, lashes, turn
 from deskling.render.primitives import ell, no_pen, outline_ell, pen
 
 # palette 的公共键。资源包 colors 里出现别的键会被忽略并记一条说明。
@@ -39,6 +39,17 @@ MOUTHS = ("omega", "dot", "smile")
 
 # 装饰名。只从既有部件里选，不发明新装饰。
 DECOR_NAMES = ("bow", "lashes", "collar")
+
+# 抖耳朵（姿态键 ear = 1）：团子没有耳朵，头顶有蝴蝶结就甩蝴蝶结（转多少度、
+# 横着挪几像素），没有就整个身子绕脚底极轻微地晃一下（多少度）
+BOW_FLICK_DEG = 24.0
+BOW_FLICK_DX = 2.0
+BODY_SWAY_DEG = 3.0
+# 脸往下沉的余量至少留这么多：点头、看书时脸就沉这么深，不能被下面的夹限碰到
+MIN_FACE_DROP = 3.6
+# 头低得深的时候（叼东西、吃东西）脸最多沉到身体中线以下这么远（按身子高度算）：
+# 再低嘴就画到身上边缘外面去了
+MAX_FACE_DROP = 0.26
 
 
 @dataclass(frozen=True)
@@ -146,6 +157,11 @@ def make_draw(t: Template):
         pal = t.pals.get(variant) or t.palette
         lying = o["lying"]
         cx = 62
+        decor = t.decors.get(variant, ())
+        ear = o.get("ear", 0.0)  # 抖耳朵：没有蝴蝶结可甩的团子，整个身子极轻微地晃
+        if ear and "bow" not in decor:
+            p.save()
+            turn(p, cx, GROUND, BODY_SWAY_DEG * ear)
         if lying:
             rx = t.params["body_rx"] * 1.15
             ry = t.params["body_ry"] * 0.6
@@ -161,7 +177,7 @@ def make_draw(t: Template):
                 p.setBrush(QColor(*pal["foot"]))
                 ell(p, fx, fy, 6.5, 3.6)
 
-        if "collar" in t.decors.get(variant, ()):
+        if "collar" in decor:
             # 团子没有脖子：项圈画在身体顶上，露出的那截弧正好贴着身体
             collar(p, cx, cy - ry + 9, pal)
 
@@ -178,7 +194,8 @@ def make_draw(t: Template):
         face_y = min(max(face_y, cy - ry * 0.7), cy + ry * 0.5)
         drop = o.get("head_dy", 0.0)  # 点头 / 低头: 团子没有分开的头, 就让整张脸下沉
         if drop:
-            face_y += drop
+            # 低得深的时候（叼东西、吃东西）嘴得留在身上：脸最多沉到这儿
+            face_y += min(drop, max(MIN_FACE_DROP, cy + ry * MAX_FACE_DROP - face_y))
         ex = t.params["eye_dx"] * (0.8 if lying else 1.0)
         gaze = o.get("gaze")
         eye(
@@ -201,7 +218,6 @@ def make_draw(t: Template):
             ry=t.params["eye_ry"],
             gaze=gaze,
         )
-        decor = t.decors.get(variant, ())
         if "lashes" in decor and o["eye"] in ("open", "wide"):
             lashes(p, face_x - ex, face_y, pal, -1)
             lashes(p, face_x + ex, face_y, pal, 1)
@@ -210,19 +226,57 @@ def make_draw(t: Template):
             blush(p, face_x - bd, face_y + t.params["blush_dy"], pal)
             blush(p, face_x + bd, face_y + t.params["blush_dy"], pal)
         if "bow" in decor:
-            bow(p, cx, cy - ry - 1, 7.0, BOW_PINK, pal["out"], ang=-8)
+            bow(
+                p,
+                cx + BOW_FLICK_DX * ear,
+                cy - ry - 1,
+                7.0,
+                BOW_PINK,
+                pal["out"],
+                ang=-8 + BOW_FLICK_DEG * ear,
+            )
 
-        _mouth(p, t.mouth, face_x, face_y, pal, o.get("gape", 0.0))
+        _mouth(
+            p,
+            t.mouth,
+            face_x,
+            face_y,
+            pal,
+            o.get("gape", 0.0),
+            o.get("munch", 0.0),
+            flat=o.get("mouth") == "flat",
+        )
+        if ear and "bow" not in decor:
+            p.restore()
 
     return draw
 
 
-def _mouth(p: QPainter, mouth: str, face_x: float, face_y: float, pal, gape: float = 0.0) -> None:
+def _mouth(
+    p: QPainter,
+    mouth: str,
+    face_x: float,
+    face_y: float,
+    pal,
+    gape: float = 0.0,
+    munch: float = 0.0,
+    flat: bool = False,
+) -> None:
+    """团子的嘴。``gape``（打哈欠）> ``munch``（嚼东西）> ``flat``（闭成一条线）> 自己的嘴型。"""
     my = face_y + 10.5
     if gape > 0.0:  # 打哈欠: 张开一个椭圆口
         pen(p, pal["out"], 1.5)
         p.setBrush(QColor(*pal["eye"]))
         ell(p, face_x, my + 1.0 + 2.0 * gape, 1.6 + 3.2 * gape, 1.4 + 3.6 * gape)
+        return
+    if munch > 0.0:  # 嚼东西：嘴一张一合，张开一个不大的椭圆口
+        pen(p, pal["out"], 1.5)
+        p.setBrush(QColor(*pal["eye"]))
+        ell(p, face_x, my + 1.0, 1.4 + 2.0 * munch, 1.2 + 2.6 * munch)
+        return
+    if flat:  # 摇头嫌弃：嘴闭成一条扁扁的线
+        pen(p, pal["eye"], 1.5)
+        p.drawLine(QLineF(face_x - 3.2, my + 1.5, face_x + 3.2, my + 1.5))
         return
     if mouth == "dot":  # 吃惊的小圆嘴
         no_pen(p)

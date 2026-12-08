@@ -630,7 +630,7 @@ def test_menu_hooks_reach_the_context_menu(qtbot):
     assert calls == [("focus", True)] and win.sim.focus_mode  # 托盘和右键菜单是同一组回调
     win.sim.set_focus_manual(False, stage.clk())
 
-    dinner = next(sub for sub in menu.findChildren(QMenu) if sub.title() == "喂它吃年夜饭")
+    dinner = next(sub for sub in menu.findChildren(QMenu) if sub.title() == "喂它吃点东西")
     dinner.actions()[0].trigger()
     assert calls[-1] == ("feed", "fish")
 

@@ -52,8 +52,8 @@ LEVELS: Tuple[BondLevel, ...] = (
 )
 
 # 各类来源：每次多少点、每天最多多少点（None 表示没有上限）。
-# 投喂和番茄钟的数额先定在这里，但这两项目前都还没有接到加分上（做完番茄钟只记进
-# 陪伴统计）：陪伴不是比赛，先不加。
+# 投喂一次记一点小分（不爱吃的不记）；做完番茄钟的数额先定在这里，但没有接到加分上
+# （只记进陪伴统计）：陪伴不是比赛。
 SOURCES: Mapping[str, Tuple[int, Optional[int]]] = {
     "accompany": (1, None),
     "pat": (2, 40),
@@ -183,7 +183,7 @@ def simulate_days(
 ) -> Dict[int, Tuple[int, int]]:
     """按固定的日常模拟若干天，返回 {第几天: (累计点数, 等级)}。给校准曲线用。"""
     tracker = BondTracker()
-    base = 1796342400.0  # 2026-12-04 00:00:00 UTC
+    base = 1796342400.0  # 固定起点（UTC），只用来把时刻分进不同的「天」
     result: Dict[int, Tuple[int, int]] = {}
     for day in range(1, days + 1):
         now = base + day * 86400.0

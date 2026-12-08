@@ -45,6 +45,7 @@ VARIANT_ID_RE = re.compile(r"^[a-z0-9]{1,16}$")
 _VARIANT_TABLES = {
     "cat": ("deskling.characters.cat", "CAT_PALS", "_DECOR"),
     "duck": ("deskling.characters.duck", "DUCK_PALS", "_DECOR"),
+    "penguin": ("deskling.characters.penguin", "PENGUIN_PALS", "_DECOR"),
 }
 
 
@@ -363,6 +364,18 @@ def _inline_lines(raw: Mapping, lang: str, issues: List[str], path: Path) -> Opt
             return ()
         return tuple(str(s).strip() for s in items if str(s).strip())
 
+    def group(section: str) -> Dict[str, Tuple[str, ...]]:
+        """{标签: (台词, ...)} 的一节：心情、性格、投喂台词都是这个写法。"""
+        out: Dict[str, Tuple[str, ...]] = {}
+        raw_group = pools.get(section)
+        if isinstance(raw_group, Mapping):
+            for name, items in raw_group.items():
+                if isinstance(items, (list, tuple)):
+                    values = tuple(str(s).strip() for s in items if str(s).strip())
+                    if values:
+                        out[str(name)] = values
+        return out
+
     # 分时段和心情台词也认（和内置角色的方案同一个写法）
     timed: Dict[str, Tuple[str, ...]] = {}
     raw_timed = pools.get("timed")
@@ -372,15 +385,6 @@ def _inline_lines(raw: Mapping, lang: str, issues: List[str], path: Path) -> Opt
                 values = tuple(str(s).strip() for s in items if str(s).strip())
                 if values:
                     timed[str(tag)] = values
-    mood: Dict[str, Tuple[str, ...]] = {}
-    raw_mood = pools.get("mood")
-    if isinstance(raw_mood, Mapping):
-        for name, items in raw_mood.items():
-            if isinstance(items, (list, tuple)):
-                values = tuple(str(s).strip() for s in items if str(s).strip())
-                if values:
-                    mood[str(name)] = values
-
     return Lines(
         idle=pool("idle"),
         land=pool("land"),
@@ -393,7 +397,9 @@ def _inline_lines(raw: Mapping, lang: str, issues: List[str], path: Path) -> Opt
         morph_variant=pool("morph_variant"),
         bye=pool("bye"),
         timed=timed,
-        mood=mood,
+        mood=group("mood"),
+        personality=group("personality"),
+        feed=group("feed"),
     )
 
 

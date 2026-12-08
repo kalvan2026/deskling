@@ -4,10 +4,13 @@
 （~/Library/Application Support/deskling、%APPDATA%\\deskling、~/.config/deskling）。
 """
 
+import importlib
 import os
+import random
 import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -33,10 +36,27 @@ def zh_ui():
     i18n.set_language("zh")
 
 
+@pytest.fixture(autouse=True)
+def a_fixed_dice():
+    """每条测试都从同一副骰子开始。桌宠的主随机流默认用的是全局的 ``random``：
+    不种下种子的话，同一条测试这一次它睡着了、下一次没有，时过时不过。"""
+    state = random.getstate()
+    random.seed(20270205)
+    yield
+    random.setstate(state)
+
+
+# 受控时钟的默认起点：固定在某个周一的本地 21:46:40。写成「本地几点几分」，不写秒数：
+# 1_000_000 秒是 UTC 的 13:46:40，换一个时区就是另一个钟点。在洛杉矶是清晨 5:46，
+# 落进深夜作息「两点以后先睡」那一段，走路、打盹的测试看到的全是睡觉。
+# 挑 21:46:40，是因为在 UTC+8 下它和从前那个 1_000_000 是同一时刻。
+CLOCK_START = time.mktime((1970, 1, 12, 21, 46, 40, 0, 0, -1))
+
+
 class Clock:
     """受控时钟。"""
 
-    def __init__(self, start=1_000_000.0):
+    def __init__(self, start=CLOCK_START):
         self.now = start
 
     def __call__(self):
@@ -70,6 +90,29 @@ def no_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect", refuse)
 
 
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "real_hotkey_backend: 这条测试自己管快捷键的系统接口（测的就是平台后端这一层）",
+    )
+
+
+@pytest.fixture(autouse=True)
+def no_real_hotkeys(request, monkeypatch):
+    """任何测试都不真的去登记全局快捷键：那会占住这台机器上的组合键。
+    三个平台后端一律回答「这个系统做不到」，和 Linux 上一样。
+    标了 ``real_hotkey_backend`` 的测试除外（tests/test_hotkeys.py）：它们测的就是后端这一层，
+    系统接口由它们自己换成假的。"""
+    if request.node.get_closest_marker("real_hotkey_backend") is not None:
+        return
+    for name in ("macos", "windows", "linux"):
+        module = importlib.import_module(f"deskling.platform.{name}")
+        monkeypatch.setattr(
+            module, "hotkey_register", lambda key, mods, handler, **kw: "unsupported"
+        )
+        monkeypatch.setattr(module, "hotkey_unregister", lambda key, mods, **kw: None)
+
+
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     """隔离的应用主目录。"""
@@ -97,6 +140,25 @@ def clean_env(monkeypatch):
 def config():
     """一份全默认的配置（不读任何文件）。"""
     return config_from_dict({}, env={})
+
+
+@pytest.fixture
+def silent_app(home, monkeypatch):
+    """不出声的完整应用。否则测试和 CI 里会真的喵出来。"""
+    from deskling import app
+    from deskling import platform as pet_platform
+    from deskling.ui import pet_window
+
+    monkeypatch.setattr("deskling.platform.play_file", lambda path, volume=1.0: True)
+    # 屏幕一律当「亮着、没锁」：这台机器跑测试的时候锁没锁，不该影响结果
+    monkeypatch.setattr(pet_platform, "screen_locked", lambda: False)
+    monkeypatch.setattr(pet_platform, "screen_off", lambda: False)
+    pet_window._GUARD_ERRORS.clear()
+
+    def build(**kwargs):
+        return app.PetApp(home, config_from_dict({}, env={}), silent=True, **kwargs)
+
+    return build
 
 
 @pytest.fixture

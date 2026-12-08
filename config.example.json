@@ -1,6 +1,8 @@
 {
   "_说明": "复制到应用主目录，改名为 config.json，重启后生效。没写的项用默认值。每项的含义见 docs/CONFIGURATION.md。以 _ 开头的键只是注释。",
+  "_ai说明": "provider 是哪家的接口：zhipu（智谱）、deepseek、moonshot、qwen、openai、ollama、lmstudio，也可以写 custom。只写 provider、不写 api_base 和 model 时用预设的地址和模型（见 ai/providers.py）。ollama、lmstudio 是在自己电脑上跑的模型，请求不出这台电脑，api_key 可以不填。",
   "ai": {
+    "provider": "zhipu",
     "api_base": "https://open.bigmodel.cn/api/paas/v4/chat/completions",
     "model": "glm-4-flash",
     "api_key": "在这里填你的 API Key",
@@ -11,7 +13,7 @@
     "auto_max": 20,
     "idle_sleep_sec": 300
   },
-  "_festivals说明": "festivals_enabled 是节日模式（圣诞帽、红围巾、灯笼、飘雪、节日话，春节的年货红包年夜饭，和节日档期的剧情）。哪天过什么节由节日表决定；春节的日期是按 2027 年写的，换年要改日期。想在主目录放自己的 festivals.json 见 docs/EXTENSION.md。",
+  "_festivals说明": "festivals_enabled 是节日模式（圣诞帽、红围巾、灯笼、飘雪、节日话，春节的年货红包年夜饭，和节日档期的剧情）。哪天过什么节由节日表决定；春节的日期按内置节日表里写的年份，换年要改日期。想在主目录放自己的 festivals.json 见 docs/EXTENSION.md。",
   "behavior": {
     "nap_chance": 0.2,
     "random_call_interval": 150,
@@ -36,7 +38,17 @@
     "break_min": 5
   },
   "ui": {
-    "language": "auto"
+    "language": "auto",
+    "text_size": "m",
+    "high_contrast": false
+  },
+  "_ui说明": "text_size 是气泡和菜单的字号：s 小、m 中、l 大。high_contrast 打开后气泡用更深的底色、更亮的字。",
+  "_hotkeys说明": "全局快捷键默认关着：登记了就会一直占着那几个组合键，别的程序用不了。enabled 打开才登记；写法是 Ctrl / Alt / Shift / Cmd 加一个字母或数字，必须带 Ctrl、Alt 或 Cmd 之一。留空表示这个动作不设快捷键。come 把它叫到鼠标这边来，pat 摸一下，chat 打开或收起对话框。",
+  "hotkeys": {
+    "enabled": false,
+    "come": "Ctrl+Alt+Shift+D",
+    "pat": "Ctrl+Alt+Shift+P",
+    "chat": "Ctrl+Alt+Shift+C"
   },
   "_update说明": "auto_check 是自动检查新版本。打开后一天最多问一次：两分钟后问第一次，之后离上一次问够 24 小时才再问，重启多少次都不多问；请求里只有程序名和版本号，不带本机信息。关着就不会为这件事联网。",
   "update": {

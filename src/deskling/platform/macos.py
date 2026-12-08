@@ -1,16 +1,18 @@
-"""macOS 后端：CoreGraphics 查键鼠空闲、锁屏和息屏、objc 调 NSWindow、afplay 放叫声。
+"""macOS 后端：CoreGraphics 查键鼠空闲、锁屏和息屏、objc 调 NSWindow、afplay 放叫声、
+Carbon 登记全局快捷键。
 
 这部分只在这台 Mac 上验证过。改动 window 相关代码后，务必在真机上确认：
 切到别的桌面 Space、进全屏应用，桌宠仍然可见；窗口周围没有系统阴影框。
 """
 
+import atexit
 import ctypes
 import logging
 import os
 import plistlib
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Callable, NamedTuple, Optional
 
 from deskling import BUNDLE_ID
 from deskling.core import paths
@@ -440,3 +442,340 @@ def set_autostart(enabled: bool, home: Optional[Path] = None) -> Optional[str]:
     except OSError as e:
         return f"没能打开开机自启：{e}"
     return None
+
+
+# ---------------------------------------------------------------- 全局快捷键
+# 隐私：只登记用户自己在设置里写的那几个组合键，不装全局键盘钩子。系统只通知
+# 「登记过的组合键里的哪一个被按下了」，回调里只读得到一个编号；别的按键到不了这里，
+# 也不记录、不打印任何按键。
+
+CARBON = "/System/Library/Frameworks/Carbon.framework/Carbon"
+HITOOLBOX = "/System/Library/Frameworks/Carbon.framework/Frameworks/HIToolbox.framework/HIToolbox"
+EVENT_HOT_KEY_EXISTS = -9878  # eventHotKeyExistsErr：本进程已经登记过这个组合键
+K_EVENT_HOT_KEY_PRESSED = 5  # kEventHotKeyPressed
+K_EVENT_CLASS_KEYBOARD = 0x6B657962  # 'keybd'
+K_EVENT_PARAM_DIRECT_OBJECT = 0x2D2D2D2D  # '----'
+TYPE_EVENT_HOT_KEY_ID = 0x686B6964  # 'hkid'
+HOT_KEY_SIGNATURE = 0x646B6C31  # 'dkl1'：EventHotKeyID.signature，自己定的记号，系统不校验
+
+# 统一修饰键位（Ctrl=1、Alt=2、Shift=4、Cmd=8）→ Carbon 的修饰键标志（Events.h）
+_CARBON_MODIFIERS = (
+    (8, 0x100),  # cmdKey
+    (4, 0x200),  # shiftKey
+    (2, 0x800),  # optionKey：macOS 上 Alt 就是 Option
+    (1, 0x1000),  # controlKey
+)
+_REQUIRED_MODIFIERS = 1 | 2 | 8  # 统一修饰键位里的 Ctrl、Alt、Cmd：一个都不带的裸键不登记
+
+# 统一键码（大写 ASCII）→ macOS 虚拟键码（Events.h 的 kVK_ANSI_*）。虚拟键码编的是按键的
+# 物理位置，和键帽上的字母不是一一递增的（B 在 0x0B，不是 0x0A），所以整张表照头文件抄。
+_ANSI_KEY_CODES = {
+    "A": 0x00,
+    "S": 0x01,
+    "D": 0x02,
+    "F": 0x03,
+    "H": 0x04,
+    "G": 0x05,
+    "Z": 0x06,
+    "X": 0x07,
+    "C": 0x08,
+    "V": 0x09,
+    "B": 0x0B,
+    "Q": 0x0C,
+    "W": 0x0D,
+    "E": 0x0E,
+    "R": 0x0F,
+    "Y": 0x10,
+    "T": 0x11,
+    "1": 0x12,
+    "2": 0x13,
+    "3": 0x14,
+    "4": 0x15,
+    "6": 0x16,
+    "5": 0x17,
+    "9": 0x19,
+    "7": 0x1A,
+    "8": 0x1C,
+    "0": 0x1D,
+    "O": 0x1F,
+    "U": 0x20,
+    "I": 0x22,
+    "P": 0x23,
+    "L": 0x25,
+    "J": 0x26,
+    "K": 0x28,
+    "N": 0x2D,
+    "M": 0x2E,
+}
+_FUNCTION_KEY_CODES = (  # F1 到 F12 的虚拟键码（kVK_F1 … kVK_F12），同样不是递增的
+    0x7A,
+    0x78,
+    0x63,
+    0x76,
+    0x60,
+    0x61,
+    0x62,
+    0x64,
+    0x65,
+    0x6D,
+    0x67,
+    0x6F,
+)
+SPACE_KEY_CODE = 0x31  # kVK_Space
+
+
+def _mac_key_code(key: int) -> Optional[int]:
+    """统一键码 → macOS 虚拟键码。不认识的键返回 None。"""
+    if ord("A") <= key <= ord("Z") or ord("0") <= key <= ord("9"):
+        return _ANSI_KEY_CODES.get(chr(key))  # 表里漏了也按不认识算，不能让它抛出来
+    if 301 <= key <= 312:
+        return _FUNCTION_KEY_CODES[key - 301]
+    if key == 32:
+        return SPACE_KEY_CODE
+    return None
+
+
+def _mac_modifiers(mods: int) -> int:
+    """统一修饰键位掩码 → Carbon 的修饰键标志。不认识的位丢掉。"""
+    return sum(flag for bit, flag in _CARBON_MODIFIERS if mods & bit)
+
+
+class _EventHotKeyID(ctypes.Structure):
+    _fields_ = [("signature", ctypes.c_uint32), ("id", ctypes.c_uint32)]
+
+
+class _EventTypeSpec(ctypes.Structure):
+    _fields_ = [("eventClass", ctypes.c_uint32), ("eventKind", ctypes.c_uint32)]
+
+
+_EventHandler = ctypes.CFUNCTYPE(ctypes.c_int32, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+
+
+class _HotKeyApi:
+    """Carbon 里登记快捷键要用的几个 C 函数，装好原型放在一起；测试时整个换成假的。
+
+    指针一律声明成 c_void_p：不设 restype / argtypes 的话 64 位指针会被截成 32 位。
+    """
+
+    def __init__(self) -> None:
+        lib = ctypes.cdll.LoadLibrary(CARBON)
+        if not hasattr(lib, "RegisterEventHotKey"):
+            # 个别系统上 Carbon 这把伞不转出 HIToolbox 的符号，那就直接找 HIToolbox
+            lib = ctypes.cdll.LoadLibrary(HITOOLBOX)
+        lib.RegisterEventHotKey.restype = ctypes.c_int32  # OSStatus
+        lib.RegisterEventHotKey.argtypes = [
+            ctypes.c_uint32,  # inHotKeyCode：虚拟键码
+            ctypes.c_uint32,  # inHotKeyModifiers
+            _EventHotKeyID,
+            ctypes.c_void_p,  # inTarget
+            ctypes.c_uint32,  # inOptions
+            ctypes.POINTER(ctypes.c_void_p),  # outRef：EventHotKeyRef *
+        ]
+        lib.UnregisterEventHotKey.restype = ctypes.c_int32
+        lib.UnregisterEventHotKey.argtypes = [ctypes.c_void_p]
+        lib.GetApplicationEventTarget.restype = ctypes.c_void_p
+        lib.GetApplicationEventTarget.argtypes = []
+        lib.InstallEventHandler.restype = ctypes.c_int32
+        lib.InstallEventHandler.argtypes = [
+            ctypes.c_void_p,  # inTarget
+            _EventHandler,  # inHandler
+            ctypes.c_uint32,  # inNumTypes
+            ctypes.POINTER(_EventTypeSpec),
+            ctypes.c_void_p,  # inUserData
+            ctypes.POINTER(ctypes.c_void_p),  # outRef
+        ]
+        lib.GetEventParameter.restype = ctypes.c_int32
+        lib.GetEventParameter.argtypes = [
+            ctypes.c_void_p,  # inEvent
+            ctypes.c_uint32,  # inName
+            ctypes.c_uint32,  # inDesiredType
+            ctypes.c_void_p,  # outActualType
+            ctypes.c_uint32,  # inBufferSize
+            ctypes.POINTER(ctypes.c_uint32),  # outActualSize
+            ctypes.c_void_p,  # outData
+        ]
+        self.register = lib.RegisterEventHotKey
+        self.unregister = lib.UnregisterEventHotKey
+        self.app_target = lib.GetApplicationEventTarget
+        self.install_handler = lib.InstallEventHandler
+        self.event_hot_key_id = lib.GetEventParameter
+
+
+class _Registration(NamedTuple):
+    key: int
+    mods: int
+    ref: object  # EventHotKeyRef（c_void_p），注销时要用
+    handler: Callable[[], None]
+    api: object  # 登记时用的那一套函数：注销得用同一套
+
+
+_carbon = None  # _HotKeyApi 缓存；False 表示加载失败
+_handler_ref = None  # 装在应用上的事件处理器：None 还没装，False 装不上，否则是它的引用
+_handler = None  # 回调对象本身，必须一直拿着：被回收之后系统会调到一块已经放掉的内存
+_hotkeys = {}  # 编号 → _Registration
+_hotkey_ids = {}  # (key, mods) → 编号
+_next_hotkey_id = 1
+
+
+def _hotkey_api():
+    global _carbon
+    if _carbon is None:
+        try:
+            _carbon = _HotKeyApi()
+        except (OSError, AttributeError) as e:
+            _carbon = False
+            log.warning("Carbon 加载失败，全局快捷键不可用: %s", e)
+    return _carbon
+
+
+def hotkey_supported() -> bool:
+    """这个系统上能不能登记全局快捷键：Carbon 加载得上就能。出错按不能算。"""
+    try:
+        return bool(_hotkey_api())
+    except Exception:  # noqa: BLE001
+        log.debug("Carbon 加载失败", exc_info=True)
+        return False
+
+
+def _fire(api, event) -> None:
+    """一条 kEventHotKeyPressed 来了：从事件里取出编号，调它登记的回调。
+
+    只读编号这一个参数。不认识的编号（注销和真正按下之间可能差了一拍）什么都不做。"""
+    hot_key_id = _EventHotKeyID()
+    status = api.event_hot_key_id(
+        event,
+        K_EVENT_PARAM_DIRECT_OBJECT,
+        TYPE_EVENT_HOT_KEY_ID,
+        None,
+        ctypes.sizeof(_EventHotKeyID),
+        None,
+        ctypes.pointer(hot_key_id),
+    )
+    if status != 0:
+        return
+    registration = _hotkeys.get(hot_key_id.id)
+    if registration is None:
+        return
+    try:
+        registration.handler()
+    except Exception:  # noqa: BLE001 - 回调出错不能把系统的事件派发弄挂
+        log.debug("快捷键回调出错", exc_info=True)
+
+
+def _install_handler(api) -> bool:
+    """在应用的事件目标上装一个只认 kEventHotKeyPressed 的处理器，装一次就够。"""
+    global _handler_ref, _handler
+    if _handler_ref is False:
+        return False
+    if _handler_ref:
+        return True
+
+    def dispatch(_call_ref, event, _user_data):
+        try:
+            _fire(api, event)
+        except Exception:  # noqa: BLE001
+            log.debug("处理快捷键事件出错", exc_info=True)
+        return 0  # noErr
+
+    callback = _EventHandler(dispatch)
+    spec = _EventTypeSpec(K_EVENT_CLASS_KEYBOARD, K_EVENT_HOT_KEY_PRESSED)
+    ref = ctypes.c_void_p()
+    status = api.install_handler(
+        api.app_target(), callback, 1, ctypes.pointer(spec), None, ctypes.pointer(ref)
+    )
+    if status != 0 or not ref.value:
+        _handler_ref = False
+        log.warning("装不上快捷键事件处理器（%s），全局快捷键不可用", status)
+        return False
+    _handler = callback
+    _handler_ref = ref
+    return True
+
+
+def hotkey_register(key, mods, handler, api=None) -> Optional[str]:
+    """登记一个全局快捷键（Carbon 的 RegisterEventHotKey）。成功返回 None，失败返回原因码。
+
+    key 是统一键码（字母数字的大写 ASCII 码、功能键 300+n、空格 32），mods 是统一修饰键
+    位掩码（Ctrl=1、Alt=Option=2、Shift=4、Cmd=8），这里翻译成 macOS 的虚拟键码和修饰键
+    标志。组合键被按下时调 handler()。按 Carbon 的设计，事件在主线程的 run loop 里派发，
+    所以 handler 应当是在主线程被调（这一点没有在真机上验证）；上层照样按「可能在任意线程」处理。
+
+    失败的原因码："unsupported" 是 Carbon 加载不上，"conflict" 是本进程已经登记过这个组合键
+    （第一次登记成功的那份原样留着，注销的时候注销的才是它；绕过这张表直接问 Carbon，同进程
+    重复登记报的也是 eventHotKeyExistsErr），其余都是 "error"，包括不认识的键和没带
+    Ctrl / Alt / Cmd 的裸键。不抛异常。
+
+    「被别的程序占了」在 macOS 上查不出来：本机（macOS 26）实测，别的进程正登记着同一个组合键
+    时这里照样登记成功，两个进程都登记得上，之后按键归谁由系统决定；系统自己的组合键
+    （Cmd+Space、Cmd+Q 这些）也一样登记得上。所以上层在 macOS 上几乎收不到 conflict，
+    想提醒用户别撞车只能靠上层自己。
+
+    只登记调用方明确要求的组合键，不装全局键盘钩子，回调里只读得到组合键的编号。
+    进程退出前会把还登记着的全部注销。
+
+    验证程度：只在 macOS 26（arm64）上试过——登记、本进程重复登记报 conflict、注销后能再登记、
+    退出时全部注销，以及自己造一条 kEventHotKeyPressed 事件送给应用的事件目标时回调被调。
+    真的按下按键没有试（没有辅助功能权限，也没有合成按键）。api 可以替换（测试时用假的）。
+    """
+    global _next_hotkey_id
+    api = _hotkey_api() if api is None else api
+    if not api:
+        return "unsupported"
+    try:
+        code = _mac_key_code(key)
+        if code is None:
+            return "error"  # 不认识的键：调用方传错了
+        if not mods & _REQUIRED_MODIFIERS:
+            return "error"  # 裸键、只带 Shift 的不登记：会把正常打字吞掉，调用方传错了
+        if not _install_handler(api):
+            return "error"
+        if (key, mods) in _hotkey_ids:
+            return "conflict"
+        ident, _next_hotkey_id = _next_hotkey_id, _next_hotkey_id + 1
+        ref = ctypes.c_void_p()
+        status = api.register(
+            code,
+            _mac_modifiers(mods),
+            _EventHotKeyID(HOT_KEY_SIGNATURE, ident),
+            api.app_target(),
+            0,
+            ctypes.pointer(ref),
+        )
+        if status != 0 or not ref.value:
+            if status == EVENT_HOT_KEY_EXISTS:
+                return "conflict"
+            log.debug("RegisterEventHotKey 失败: %s", status)
+            return "error"
+        _hotkeys[ident] = _Registration(key, mods, ref, handler, api)
+        _hotkey_ids[(key, mods)] = ident
+        return None
+    except Exception:  # noqa: BLE001
+        log.debug("登记快捷键失败", exc_info=True)
+        return "error"
+
+
+def hotkey_unregister(key, mods, api=None) -> None:
+    """注销一个组合键。没登记过就什么都不做，不抛异常。
+
+    默认用登记时的那一套函数去注销；api 可以替换（测试时用假的）。"""
+    ident = _hotkey_ids.pop((key, mods), None)
+    if ident is None:
+        return
+    registration = _hotkeys.pop(ident)
+    if api is None:
+        api = registration.api
+    try:
+        status = api.unregister(registration.ref)
+        if status != 0:
+            log.debug("UnregisterEventHotKey 失败: %s", status)
+    except Exception:  # noqa: BLE001
+        log.debug("注销快捷键失败", exc_info=True)
+
+
+def _release_all_hotkeys() -> None:
+    """注销本进程还登记着的全部快捷键。进程退出前自动跑一遍，测试里也用它收拾现场。"""
+    for combo in list(_hotkey_ids):
+        hotkey_unregister(*combo)
+
+
+atexit.register(_release_all_hotkeys)

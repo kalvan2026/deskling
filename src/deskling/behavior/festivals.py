@@ -8,13 +8,16 @@
 
     {
       "id": "spring_eve", "name": "除夕", "start": "02-05", "end": "02-05",
-      "accessory": "red_scarf",            // 配饰（render/accessories.py 里画得出来的）
+      "accessory": "red_scarf",            // 配饰 id（配饰登记表里有的，见 characters/accessories.py）
       "effect": "fu_sticker",              // 环境效果（灯笼、福字、雪……）
       "reaction": "hearts",                // 打招呼时顺带的小动效：hop | hearts | dance
       "lines": {"zh": ["今晚我陪你守岁"], "en": ["…"]},
       "collect": [ … ],                    // 这段时间里，每天有互动就置办一样（年货）
       "gifts": [ … ],                      // 这段时间里，每天第一次摸头给一个（红包）
       "feed": { … },                       // 右键菜单里多出来的投喂项（年夜饭）
+      "riddles": [ … ],                    // 灯谜（元宵）：三选一，猜对了给 reward
+      "reward": { … },                     // 猜对灯谜给的小东西（进了口袋）
+      "card": true,                        // 这一天给你一张心意卡（情人节）
       "daily": {"02-06": {"zh": "…", "en": "…"}},   // 每天一句（拜年）
       "wish": {"zh": "新年快乐", "en": "…"}, "wish_window": "00:00-06:00"  // 跨年那一刻
     }
@@ -30,6 +33,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,9 +42,25 @@ from typing import Dict, List, Mapping, Optional, Tuple
 log = logging.getLogger(__name__)
 
 FESTIVALS_FILE = "festivals.json"
-ACCESSORIES = ("santa_hat", "red_scarf")  # 画得出来的配饰；表里写了别的名字会被忽略
+ACCESSORIES = ("santa_hat", "red_scarf", "lantern")  # 内置的配饰；别的名字登记过才算
+REGISTRY_MODULE = "deskling.characters.accessories"  # 配饰登记表在哪个模块里
 EFFECTS = ("snow", "lantern", "fu_sticker")
 REACTIONS = ("hop", "hearts", "dance")
+
+
+def drawable(name: str) -> bool:
+    """节日表里写的配饰名认不认识：内置的那三件，或者配饰登记表
+    （``characters/accessories.py``）里登记过的。
+
+    这儿不导入登记表，只问已经加载过的那一份。登记表自己不依赖 Qt，可它所在的
+    ``deskling.characters`` 包一导入就把角色的绘制代码、连着 PySide6 一起带进来，
+    而隐私中心是在干净的进程里读节日表的（导出数据，见 core/privacy.py）。
+    不会因此漏掉：登记过一件配饰，那个模块就一定已经加载了。
+    """
+    if name in ACCESSORIES:
+        return True
+    registry = sys.modules.get(REGISTRY_MODULE)
+    return registry is not None and registry.find(name) is not None
 
 
 def _is_en(lang: str) -> bool:
@@ -122,6 +142,70 @@ class Food:
 
 
 @dataclass(frozen=True)
+class Riddle:
+    """一条灯谜：一句谜面，三个选项，``answer`` 是对的那个的下标。"""
+
+    question_zh: str = ""
+    question_en: str = ""
+    options_zh: Tuple[str, ...] = ()
+    options_en: Tuple[str, ...] = ()
+    answer: int = 0
+
+    def question(self, lang: str = "zh") -> str:
+        return self.question_en if _is_en(lang) and self.question_en else self.question_zh
+
+    def option(self, index: int, lang: str = "zh") -> str:
+        options = self.options_en if _is_en(lang) and self.options_en else self.options_zh
+        if 0 <= index < len(options):
+            return options[index]
+        return ""
+
+    @property
+    def size(self) -> int:
+        return len(self.options_zh)
+
+    def answer_text(self, lang: str = "zh") -> str:
+        return self.option(self.answer, lang)
+
+
+def _riddles(value: object) -> Tuple[Riddle, ...]:
+    """解析一节灯谜。选项不足两个、答案下标不对的条目跳过。
+    谜面和选项直接写成字符串也认（当中文用）；要英文就写成 ``{"zh": "…", "en": "…"}``。"""
+    out: List[Riddle] = []
+    for raw in value if isinstance(value, list) else ():
+        if not isinstance(raw, Mapping):
+            continue
+        question = raw.get("q")
+        if isinstance(question, str):
+            question = {"zh": question}
+        elif not isinstance(question, Mapping):
+            question = {}
+        zh, en = [], []
+        for option in raw.get("options") or ():
+            if isinstance(option, str):
+                zh.append(option.strip())
+            elif isinstance(option, Mapping):
+                zh.append(str(option.get("zh") or "").strip())
+                en.append(str(option.get("en") or "").strip())
+        try:
+            answer = int(raw.get("answer", -1))
+        except (TypeError, ValueError):
+            answer = -1
+        if len(zh) < 2 or not all(zh) or not 0 <= answer < len(zh):
+            continue
+        out.append(
+            Riddle(
+                question_zh=str(question.get("zh") or "").strip(),
+                question_en=str(question.get("en") or "").strip(),
+                options_zh=tuple(zh),
+                options_en=tuple(en),
+                answer=answer,
+            )
+        )
+    return tuple(out)
+
+
+@dataclass(frozen=True)
 class Festival:
     id: str
     name: str
@@ -137,6 +221,9 @@ class Festival:
     daily: Mapping[str, Tuple[str, str]] = field(default_factory=dict)  # 月-日 -> (zh, en)
     wish: Tuple[str, str] = ()  # 跨年那一刻的一句 (zh, en)
     wish_window: str = ""
+    riddles: Tuple[Riddle, ...] = ()  # 灯谜（元宵）
+    reward: Optional[Good] = None  # 猜对灯谜给的小东西
+    card: bool = False  # 这一天给你一张心意卡（情人节）
 
     def lines_for(self, lang: str = "zh") -> Tuple[str, ...]:
         """这个节日的台词。要的语言没配就说中文的。"""
@@ -223,12 +310,13 @@ def _parse_festival(item: object) -> Optional[Festival]:
         str(raw_wish.get("zh") or "").strip(),
         str(raw_wish.get("en") or "").strip(),
     )
+    reward = _goods([item.get("reward")])
     return Festival(
         id=fid,
         name=str(item.get("name") or fid),
         start=str(item.get("start") or ""),
         end=str(item.get("end") or ""),
-        accessory=accessory if accessory in ACCESSORIES else None,
+        accessory=accessory if drawable(accessory) else None,
         effect=effect if effect in EFFECTS else None,
         lines=lines,
         reaction=reaction if reaction in REACTIONS else "",
@@ -238,6 +326,9 @@ def _parse_festival(item: object) -> Optional[Festival]:
         daily=_pairs(item.get("daily")),
         wish=wish if (wish[0] or wish[1]) else (),
         wish_window=str(item.get("wish_window") or "").strip(),
+        riddles=_riddles(item.get("riddles")),
+        reward=reward[0] if reward else None,
+        card=bool(item.get("card")),
     )
 
 
@@ -265,6 +356,16 @@ def _clean_list(raw: object) -> List[str]:
     return [str(x) for x in raw if isinstance(x, str)]
 
 
+def _span_days(ev: Festival) -> int:
+    """这个节日的档期有几天。算不出来（日期写坏了）当作一整年。"""
+    try:
+        first = time.strptime(ev.start, "%m-%d").tm_yday
+        last = time.strptime(ev.end, "%m-%d").tm_yday
+    except ValueError:
+        return 366
+    return (last - first) % 365 + 1
+
+
 class FestivalEngine:
     """按日期查今天过什么节、戴什么、说什么、能玩什么。"""
 
@@ -285,6 +386,9 @@ class FestivalEngine:
         self._daily_greeted: List[str] = []
         self._goods_days: List[str] = []  # 哪些天置办过年货（一天只置办一样）
         self._packet_days: List[str] = []  # 哪些天拆过红包（一天只拆一个）
+        self.rewards: List[str] = []  # 节日里赢来的小东西（猜对灯谜的小灯笼）
+        self._riddle_asked: List[str] = []  # 问过哪些灯谜（完整日期 : 节日 id : 序号）
+        self._card_days: List[str] = []  # 哪些天给过心意卡
         self._season_year = 0  # 年货和红包是哪一年的；换了一年重新攒
         if events is not None:
             self._events = tuple(events)
@@ -315,10 +419,27 @@ class FestivalEngine:
         return tuple(ev for ev in self._events if in_window(today, ev.start, ev.end))
 
     def accessory(self, now: float) -> Optional[str]:
-        for ev in self.active(now):
-            if ev.accessory:
-                return ev.accessory
-        return None
+        """此刻戴的配饰。好几个节日叠在一起的时候（元宵那天还在年味期里），
+        档期最短的那个说了算：那一天它提的是小灯笼，不是红围巾。"""
+        worn = [ev for ev in self.active(now) if ev.accessory]
+        if not worn:
+            return None
+        return min(worn, key=_span_days).accessory
+
+    def accessories(self, now: float) -> Tuple[str, ...]:
+        """此刻在档的节日各自要它戴的配饰：档期短的在前，重复的只留一个。
+
+        好几个节日叠在一起的时候（元宵那天还在年味期里）两样都戴：小灯笼和
+        红围巾各在一个位置。同一个位置挤了两件（帽子和灯笼都在头上）留哪件，
+        由配饰登记表说了算（见 ``characters.accessories.dress``）。
+        第一个就是 ``accessory()`` 的那个。节日关着的话是空的。
+        """
+        worn = [ev for ev in self.active(now) if ev.accessory]
+        out: List[str] = []
+        for ev in sorted(worn, key=_span_days):
+            if ev.accessory not in out:
+                out.append(ev.accessory)
+        return tuple(out)
 
     def effects(self, now: float) -> Tuple[str, ...]:
         """此刻全部生效的环境效果（除夕可能同时有灯笼和福字）。"""
@@ -351,18 +472,22 @@ class FestivalEngine:
         return ev.reaction if ev is not None else ""
 
     def take_greeting(self, now: float) -> Optional[Festival]:
-        """今天还没打过招呼的第一个节日，取走并记下（一天只主动说一次节日话）。
-        同一天叠着好几个节日（除夕那天还有年味和团圆）：说了排在前面那个的，
-        重启也不换成另一个再说一遍。按完整日期记，所以明年同一天还会再打招呼。"""
+        """今天还没打过招呼的节日里挑一个，取走并记下（一天只主动说一次节日话）。
+
+        同一天叠着好几个节日（除夕那天还在年味期里）：说档期最短的那个的，和戴什么
+        配饰是同一条规则——除夕那天说的是「守岁」，不是「快过年啦」。档期一样长的，
+        说排在前面那个的。说了就记到这一天，重启也不换成另一个再说一遍。
+        按完整日期记，所以明年同一天还会再打招呼。"""
         today = full_day(now)
         active = self.active(now)
         if any(ev.lines_for() and self._greeted.get(ev.id) == today for ev in active):
             return None
-        for ev in active:
-            if ev.lines_for() and self._greeted.get(ev.id) != today:
-                self._greeted[ev.id] = today
-                return ev
-        return None
+        due = [ev for ev in active if ev.lines_for()]
+        if not due:
+            return None
+        ev = min(due, key=_span_days)  # 档期一样长的时候，min 留下的是排在前面那个
+        self._greeted[ev.id] = today
+        return ev
 
     # ------------------------------------------------------------ 春节限定互动
     def take_reaction(self, now: float) -> Optional[str]:
@@ -516,7 +641,57 @@ class FestivalEngine:
                 )
                 if good is not None:
                     out.append(good.pocket(lang))
+        out.extend(self.reward_pocket(lang))
         return out
+
+    # ------------------------------------------------------------ 灯谜与心意卡
+    def riddles(self, now: float) -> List[Tuple[str, int, Riddle]]:
+        """今天还没问过的灯谜：``[(节日 id, 第几条, 谜面), …]``。节日关着、或者不是元宵，是空的。"""
+        today = full_day(now)
+        out: List[Tuple[str, int, Riddle]] = []
+        for ev in self.active(now):
+            for index, riddle in enumerate(ev.riddles):
+                if f"{today}:{ev.id}:{index}" not in self._riddle_asked:
+                    out.append((ev.id, index, riddle))
+        return out
+
+    def note_riddle(self, now: float, festival_id: str, index: int) -> None:
+        """记下「这条问过了」：一天里同一条不问第二遍。"""
+        key = f"{full_day(now)}:{festival_id}:{index}"
+        if key not in self._riddle_asked:
+            self._riddle_asked.append(key)
+            self._riddle_asked = self._riddle_asked[-400:]
+
+    def riddle_solved(self, now: float, festival_id: str) -> Optional[Good]:
+        """猜对了：把这个节日的小奖励给你（已经有过的不再给）。返回那样东西。"""
+        ev = next((e for e in self.active(now) if e.id == festival_id), None)
+        if ev is None or ev.reward is None or ev.reward.id in self.rewards:
+            return None
+        self.rewards.append(ev.reward.id)
+        return ev.reward
+
+    def reward_pocket(self, lang: str = "zh") -> List[Tuple[str, str]]:
+        """赢来的小东西，给口袋和收藏册用。"""
+        out: List[Tuple[str, str]] = []
+        for rid in self.rewards:
+            good = next(
+                (ev.reward for ev in self._events if ev.reward and ev.reward.id == rid), None
+            )
+            if good is not None:
+                out.append(good.pocket(lang))
+        return out
+
+    def take_card(self, now: float) -> Optional[Festival]:
+        """今天要给你一张心意卡的节日（一年一天只给一次），取走并记下。"""
+        today = full_day(now)
+        if today in self._card_days:
+            return None
+        for ev in self.active(now):
+            if ev.card:
+                self._card_days.append(today)
+                self._card_days = self._card_days[-30:]
+                return ev
+        return None
 
     def _trim_years(self) -> None:
         """只留最近几年的记录（跨年那句、每日拜年），存档不至于越长越长。"""
@@ -535,6 +710,9 @@ class FestivalEngine:
             "goods_days": list(self._goods_days[-40:]),
             "packet_days": list(self._packet_days[-40:]),
             "season_year": self._season_year,
+            "rewards": list(self.rewards),
+            "riddle_asked": list(self._riddle_asked[-400:]),
+            "card_days": list(self._card_days[-30:]),
         }
 
     def load_dict(self, data: Optional[Mapping]) -> None:
@@ -551,6 +729,9 @@ class FestivalEngine:
             raw = data.get(key)
             if isinstance(raw, Mapping):
                 setattr(self, attr, {str(k): str(v) for k, v in raw.items()})
+        for attr, key in (("rewards", "rewards"), ("_riddle_asked", "riddle_asked")):
+            setattr(self, attr, _clean_list(data.get(key)))
+        self._card_days = _clean_list(data.get("card_days"))[-30:]
         # 记的是「哪些天」而不是「上一次是哪天」：来回改系统时间，同一天也拿不到第二样
         self._goods_days = _clean_list(data.get("goods_days"))[-40:]
         self._packet_days = _clean_list(data.get("packet_days"))[-40:]

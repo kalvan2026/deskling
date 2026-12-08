@@ -1,6 +1,6 @@
 """角色定义与注册表：新增一只桌宠，只需写一个文件并注册。
 
-最小示例见 docs/EXTENSION.md。内置角色在 cat.py / duck.py，它们的台词
+最小示例见 docs/EXTENSION.md。内置角色在 cat.py / duck.py / penguin.py，它们的台词
 不在代码里，在 ``resources/lines/<角色id>.json`` 的语言方案里。
 """
 
@@ -33,6 +33,7 @@ class Lines:
 
     come / morph / morph_variant 是指令与变身的回应，可选（空池就不说话），
     内置角色在 ``resources/lines/<角色id>.json`` 里按语言配好。
+    personality / feed 两节也是可选的，缺了就用所有角色共用的那几句。
     """
 
     idle: Tuple[str, ...] = ()  # 平时闲逛
@@ -41,7 +42,7 @@ class Lines:
     wake: Tuple[str, ...] = ()  # 睡醒
     owner_back: Tuple[str, ...] = ()  # 主人回来把它惊醒
     greeting: str = "..."  # 启动见面
-    come: Tuple[str, ...] = ()  # 「过来」指令的回应
+    come: Tuple[str, ...] = ()  # 被叫过来的回应
     morph: Tuple[str, ...] = ()  # 变身成另一个角色（说的是新角色的话）
     morph_variant: Tuple[str, ...] = ()  # 换形态
     bye: Tuple[str, ...] = ()  # 退出时回桌外前说的道别
@@ -49,6 +50,11 @@ class Lines:
     timed: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
     # 心情台词：{心情名: (台词, ...)}，见 behavior/mood.py 的 MOODS
     mood: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    # 性格台词：{偏向: (台词, ...)}，偏向见 behavior/personality.py 的 TRAITS
+    personality: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+    # 投喂台词：{爱吃程度: (台词, ...)}，键是 love / ok / no / full；另有 tsundere、direct
+    # 两栏可选：脾气把「还行」的那一口改了口味时说的（见 behavior/personality.py 的 taste）
+    feed: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
 
     def timed_lines(self, tags) -> Tuple[str, ...]:
         """当前命中的几个时段标签各自的台词，按标签顺序接起来。"""
@@ -211,6 +217,8 @@ def _read_lines_file(path, lang: str) -> Lines:
         bye=pool("bye"),
         timed=timed,
         mood=group("mood"),
+        personality=group("personality"),
+        feed=group("feed"),
     )
 
 

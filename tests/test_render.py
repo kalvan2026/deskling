@@ -2,7 +2,7 @@
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontMetrics, QPainter, QPixmap
+from PySide6.QtGui import QFontMetrics, QImage, QPainter, QPixmap
 
 from deskling.characters import get, registered
 from deskling.layout import BUBBLE_AREA, PAD, SH, SW
@@ -13,8 +13,10 @@ from deskling.render.speech import (
     BUBBLE_HEAD_GAP,
     BUBBLE_PAD_X,
     BUBBLE_PAD_Y,
+    BUBBLE_STYLE,
     BUBBLE_TOP_GAP,
     ELLIPSIS,
+    HIGH_CONTRAST_STYLE,
     draw_bubble,
     fit_bubble_text,
     float_color,
@@ -23,6 +25,7 @@ from deskling.render.speech import (
     wrap_text,
 )
 from deskling.render.sprites import SCALE, SpriteBank, render_frame
+from deskling.ui import fonts
 from deskling.ui.fonts import BUBBLE_FONT_SIZE, ui_font
 
 SAMPLE = 4  # 数不透明像素时的采样间隔（全数太慢）
@@ -225,6 +228,95 @@ def test_long_bubble_wraps_onto_more_lines(qapp):
     )
     assert two_lines[3] > short[3]  # 变高了
     assert two_lines[2] <= max_w + BUBBLE_PAD_X  # 但没有变宽到出界
+
+
+# ---------------------------------------------------------------- 打字机
+TYPED_LINES = [
+    "我去窗边看看",  # 一行
+    "好嘞，今天也要一起把 bug 改完哦~",  # 两行，中英混排
+    "https://example.com/a/very/long/path?query=1&other=2",  # 一个长单词：任意位置换行
+    "今天吃鱼🐟好不好，要不要一起来一口",  # 表情在排版里占两个字节
+]
+
+
+def _typed_frame(text, full="", style=BUBBLE_STYLE):
+    """把气泡画在一张透明的图上。``full`` 是全文，``text`` 是已经写出来的那一段。
+
+    用预乘的像素格式：窗口的画面就是这个格式。"""
+    width = SW + PAD * 2
+    image = QImage(width, BUBBLE_AREA + SH, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    draw_bubble(
+        painter, text, PAD + SW // 2, width, ui_font(BUBBLE_FONT_SIZE), full=full, style=style
+    )
+    painter.end()
+    return image
+
+
+def _ink(image, blank):
+    """``image`` 比 ``blank`` 多出来的像素 (x, y)，连同它在 ``image`` 里的颜色。"""
+    a, b, stride = bytes(image.constBits()), bytes(blank.constBits()), image.bytesPerLine()
+    return {
+        (x, y): a[y * stride + x * 4 : y * stride + x * 4 + 4]
+        for y in range(image.height())
+        for x in range(image.width())
+        if a[y * stride + x * 4 : y * stride + x * 4 + 4]
+        != b[y * stride + x * 4 : y * stride + x * 4 + 4]
+    }
+
+
+@pytest.mark.parametrize("size", ["s", "m", "l"])
+@pytest.mark.parametrize("style", [BUBBLE_STYLE, HIGH_CONTRAST_STYLE])
+@pytest.mark.parametrize("text", TYPED_LINES)
+def test_while_typing_the_written_words_stand_still_and_nothing_shows_early(
+    qapp, text, style, size
+):
+    """AI 的回答一个字一个字往外冒：露出来的字和平时是同一批像素（位置一点不跳，
+    也不是换个画法重新描一遍），只多不少，也不提前露出后面的字；
+    写完那一帧和平时的画法逐像素重合。"""
+    previous = fonts.set_text_size(size)
+    try:
+        blank = _typed_frame("", text, style)  # 一个字都还没写：只有气泡
+        done = _typed_frame(text, "", style)
+        whole = _ink(done, blank)
+        assert whole, "画出来了"
+        assert _typed_frame(text, text, style) == done, "写完那一帧和平时的画法重合"
+        assert _ink(blank, blank) == {}, "还没写的时候一个字都不露"
+
+        seen = set()
+        # 太长的台词会被省略号截短：字数按截短之后的算
+        kept = fit_bubble_text(
+            QFontMetrics(ui_font(BUBBLE_FONT_SIZE)),
+            text,
+            text_max_width(SW + PAD * 2),
+        )
+        steps = sorted({1, len(kept) // 3, len(kept) // 2, len(kept) * 2 // 3, len(kept) - 1})
+        for n in steps:
+            ink = _ink(_typed_frame(text[:n], text, style), blank)
+            assert all(whole.get(xy) == color for xy, color in ink.items()), (
+                f"第 {n} 个字：露出来的像素有的和平时不一样"
+            )
+            assert seen <= set(ink), f"第 {n} 个字：已经写出来的字有不见了"
+            assert len(ink) > len(seen), f"第 {n} 个字：这一帧得多露一点"
+            seen = set(ink)
+        assert seen < set(whole), "最后一个字还没写：它不能提前露出来"
+        assert _typed_frame(kept, text, style) == done, "写到最后一个字（或省略号）：和平时重合"
+    finally:
+        fonts.set_text_size(previous)
+
+
+def test_the_bubble_draws_exactly_what_the_window_gives_it_even_with_emoji(qapp):
+    """露出来的字数按字数，不是按字节：前面有一个表情（排版里算两个字节）也不会多露一个字。"""
+    text = "今天吃鱼🐟好不好"
+    blank = _typed_frame("", text)
+    whole = _ink(_typed_frame(text), blank)
+    one_short = _ink(_typed_frame(text[:-1], text), blank)
+    assert set(one_short) < set(whole), "「好」还没写：它的像素不该在"
+    up_to_fish = _ink(_typed_frame(text[:5], text), blank)  # 今天吃鱼🐟
+    after_fish = _ink(_typed_frame(text[:6], text), blank)  # 今天吃鱼🐟好
+    assert set(up_to_fish) < set(after_fish), "表情后面那个字写出来，画面要往前走"
 
 
 def test_float_decorations_per_state():

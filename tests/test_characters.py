@@ -49,7 +49,7 @@ def cleanup():
 
 # ---------------------------------------------------------------- 内置角色
 def test_builtin_characters_are_registered():
-    assert set(ids()) >= {"cat", "duck"}
+    assert set(ids()) >= {"cat", "duck", "penguin"}
     assert default().id == "duck"
 
 
@@ -178,7 +178,7 @@ def test_line_schemes_cover_both_languages():
 
     from deskling.core import paths
 
-    for cid in ("cat", "duck"):
+    for cid in ("cat", "duck", "penguin"):
         data = json.loads((paths.resource("lines") / f"{cid}.json").read_text(encoding="utf-8"))
         for lang in ("zh", "en"):
             pools = data[lang]

@@ -91,7 +91,27 @@ def http_error(status):
         ("今天天气不错", ("今天天气不错", "none")),  # 不是 JSON：退化成原文
         ("第一行\n第二行", ("第一行", "none")),
         ("", ("……", "none")),
+        ("  \n\t\n", ("……", "none")),  # 只有空白
         ("x" * 100, ("x" * 100, "none")),  # 默认上限 100 个字符，恰好不打折
+        # 模型不那么规矩的时候（更全的 50 种样子在 tests/fixtures/chat_cases.json）
+        (
+            '<think>主人让我散步，那就走吧。</think>\n{"say": "好嘞", "action": "walk"}',
+            ("好嘞", "walk"),
+        ),  # 思考过程包在标签里
+        (
+            '<think>{"say": "思考里的不算", "action": "fly"}</think>{"say": "才是要说的"}',
+            ("才是要说的", "none"),
+        ),
+        ("<think>只写了思考，还没回", ("……", "none")),  # 思考写到一半被截断
+        ('让我想想…… {"say": "转圈圈", "action": "dance"} 跳得不错吧', ("转圈圈", "dance")),
+        ('{"thought": "先想想"}\n{"say": "嗯", "action": "none"}', ("嗯", "none")),  # 两个对象
+        ('{"reply": "用别名", "command": "jump"}', ("用别名", "jump")),  # 键名换了说法
+        ("{'say': '来啦', 'action': 'come'}", ("来啦", "come")),  # 单引号
+        ('{"say": "我说"好"，你听见没", "action": "none"}', ('我说"好"，你听见没', "none")),
+        ('{"say": "写到一半', ("写到一半", "none")),  # 回复被截断，连后引号都没有
+        ("```床前明月光```", ("床前明月光", "none")),
+        ('{"say": "  多余的空格  ", "action": "walk（去散步）"}', ("多余的空格", "walk")),
+        ('{"say": ["第一行", "第二行"]}', ("第一行\n第二行", "none")),  # 说成了列表
     ],
 )
 def test_parse_ai_reply(text, expected):
@@ -123,6 +143,32 @@ def test_system_prompt_mentions_the_role_and_persona():
 def test_system_prompt_carries_the_line_length():
     assert "不超过100个字" in build_system_prompt("猫")
     assert "不超过40个字" in build_system_prompt("猫", reply_chars=40)
+
+
+def test_system_prompt_carries_the_persona_and_the_moment_only_when_given():
+    """persona 是它的性格，context 是此刻的处境（怎么称呼主人、什么心情）。不给就不带那两段。"""
+    plain = build_system_prompt("猫")
+    assert "【性格】" not in plain and "【此刻】" not in plain
+    prompt = build_system_prompt("猫", "  傲娇  ", 40, " 称呼主人为「哥」。心情不错。 ")
+    assert "【性格】傲娇\n" in prompt
+    assert "【此刻】称呼主人为「哥」。心情不错。\n" in prompt
+    assert prompt.index("【性格】") < prompt.index("【此刻】") < prompt.index("【怎么说话】")
+    assert prompt.count("不超过40个字") == 1
+    assert build_system_prompt("猫", None, 100, None) == plain  # 给了 None 和没给一样
+
+
+def test_system_prompt_spells_out_the_house_rules():
+    """设计理念里那几条要写进提示词：怎么说话、什么做不到、只回一个 JSON。"""
+    prompt = build_system_prompt("猫")
+    for rule in (
+        "不催、不责怪、不卖惨",
+        "不知道、做不到的事就老实说，不编",
+        "看不到用户的屏幕和文件",
+        "扮演别的角色",
+        "用户用哪种语言问，就用哪种语言答",
+        "只输出一个 JSON 对象，不要输出思考过程、解释或代码块",
+    ):
+        assert rule in prompt
 
 
 # ---------------------------------------------------------------- 接口客户端
@@ -241,7 +287,8 @@ def test_client_messages_follow_the_ui_language():
         assert "API key" in info.value.message and "(HTTP 401)" in info.value.message
         with pytest.raises(client.AIError) as info:
             client.chat_completion(make_config(), [], opener=fake_opener(raw="not json"))
-        assert info.value.message == "I can't make sense of the AI's reply"
+        # 末尾带上是哪家：几家之间挑错的时候对得上号
+        assert info.value.message == "I can't make sense of the AI's reply · ai.example.com"
 
         convo = Conversation(config_from_dict({}, env={}), role_name=lambda: "cat")
         failures = []

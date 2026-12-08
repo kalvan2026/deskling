@@ -67,6 +67,9 @@ BACKEND_API = (
     "set_autostart",
     "reduce_motion_enabled",
     "preferred_language",
+    "hotkey_supported",
+    "hotkey_register",
+    "hotkey_unregister",
 )
 
 

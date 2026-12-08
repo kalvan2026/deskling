@@ -1,0 +1,93 @@
+{
+  "_说明": "冰冰的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。改完保存后约 20 秒热加载，切换语言立刻生效。规矩同 docs/design/PRINCIPLES.md：一句不超过 14 个字，不催不怪不卖惨，说具体的。声线是认真又有点笨拙的见习生（会念叨手记、学长，但不是每句都念）。timed 是分时段说的（morning / afternoon / evening / late_night / monday / friday / weekend），mood 是各种心情下说的（见 behavior/mood.py），bye 是退出前的道别。personality 是它偏向某种脾气时多说的话（键：clingy / independent / lively / quiet / tsundere / direct），feed 是喂它吃一口之后说的话（键：love / ok / no / full；另有 tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）；没写的栏用 shared.json 里的。",
+  "zh": {
+    "greeting": "嘎唧！见习生冰冰报到",
+    "idle": ["嘎唧~", "嘎—唧~", "手记第一条：别踩键盘", "这句先记下来", "学长走路不摇摆，我摇", "屏幕边上今天也凉快", "铅笔削好了，可以记了", "你在忙，我小声记", "本子还剩三页", "扇风口那边凉快", "陪伴课，第三节", "站直一点，像学长那样", "刚才那步摇得不错", "嘎唧，笔掉了"],
+    "land": ["嘎唧！", "站稳了，记一笔", "肚子先着地了"],
+    "sleep": ["嘎唧…Zzz", "手记先合上，明早接着写"],
+    "wake": ["嘎唧~睡醒了", "刚才梦到学长了", "见习继续"],
+    "owner_back": ["嘎唧！主人回来啦！", "嘎—唧！记下这一刻", "主人好，我在这儿呢"],
+    "come": ["摇摇摆摆地来了"],
+    "morph": ["嘎唧！轮到企鹅见习"],
+    "morph_variant": ["换好啦，手记还在"],
+    "bye": ["嘎唧~回桌外写手记了", "先回桌外，下次见", "手记带回去了"],
+    "timed": {
+      "morning": ["早安，屏幕边还凉凉的", "早操：摇十下", "早上好，手记翻新页"],
+      "afternoon": ["午后有点热，我去阴凉处", "下午的桌面亮堂堂", "主机出风口是热的，躲开"],
+      "evening": ["傍晚了，屏幕暖起来了", "灯开了，手记看得清", "晚上好，我站夜班"],
+      "late_night": ["夜深了，我压低声音记", "夜里的屏幕边最凉快", "我小声点，你忙你的"],
+      "monday": ["周一，手记从新页开始", "周一见习，先摇两下热身"],
+      "friday": ["周五，手记写满一页啦", "周五了，学长说可以早点歇"],
+      "weekend": ["周末的屏幕边没人抢", "周末也来晃一圈"]
+    },
+    "mood": {
+      "calm": ["摇摇摆摆，不着急", "这样站着就很凉快"],
+      "happy": ["嘎唧嘎唧！今天摇得最稳", "开心，画一颗小星星"],
+      "sleepy": ["眼皮沉了，先画个句号", "嘎唧…趴一会儿"],
+      "excited": ["嘎唧！翅膀都要拍起来了", "我要绕屏幕边跑一圈"],
+      "curious": ["那是什么？我记一下", "咦，光标在动，是虫吗"],
+      "sulking": ["嘎唧…肚子先着地了", "摔了一跤，也记下来", "先歇会儿，摇劲缓一缓"]
+    },
+    "personality": {
+      "clingy": ["嘎唧，想挨着你一点", "你一走，手记就停笔"],
+      "independent": ["见习生自己能站好", "我去屏幕另一头转转"],
+      "lively": ["嘎唧！绕屏幕边跑一圈", "今天摇摆加速，记下来"],
+      "quiet": ["我小声嘎唧，不吵你", "蹲在角落里记手记"],
+      "tsundere": ["才不是在等你回来", "谁要把你的事记下来"],
+      "direct": ["嘎唧，你回来我高兴", "冰块分你一半"]
+    },
+    "feed": {
+      "love": ["嘎唧！小鱼最好吃", "凉凉的那口，再来一口"],
+      "ok": ["嗯，咽得下去", "味道一般，也记下来"],
+      "no": ["这个冰冰不吃", "太烫了，吹凉再吃"],
+      "full": ["嘎……一口也吃不下了", "肚子圆了，走两步消食"],
+      "tsundere": ["这口先记着，不吃", "挑一口，不算失礼"],
+      "direct": ["好吃，冰冰不装了", "这口香，记下来"]
+    }
+  },
+  "en": {
+    "greeting": "Squink! Trainee Bingbing, reporting in",
+    "idle": ["Squink~", "Squink-squonk~", "Field notes, item one: stay put", "Writing that down", "The seniors don't wobble. I do", "Cool spot by the screen edge today", "Pencil sharpened. Ready to note", "You're busy. I'll take quiet notes", "Three pages left in the notebook", "Standing by the fan. It's cooler", "Companionship class, lesson three", "Stand tall, like the seniors", "Nice wobble on that last step", "Squink, dropped my pencil"],
+    "land": ["Squink!", "Landed. Making a note", "Belly first, as always"],
+    "sleep": ["Squink… Zzz", "Closing the notes till morning"],
+    "wake": ["Squink~ awake", "I dreamed about the seniors", "Back to training"],
+    "owner_back": ["Squink! You're back!", "Squink! Writing this moment down", "Here! I've been right here"],
+    "come": ["Waddling over!"],
+    "morph": ["Squink! Penguin trainee, on duty"],
+    "morph_variant": ["All set. Notes intact"],
+    "bye": ["Squink~ off to write my notes", "Back outside the screen. See you", "Taking the notebook home"],
+    "timed": {
+      "morning": ["Morning, screen edge still cool", "Warm-up: ten wobbles", "Morning! Fresh page today"],
+      "afternoon": ["Warm afternoon. Finding some shade", "Afternoon desk is all bright", "The fan exhaust is hot. Avoiding it"],
+      "evening": ["Evening, the screen's gone warm", "Lights on. Notes are legible", "Good evening. Night watch is me"],
+      "late_night": ["Late. I'll write quietly", "The screen edge is coolest at night", "I'll hush. You do your thing"],
+      "monday": ["Monday. Notes start on a fresh page", "Monday training: two warm-up wobbles"],
+      "friday": ["Friday. Filled a whole page!", "Friday. Seniors say wrap up early"],
+      "weekend": ["Screen edge is all mine on weekends", "Doing a weekend lap anyway"]
+    },
+    "mood": {
+      "calm": ["Waddle waddle, no rush", "Standing here is cool enough"],
+      "happy": ["Squink squink! Steadiest wobble yet", "Happy. Drawing a little star"],
+      "sleepy": ["Eyelids down. Drawing a full stop", "Squink… just a small lie-down"],
+      "excited": ["Squink! Flippers won't stay still", "Lapping the screen edge!"],
+      "curious": ["What's that? Noting it down", "Ooh, the cursor moved. A bug?"],
+      "sulking": ["Squink… belly flop again", "Fell over. Writing that down too", "Resting till my wobble's back"]
+    },
+    "personality": {
+      "clingy": ["Squink, I want to be a bit closer", "When you leave, my pencil stops"],
+      "independent": ["A trainee can stand fine alone", "Off to the other end of the screen"],
+      "lively": ["Squink! Lapping the screen edge", "Speeding up my wobble today"],
+      "quiet": ["Quiet squinks, I promise", "Note-taking in the corner"],
+      "tsundere": ["Not waiting for you at all", "Who said I'd write that down"],
+      "direct": ["Squink, glad you're back", "Half an ice cube for you"]
+    },
+    "feed": {
+      "love": ["Squink! Fish is the best", "Nice and cool. One more bite"],
+      "ok": ["Mm, goes down okay", "So-so. Noting it down"],
+      "no": ["Bingbing doesn't eat this", "Too hot. Let it cool first"],
+      "full": ["Squink… not one bite more", "Round belly. A short waddle"],
+      "tsundere": ["Noted. Not eating this one", "Being picky once. Noting it"],
+      "direct": ["It's good. Bingbing says so", "Tasty. Writing that down"]
+    }
+  }
+}

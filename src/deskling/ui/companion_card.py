@@ -19,10 +19,14 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QHBoxLayout, QLabel, QPushBu
 from deskling.behavior.stats import CompanionStats
 from deskling.core import i18n
 from deskling.render.particles import heart_path
-from deskling.ui.fonts import ui_font
+from deskling.ui.fonts import set_scaled_style, ui_font
 
 CARD_W, CARD_H = 480, 320  # 逻辑像素。实际按 2 倍画，存出来的图也是 2 倍，发出去才清楚
 CARD_SCALE = 2
+
+# 底部那句状态小字的两个样子。都从 set_scaled_style 走，字号跟着界面档位换。
+STATUS_CSS = "color: #9a9188; font-size: 12px;"
+STATUS_FAIL_CSS = "color: #b4433a; font-size: 12px;"
 
 SURFACE = QColor(251, 246, 240)  # 卡片的暖白底（colors.surface）
 PAPER = QColor(255, 253, 248)  # 标题条的纸白（colors.neutral）
@@ -157,7 +161,7 @@ class CompanionCardDialog(QDialog):
         self._close = QPushButton()
         self._close.clicked.connect(self.close)
         self._status = QLabel("")
-        self._status.setStyleSheet("color: #9a9188; font-size: 12px;")
+        set_scaled_style(self._status, STATUS_CSS)
         self._status.setWordWrap(True)
 
         root = QVBoxLayout(self)
@@ -201,9 +205,9 @@ class CompanionCardDialog(QDialog):
         if save_companion_card(
             target, self._pet_name, self._stats, year=self._year, lang=self._lang
         ):
-            self._status.setStyleSheet("color: #9a9188; font-size: 12px;")
+            set_scaled_style(self._status, STATUS_CSS)
             self._status.setText(i18n.tr("companion_card_saved", path=str(target)))
             return Path(target)
-        self._status.setStyleSheet("color: #b4433a; font-size: 12px;")
+        set_scaled_style(self._status, STATUS_FAIL_CSS)
         self._status.setText(i18n.tr("companion_card_save_failed", path=str(target)))
         return None

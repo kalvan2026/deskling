@@ -1,4 +1,4 @@
-"""低频维护：台词热加载、每日台词、时段刷新、存档落盘、主人状态感知、剧情、节日话与元旦陪伴卡。"""
+"""低频维护：台词热加载、每日台词、时段刷新、存档落盘、主人状态感知、剧情、节日话、元旦陪伴卡与情人节心意卡。"""
 
 from __future__ import annotations
 
@@ -34,6 +34,8 @@ class Upkeep:
         bus: Optional[EventBus] = None,
         festivals: Optional[FestivalEngine] = None,
         on_new_year_card: Optional[Callable[[], None]] = None,
+        on_note_card: Optional[Callable[[float], bool]] = None,
+        on_motion_pref: Optional[Callable[[], None]] = None,
     ) -> None:
         self.sim = sim
         self.linebook = linebook
@@ -44,7 +46,9 @@ class Upkeep:
         self._bus = bus
         self._festivals = festivals
         self._on_new_year_card = on_new_year_card
-        self._last = 0.0
+        self._on_note_card = on_note_card
+        self._on_motion_pref = on_motion_pref
+        self._last: Optional[float] = None  # 上一回低频维护是什么时候；还没跑过是 None
         self._last_persist = 0.0
         self._last_signal = 0.0
 
@@ -79,10 +83,23 @@ class Upkeep:
             self.sim.progress_dirty = False
             self._persist()
 
-        # 3. 低频维护（每 20 秒一次）
+        # 3. 低频维护（每 20 秒一次）。启动后的第一拍不跑：这会儿它还在从屏幕边上往里走，
+        #    招呼也没打完——剧情、节日话、心意卡都等它站定再说（走进来之后那一段另有安排）。
+        #    不然一段正巧到点的剧情会在半道上把它拦下来，招呼被顶掉，站定之后的事也没了
+        if self._last is None:
+            self._last = now
+            return
         if now - self._last < self.INTERVAL:
             return
         self._last = now
+        self._housekeeping(now)
+
+    def _housekeeping(self, now: float) -> None:
+        """每 20 秒一轮的那些事：减弱动态效果的开关、台词、每日台词、节日话、心意卡、陪伴卡、休息时刻的剧情。"""
+        # 主人可能去系统设置里改过「减弱动态效果」：重新问一遍，不用重启就跟上
+        if self._on_motion_pref is not None:
+            self._on_motion_pref()
+
         if self.linebook is not None and self.linebook.reload_if_changed():
             before = self.sim.lines
             self.sim.refresh_lines()
@@ -97,23 +114,29 @@ class Upkeep:
         lt = time.localtime(now)
         if lt.tm_hour == 0:
             self.sim.note_milestone("first_midnight", now)
+        # 主人连续工作着的时候，剧情和心意卡都不打扰
+        focusing = (
+            self._signals is not None
+            and self._signals.context is not None
+            and self._signals.context.state == STATE_FOCUSING
+        )
         # 节日：第一次过节的纪念、到点的拜年和跨年那一句、一天一次的小动效
         if self._festivals is not None and self._festivals.active(now):
             self.sim.note_milestone("first_festival", now)
             self.sim.festival_lines(now)
             self.sim.festival_reaction(now)
 
+        # 情人节的心意卡：今天该给的话，挑这一刻递上来（合不合适由回调自己看，
+        # 不合适就等下一轮；所以开着不重启，跨到那一天也递得到）
+        if self._on_note_card is not None and not focusing:
+            self._on_note_card(now)
+
         # 元旦陪伴卡（一年只弹一次）
         if self._on_new_year_card is not None and self.sim.stats.should_show_new_year_card(now):
             self.sim.progress_dirty = True
             self._on_new_year_card()
 
-        # 休息时刻的剧情检查（主人连续工作时不打扰）
-        focusing = (
-            self._signals is not None
-            and self._signals.context is not None
-            and self._signals.context.state == STATE_FOCUSING
-        )
+        # 休息时刻的剧情检查
         if not focusing:
             beat = self.sim.story_due("rest", now)
             if beat is not None:

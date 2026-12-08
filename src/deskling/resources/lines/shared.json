@@ -1,5 +1,5 @@
 {
-  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。",
+  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。性格台词（personality，按偏向分栏，键见 behavior/personality.py 的 TRAITS）、投喂台词（feed，按爱吃程度分栏：love / ok / no / full；tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）、叼着东西回来时说的那几句（found）和猜灯谜时说的那两句（riddle：right 猜对了、wrong 猜错了，{answer} 换成正确答案）也在这里；角色自己的方案里写了同名的一节，就先说角色的。",
   "zh": {
     "timed": {
       "morning": ["早安，屏幕亮啦", "刚开机，键帽还凉着"],
@@ -33,6 +33,27 @@
       "return_slept": ["睡了{h}小时，精神啦"],
       "return_sunset": ["刚才的日落好好看"],
       "return_days": ["看了{n}次日落，你回来啦"]
+    },
+    "personality": {
+      "clingy": ["你再摸一下嘛", "我就在这儿待着"],
+      "independent": ["你忙你的，我转转", "我自己玩会儿"],
+      "lively": ["今天脚步都轻了", "来，转个圈"],
+      "quiet": ["安静待着也挺好", "我小声点"],
+      "tsundere": ["才、才不是想你", "哼，摸就摸吧"],
+      "direct": ["有话我就直说", "你回来我挺高兴"]
+    },
+    "feed": {
+      "love": ["这个我最喜欢！", "好吃，再来一口"],
+      "ok": ["嗯，味道还行", "谢谢，挺不错的"],
+      "no": ["这个……不太爱吃", "下次换个别的？"],
+      "full": ["吃不下了，明天再喂", "肚子圆滚滚啦"],
+      "tsundere": ["嘴挑的时候，见谅", "这口先不碰"],
+      "direct": ["喜欢就是喜欢", "这口我认，好吃"]
+    },
+    "found": ["诶，地上有个东西", "捡到一个，归你啦", "给你，刚捡的"],
+    "riddle": {
+      "right": ["猜对啦，小脑袋瓜真灵", "答对啦，真机灵"],
+      "wrong": ["其实是{answer}呀", "原来是{answer}呀"]
     }
   },
   "en": {
@@ -68,6 +89,27 @@
       "return_slept": ["Slept {h}h, all refreshed"],
       "return_sunset": ["The sunset was lovely"],
       "return_days": ["Watched {n} sunsets, welcome back"]
+    },
+    "personality": {
+      "clingy": ["One more pat, please", "I'll stay right here"],
+      "independent": ["You do your thing", "I'll play on my own"],
+      "lively": ["My feet feel light today", "Come on, spin with me"],
+      "quiet": ["Just sitting here is nice", "I'll keep it down"],
+      "tsundere": ["I-It's not like I missed you", "Hmph. Fine, pat me"],
+      "direct": ["I'll just say it", "I'm glad you're back"]
+    },
+    "feed": {
+      "love": ["My favourite!", "Yum, one more bite"],
+      "ok": ["Mm, not bad", "Thanks, it's fine"],
+      "no": ["This one's not for me", "Something else next time?"],
+      "full": ["I'm full. Maybe tomorrow", "My tummy is round now"],
+      "tsundere": ["Picky these days, you know", "I'll skip this one"],
+      "direct": ["I like it, so I'll say it", "This one's good. I mean it"]
+    },
+    "found": ["Ooh, something on the floor", "Found this. It's yours", "Here, just picked it up"],
+    "riddle": {
+      "right": ["Got it! Sharp mind", "Right answer. Clever you"],
+      "wrong": ["It's {answer}, actually", "It was {answer}"]
     }
   }
 }

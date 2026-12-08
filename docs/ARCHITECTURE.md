@@ -19,7 +19,10 @@
 | 改存档里存什么 | `state/store.py` |
 | 改羁绊、心情、陪伴统计的数值 | `behavior/bond.py`、`mood.py`、`stats.py` |
 | 写剧情、定节日 | `behavior/story.py`、`festivals.py`；数据在 `resources/stories/`、`resources/festivals.json` |
-| 节日配饰、飘雪、蝴蝶、眼神 | `render/accessories.py`、`render/gaze.py` |
+| 给它打扮（衣柜） | `ui/wardrobe.py`；主人挑的记在 `PetSim.outfit`，见[扩展规范](EXTENSION.md) |
+| 小窗要问「我在哪块屏幕上」 | `ui/screens.py` 的 `screen_of`；不要调 `widget.screen()`，原因见「画面跟着屏幕走」 |
+| 加一种配饰（能戴在身上的） | `characters/accessories.py` 登记一条，画法写在 `render/accessories.py`，见[扩展规范](EXTENSION.md) |
+| 飘雪、蝴蝶、眼神 | `render/accessories.py`、`render/gaze.py` |
 | 陪伴卡 | `ui/companion_card.py` |
 
 ## 全貌
@@ -53,12 +56,15 @@ flowchart LR
         menu["ui/menu.py<br/>ui/chat_panel.py"]
         upkeep["ui/upkeep.py<br/>每秒与每 20 秒的维护"]
         card["ui/companion_card.py<br/>陪伴卡"]
+        wardrobe["ui/wardrobe.py<br/>衣柜（给它打扮）"]
         win --> sprites
         win --> menu
         win --> upkeep
     end
 
     chars --> sprites
+    app --> wardrobe
+    wardrobe -- "wear / take_off / outfit" --> sim
     win -- "step(now, bounds, idle)" --> sim
     sim -- "sink.say / sink.call / sink.purr" --> win
     sim -- "事件广播" --> bus["core/events.py<br/>EventBus"]
@@ -95,7 +101,7 @@ flowchart LR
    被摸着打呼噜、出场和谢幕）、物理和粒子，每秒顺手记一笔陪伴的时间。它想说话就叫
    `sink.say(text)`，想叫出声就叫 `sink.call()`，呼噜声的轻重走 `sink.purr(level)`。
 3. 窗口把定时器间隔对齐到 `sim.anim_ms`，把窗口挪到 sim 指定的脚底位置，算出这一拍
-   画面上该有什么（发呆小动作、眼神、节日装扮），然后重画。
+   画面上该有什么（发呆小动作、眼神、节日装扮和主人挑的配饰），然后重画。
 4. `ui/upkeep.py` 挂在每一拍上，按自己的节拍做事：每秒拿一次空闲秒数交给
    `behavior/signals.py`，你的情形变了就发 `owner.context_changed` 并告诉 sim；
    进度有变化最多每 60 秒存一次盘；每 20 秒做一次低频维护——台词文件变了没有、
@@ -130,16 +136,16 @@ src/deskling/
 │   ├── signals.py         主人在不在：只凭空闲秒数分四种情形
 │   ├── idle_actions.py    发呆时的小动作（只换画面，不改行为）
 │   └── particles.py       爱心粒子
-├── characters/            角色。一个角色一个文件
+├── characters/            角色。一个角色一个文件；accessories.py 是配饰登记表（纯数据）
 ├── render/                绘制小工具、姿态表、精灵图缓存、气泡；template.py 是资源包用的通用造型模板
-│   ├── accessories.py     圣诞帽、飘雪、小蝴蝶这些「环境小物」
+│   ├── accessories.py     配饰和环境小物的画法：圣诞帽、红围巾、头顶的小灯笼、飘雪、小蝴蝶
 │   ├── gaze.py            眼神跟随：把眼珠的偏移收成格子
 │   └── motion.py          界面动效的时长和曲线（系统要减弱动态效果时收敛）
 ├── audio/                 叫声和呼噜声：合成配方、查找顺序、播放
 ├── ai/                    OpenAI 兼容客户端、对话、每日台词
 ├── platform/              平台差异层：一个门面 + 三个后端
 ├── state/                 存档
-├── ui/                    窗口、菜单、输入框、设置窗口、托盘、陪伴卡、字体、低频维护
+├── ui/                    窗口、菜单、输入框、设置窗口、托盘、陪伴卡、衣柜、字体、低频维护
 └── resources/
     ├── i18n/              界面文案（zh.json、en.json）
     ├── lines/             各角色的台词方案，和所有角色共用的 shared.json
@@ -151,6 +157,10 @@ src/deskling/
 依赖只能朝里：`ui` 依赖 `behavior`，`behavior` 依赖 `characters` 和 `core`；
 反过来不行。`core` 连 PySide6 都不导入。剧情、节日表、共用的兜底台词都是数据，
 放在 `resources/` 里，读的时候永不抛异常：读不到就当没有，不影响启动。
+配饰登记表 `characters/accessories.py` 自己也是纯数据，可它所在的 `deskling.characters`
+包一导入就把角色的绘制代码、连着 PySide6 一起带进来，所以 `behavior/` 不在模块顶层
+导入它，只在函数里按需看它加载了没有（`festivals.drawable`）；隐私中心导出数据那条路
+不开窗口也能走通。
 
 ## 几个关键设计
 
@@ -199,6 +209,7 @@ sim 对外有两个出口，用途不同：
 | 说过的台词 | `behavior/respond.py` | 今天是哪天、今天它主动说过哪些句子 | 每一句主动说的话（同句一天一次） |
 | 记忆 | `behavior/memory.py` | 你说过的称呼、喜好、要做的事，什么时候记的、上次什么时候提起 | 你在对话里说了一句套得上固定句式的话 |
 | 春节的小东西 | `behavior/festivals.py` | 攒到的年货、拆到的红包、哪几天拜过年 | 过节时摸它、跨年那一刻 |
+| 打扮 | `behavior/sim.py`（`outfit`） | 主人在衣柜里给它挑的配饰：哪个位置戴哪一件 | 衣柜里点一下 |
 
 几条共同的规矩：
 
@@ -238,6 +249,9 @@ sim 对外有两个出口，用途不同：
 摸它、发呆、过节的那一刻问它——摸头时顺手拆红包、置办年货，年味期发呆多一个扫尘的
 小动作，跨年说一句、初一到初七每天拜年、初五蹦两下。右键菜单的「喂它吃年夜饭」
 「它的小口袋」也从这里取。设置的「节日彩蛋」关掉，以上全部返回「什么都没有」。
+身上这一身是两样合起来的：节日要它戴的（`accessories(now)`）加上主人在衣柜里挑的
+（`PetSim.outfit`），由配饰登记表的 `dress()` 合成，挤在同一个位置时节日优先。
+主人自己挑的不受「节日彩蛋」开关影响。
 内置表里春节那几天的日期是按 2027 年写的，换年要改日期。
 
 
@@ -261,26 +275,38 @@ Linux 是 `~/.config/deskling`。环境变量 `DESKLING_HOME` 可以指到别处
 
 ### 平台层
 
-应用代码里判断操作系统的地方只有 `core/paths.py` 的 `system()` 一处，其余全走十六个门面函数：
+应用代码里判断操作系统的地方只有 `core/paths.py` 的 `system()` 一处，其余全走十九个门面函数：
 `idle_seconds()`、`screen_locked()`、`screen_off()`、`pet_window_flags()`、`tune_window()`、
 `play_file()`、`play_file_looping()`、`stop_audio()`、`audio_loops_natively()`、
 `ui_font_family()`、`open_file()`、`autostart_supported()`、`autostart_enabled()`、
-`set_autostart()`、`reduce_motion_enabled()`、`preferred_language()`。每个做什么、
+`set_autostart()`、`reduce_motion_enabled()`、`preferred_language()`、`hotkey_supported()`、
+`hotkey_register()`、`hotkey_unregister()`。每个做什么、
 做不到时返回什么，见[扩展规范](EXTENSION.md)的「适配新系统」。
 门面保证永不抛异常，后端拿不到结果就返回「主人在场」「屏幕没锁、亮着」这样的安全值。
 某个平台做不了某件事，应该退化成功能缺失，而不是崩溃。
 `tests/test_platform.py` 里有测试守着两件事：别处不许再出现 `sys.platform`；
-每个后端都得把这十六个函数备齐。
+每个后端都得把这十九个函数备齐。
 
 ### 画面跟着屏幕走
 
 精灵图按屏幕的缩放比例渲染（`devicePixelRatio`），每个比例各有一份缓存；
 活动的范围取桌宠脚下那一块屏的可用区域，换了分辨率、拔了显示器，它会被挪回
-最近的屏幕里。窗口顶上那片雪、圣诞帽、红围巾、蝴蝶这些「环境小物」在
+最近的屏幕里。圣诞帽、红围巾、头顶的小灯笼是戴在身上的配饰：有哪些、戴在哪个位置、
+跟不跟着头动、每个角色怎么戴，都登记在 `characters/accessories.py`，`render/compose.py`
+的 `draw_pet` 照它把几件一起画上（同一个位置只留层级高的），没登记头顶的角色由渲染时
+量轮廓兜底。窗口顶上那片雪、蝴蝶这些「环境小物」在
 `render/accessories.py`，和角色怎么画互不相干；右上角的灯笼、左上角的福字和配角蜗牛
 是另外三个各管各的小窗口（`ui/decor_window.py`、`ui/npc_window.py`），都无边框、透明、
 置顶、鼠标点不到。界面动效的时长和曲线集中在 `render/motion.py`，系统开了
-「减弱动态效果」时只剩淡入淡出，灯笼不摆、光晕不呼吸。
+「减弱动态效果」时只剩淡入淡出，灯笼不摆、光晕不呼吸，桌宠也不压扁、眼珠不跟、耳朵不动。
+这个开关主窗口每 20 秒重新问一遍（`ui/upkeep.py` 的低频维护里），小窗口和设置窗口
+每次用到时现问，所以运行中改了它不用重启。
+
+收藏册、心意卡、衣柜、设置这些小窗要问「我在哪块屏幕上、能用多大」，一律走
+`ui/screens.py` 的 `screen_of`：按窗口的位置去查，不调用 `widget.screen()`。
+PySide6 6.10 里 `widget.screen()` 会顺手把屏幕的包装对象登记成这个窗口的「孩子」，
+小窗带着引用环、要等循环回收才清掉这层登记，先后顺序一对不上，屏幕对象就被当成
+小窗自己的内存一起释放，之后随便建个窗口都会段错误。`tests/test_screens.py` 守着这件事。
 
 ### 出错兜底
 
@@ -321,8 +347,14 @@ Linux 是 `~/.config/deskling`。环境变量 `DESKLING_HOME` 可以指到别处
   「亮屏没锁时算没锁」那一头只有测试里的对照。Windows 和 Linux 的实现没有在真机上
   验证过，Linux 干脆读不到锁屏。
 - macOS 上窗口透明的那一圈也会拦截点击。
-- Windows 的实现（开机自启、呼噜声的循环播放、音量）基本只过了 CI，没经过足够的真机
-  检验。呼噜声的循环播放只在 macOS 上试过；音量在 macOS 上试过，Linux 上只有
-  paplay、canberra-gtk-play、ffplay 这几个播放器吃这个参数；Linux 的几个播放器都没在
-  真实桌面上验证过。
+- Windows 的实现（开机自启、呼噜声的循环播放、音量、全局快捷键、「减弱动态效果」）
+  基本只过了 CI，没经过足够的真机检验。呼噜声的循环播放只在 macOS 上试过；音量在
+  macOS 上试过，Linux 上只有 paplay、canberra-gtk-play、ffplay 这几个播放器吃这个参数；
+  Linux 的几个播放器都没在真实桌面上验证过。
+- 全局快捷键只在 macOS 上试过登记、冲突、注销和派发到回调，真实的按键没有按过；
+  Linux 上不支持。
+- 「减弱动态效果」在 macOS 上只读到过「关着」这一头；开着的那一头和运行中切换，
+  只有替身的测试。Linux 没有这个开关，一律当没开。
+- 读屏软件没有实测过。能保证的只有：托盘图标的提示文字是它的名字，托盘菜单里每一项
+  都有文字（`tests/test_tray.py` 守着）；旁白和讲述人念出来是什么样、够不够用，还不知道。
 - 资源包只能是纯数据，没有可执行的插件接口，也没有在线的包市场。

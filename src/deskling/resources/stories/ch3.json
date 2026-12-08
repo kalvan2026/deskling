@@ -1,0 +1,239 @@
+{
+  "_说明": "第 3 章「回声」。三段都只在黄昏以后讲（trigger.hours 写的是一天里的哪段时间，不挂日历），一段隔一天。每段可以写 recap：这一段讲了什么的一句话——你没看完就跳过去了，下一段开讲前它先补这一句，不让你接不上。章末的 signal 是留着悬念的那几天它偶尔的小动作：只是朝屏幕左边听一听，不说话；看过以 until 开头的片段（下一章）就停。每句台词不超过 14 个字，选项选哪个都没有惩罚。",
+  "id": "ch3",
+  "title": {
+    "zh": "回声",
+    "en": "Echoes"
+  },
+  "signal": {
+    "after": "ch3_secret",
+    "until": "ch4",
+    "hours": "17:00-20:00"
+  },
+  "beats": [
+    {
+      "id": "ch3_left",
+      "title": {
+        "zh": "左边有动静",
+        "en": "Something on the left"
+      },
+      "recap": {
+        "zh": "前几天黄昏，我总往左边看",
+        "en": "At dusk I kept looking left"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_days": 2,
+        "gap_days": 1,
+        "hours": "16:00-21:00"
+      },
+      "scene": [
+        {
+          "do": "walk_left",
+          "distance": 40,
+          "say": {
+            "zh": "这时候的光最好",
+            "en": "The light is best right now"
+          }
+        },
+        {
+          "do": "look_left",
+          "hold": 5.0,
+          "say": {
+            "zh": "你听，左边……",
+            "en": "Listen. To the left…"
+          }
+        },
+        {
+          "do": "listen",
+          "hold": 5.0,
+          "say": {
+            "zh": "好像有人在喊",
+            "en": "Someone seems to be calling"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "算了，大概是风",
+            "en": "Never mind. Probably the wind"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch3_name",
+      "title": {
+        "zh": "陌生的名字",
+        "en": "A name I don't know"
+      },
+      "recap": {
+        "zh": "有人喊了个名字，叫阿回",
+        "en": "Someone called a name: A-Hui"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_days": 2,
+        "gap_days": 1,
+        "hours": "16:00-21:00"
+      },
+      "scene": [
+        {
+          "do": "look_left",
+          "say": {
+            "zh": "又来了，那个声音",
+            "en": "There it is again. That voice"
+          }
+        },
+        {
+          "do": "listen",
+          "hold": 5.0
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "这回我听清了",
+            "en": "This time I heard it clearly"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "「阿回——」是在喊阿回",
+            "en": "\"A-Hui…\" They're calling A-Hui"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "这个名字，你听过吗？",
+            "en": "Have you heard that name before?"
+          },
+          "choices": [
+            {
+              "id": "no",
+              "label": {
+                "zh": "没听过",
+                "en": "Never"
+              },
+              "flag": "ch3_unknown",
+              "reply": {
+                "zh": "我也是头一回听",
+                "en": "Me neither, first time"
+              }
+            },
+            {
+              "id": "yes",
+              "label": {
+                "zh": "好像听过",
+                "en": "Sounds familiar"
+              },
+              "flag": "ch3_familiar",
+              "reply": {
+                "zh": "那你比我记得多",
+                "en": "Then you remember more than me"
+              }
+            }
+          ]
+        },
+        {
+          "do": "look_left",
+          "say": {
+            "zh": "明天这个点，再听一回",
+            "en": "Same time tomorrow, let's listen again"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch3_secret",
+      "title": {
+        "zh": "到嘴边的话",
+        "en": "On the tip of my tongue"
+      },
+      "recap": {
+        "zh": "我想起了那个名字，却没说",
+        "en": "I remembered the name, and said nothing"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_days": 2,
+        "gap_days": 1,
+        "hours": "16:00-21:00",
+        "min_level": 2
+      },
+      "scene": [
+        {
+          "do": "look_left",
+          "say": {
+            "zh": "那个名字，我想起来了",
+            "en": "I remember that name now"
+          }
+        },
+        {
+          "do": "idle",
+          "hold": 4.0
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "我……",
+            "en": "I…"
+          },
+          "choices": [
+            {
+              "id": "ask",
+              "label": {
+                "zh": "你想说什么？",
+                "en": "What is it?"
+              },
+              "flag": "ch3_asked",
+              "reply": {
+                "zh": "到嘴边又忘了",
+                "en": "Gone again, right on my tongue"
+              }
+            },
+            {
+              "id": "wait",
+              "label": {
+                "zh": "等你想说再说",
+                "en": "Tell me when you're ready"
+              },
+              "flag": "ch3_waited",
+              "reply": {
+                "zh": "嗯，我记着这事",
+                "en": "Okay. I'll remember"
+              }
+            }
+          ]
+        },
+        {
+          "do": "nod",
+          "say": {
+            "zh": "等我想好了，第一个告诉你",
+            "en": "When I'm ready, you'll be the first"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "风停了，回去站岗",
+            "en": "Wind's stopped. Back to my post"
+          }
+        }
+      ]
+    }
+  ]
+}

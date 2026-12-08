@@ -27,6 +27,12 @@ BUBBLE_POP_SCALE = 0.88  # 刚出现时只有这么大，长到 1.0
 BUBBLE_RISE_PX = 6.0  # 从头顶往上长这么多像素
 BUBBLE_FADE_MIN = 0.25  # 淡入的起点（从 0 开始会像闪一下）
 
+# 梦泡（它睡着时头顶偶尔冒出来的那一朵小云）：比说话的气泡慢一些——它是飘出来的，不是蹦出来的
+DREAM_IN_SEC = 0.5  # 冒出来
+DREAM_OUT_SEC = 0.7  # 散掉
+DREAM_POP_SCALE = 0.86  # 刚出现时只有这么大
+DREAM_FADE_MIN = 0.15  # 淡入的起点
+
 LAND_SEC = 0.22  # 落地的挤压回弹：220 毫秒
 LAND_SQUASH = 0.16  # 最多压扁这么多
 
@@ -94,6 +100,24 @@ def bubble_transform(
     return (1.0, 1.0, 0.0)
 
 
+def dream_transform(elapsed: float, remaining: float, *, reduced_motion: bool = False):
+    """梦泡此刻的 (不透明度, 缩放)，以它自己的中心为基准缩放。
+
+    ``elapsed`` 是它冒出来多久了，``remaining`` 是还有多久散掉。稳定展示期间
+    精确返回 (1.0, 1.0)——和没有动画时画的完全是同一张图。
+    ``reduced_motion`` 时不缩放，只淡入淡出（看不出「长出来」的那一下）。
+    """
+    if 0.0 <= elapsed < DREAM_IN_SEC:
+        p = cubic_bezier_ease(elapsed / DREAM_IN_SEC)
+        scale = 1.0 if reduced_motion else DREAM_POP_SCALE + (1.0 - DREAM_POP_SCALE) * p
+        return DREAM_FADE_MIN + (1.0 - DREAM_FADE_MIN) * p, scale
+    if 0.0 <= remaining < DREAM_OUT_SEC:
+        p = cubic_bezier_ease(remaining / DREAM_OUT_SEC)
+        scale = 1.0 if reduced_motion else DREAM_POP_SCALE + (1.0 - DREAM_POP_SCALE) * p
+        return p, scale
+    return 1.0, 1.0
+
+
 def land_squash(elapsed: float, *, reduced_motion: bool = False) -> Tuple[float, float]:
     """落地：先压扁变宽，再拉长回弹，最后停回原样。返回 (横向缩放, 纵向缩放)。"""
     if reduced_motion or elapsed < 0.0 or elapsed >= LAND_SEC:
@@ -102,6 +126,12 @@ def land_squash(elapsed: float, *, reduced_motion: bool = False) -> Tuple[float,
     wave = math.sin(t * math.pi * 1.5) * (1.0 - t) ** 1.5  # 一压一弹，幅度越到后面越小
     sx, sy = 1.0 + LAND_SQUASH * wave, 1.0 - LAND_SQUASH * wave
     return (round(sx, 4), round(sy, 4))
+
+
+def press_squash(elapsed: float, *, reduced_motion: bool = False) -> Tuple[float, float]:
+    """被点了一下：轻轻压扁再弹回来，幅度是落地的一半。像被手指按了一下。"""
+    sx, sy = land_squash(elapsed, reduced_motion=reduced_motion)
+    return (round(1.0 + (sx - 1.0) * 0.5, 4), round(1.0 + (sy - 1.0) * 0.5, 4))
 
 
 def jump_crouch(elapsed: float, *, reduced_motion: bool = False) -> Tuple[float, float]:
@@ -124,3 +154,27 @@ def settle_pop(elapsed: float, *, reduced_motion: bool = False) -> Tuple[float, 
 def combine_scale(a: Tuple[float, float], b: Tuple[float, float]) -> Tuple[float, float]:
     """两段缩放同时进行时乘在一起（比如落地回弹还没完又换了状态）。"""
     return (round(a[0] * b[0], 4), round(a[1] * b[1], 4))
+
+
+FOOD_FLIGHT_SEC = 0.6  # 一口吃的从菜单飞到它嘴边：大约这么久（远近还会再调）
+FOOD_ARC_MIN_PX = 24.0  # 飞行弧线最高点至少比两端连线路这么多
+FOOD_ARC_MAX_PX = 120.0
+FOOD_ARC_RATIO = 0.35  # 路程越长弧线越高，最多到 FOOD_ARC_MAX_PX
+
+
+def food_flight_sec(distance: float) -> float:
+    """一口吃的飞 ``distance`` 像素要多久：近处不着急，远处也不慢吞吞。"""
+    return round(min(0.9, max(0.4, FOOD_FLIGHT_SEC * distance / 320.0)), 3)
+
+
+def food_arc(start: Tuple[float, float], end: Tuple[float, float], t: float) -> Tuple[float, float]:
+    """一口吃的在飞行途中 ``t``（0 出手、1 到嘴边）那一刻的位置：一条抛物线。
+    抛物线的顶点比两端连线高出的那一段，只看路程远近，和朝哪边飞无关。"""
+    t = min(1.0, max(0.0, t))
+    x0, y0 = start
+    x1, y1 = end
+    dist = math.hypot(x1 - x0, y1 - y0)
+    rise = min(FOOD_ARC_MAX_PX, max(FOOD_ARC_MIN_PX, dist * FOOD_ARC_RATIO))
+    x = x0 + (x1 - x0) * t
+    y = y0 + (y1 - y0) * t - rise * 4.0 * t * (1.0 - t)
+    return (x, y)

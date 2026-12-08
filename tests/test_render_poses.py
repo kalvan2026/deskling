@@ -1,5 +1,8 @@
 """新姿势（看书 / 点头 / 拥抱 / 打哈欠 / 扫尘）、手持道具和红围巾。
 
+再往后加的五个（侧耳听 / 抖耳朵 / 叼东西 / 吃东西 / 摇头）和两个新的姿态键
+（ear / munch）在 tests/test_render_new_poses.py，这里只守着它们排在 STATES 末尾。
+
 这里不存像素的黄金快照：换一台机器、换一个 Qt 版本，抗锯齿的边缘就会差几个
 像素，硬比整张图在哪儿都会红。所以断言分两类，都不依赖平台：
 
@@ -33,6 +36,8 @@ from deskling.render.poses import POSES, STATES
 from deskling.render.sprites import SCALE, render_frame
 
 NEW = ("read", "nod", "hug", "yawn", "sweep")
+# 接在 NEW 后面的一批。断言在 tests/test_render_new_poses.py
+LATEST = ("listen", "ear_wiggle", "fetch", "eat", "shake")
 
 # 姿态表里的基础键。新加的可选键（gaze / head_dy / head_rot / gape / reach /
 # prop / prop_rot）老姿势一个都不带。
@@ -44,7 +49,13 @@ OLD_POSE_FINGERPRINT = "29c0932830b28bda5afd3fda96d01b98e04f3cb249b0c062d93059a6
 
 # 眼睛、鼻子、嘴和腮红所在的画面坐标范围 (x0, y0, x1, y1)。围巾不许挡到这里面。
 # 围巾带的两头塞在下巴两侧、腮红底下，所以范围的下边贴着嘴下面
-FACE_WINDOWS = {"cat": (74, 36, 107, 66), "duck": (79, 6, 134, 47)}
+FACE_WINDOWS = {
+    "cat": (74, 36, 107, 66),
+    "duck": (79, 6, 134, 47),
+    # 企鹅：喙、眼睛和腮红。下边贴着腮红下缘——再往下就是围巾带右端的圆头（喙的正下方），
+    # 垂下的一截在腮红左下方，都不进这个框
+    "penguin": (84, 22, 130, 44),
+}
 
 
 def pose_fingerprint(states):
@@ -164,9 +175,9 @@ def _painted(draw):
 def test_new_states_are_appended_after_the_old_ones():
     from deskling.render.poses import NEW_STATES, OLD_STATES
 
-    assert NEW_STATES == NEW
+    assert NEW_STATES == NEW + LATEST
     assert STATES[: len(OLD_STATES)] == OLD_STATES
-    assert STATES[len(OLD_STATES) :] == NEW
+    assert STATES[len(OLD_STATES) :] == NEW + LATEST
     assert len(set(STATES)) == len(STATES)
 
 
@@ -229,7 +240,7 @@ def test_old_poses_never_draw_a_prop(qapp, monkeypatch):
     real = compose.draw_prop
     monkeypatch.setattr(compose, "draw_prop", lambda *a: calls.append(a[1]) or real(*a))
     for state in OLD_STATES:
-        for cid in ("cat", "duck"):
+        for cid in ("cat", "duck", "penguin"):
             for vid in ("m", "f"):
                 render(cid, vid, state)
     assert calls == []
@@ -248,7 +259,7 @@ def test_prop_poses_draw_their_prop_once_per_frame(qapp, monkeypatch):
 
 
 def test_an_unknown_prop_draws_nothing(qapp):
-    for cid, vid in (("cat", "m"), ("duck", "f")):
+    for cid, vid in (("cat", "m"), ("duck", "f"), ("penguin", "m")):
         plain = render(cid, vid, "idle", 0)
         assert render(cid, vid, "idle", 0, prop="lightsaber").toImage() == plain.toImage()
         assert render(cid, vid, "idle", 0, prop="").toImage() == plain.toImage()
@@ -266,7 +277,7 @@ def test_draw_prop_rejects_unknown_names(qapp):
 
 def test_props_are_outlined_in_the_characters_own_color(qapp):
     floor = canvas_rect((88, 84, 132, 108))  # 书所在的那块地
-    for cid in ("cat", "duck"):
+    for cid in ("cat", "duck", "penguin"):
         for v in get(cid).variants:
             assert count_in(rows(render(cid, v.id, "read", 0)), rgba(v.palette["out"]), floor) >= 20
 
@@ -303,7 +314,7 @@ def test_optional_keys_set_to_zero_leave_old_poses_untouched(qapp, cid, vid, sta
 
 def test_reach_only_applies_while_standing(qapp):
     for state, i in (("walk", 3), ("dance", 2), ("held", 1), ("fall", 0)):
-        for cid in ("cat", "duck"):
+        for cid in ("cat", "duck", "penguin"):
             plain = render(cid, "m", state, i)
             assert render(cid, "m", state, i, reach=1.0).toImage() == plain.toImage()
 
@@ -324,9 +335,11 @@ def test_template_characters_keep_up_with_the_new_poses(qapp):
     sitting = render_frame(blob, "m", POSES["read"][0])
     standing = render_frame(blob, "m", dict(POSES["read"][0], lstyle="stand"))
     assert sitting.toImage() == standing.toImage()
-    # 团子没登记脖子在哪儿：围巾戴不上，画出来的和不戴一样
+    # 团子没登记脖子在哪儿：围巾照量出来的轮廓兜底戴上（见 render/compose.py 的 _shape），
+    # 和不戴不一样，也没贴到画布边上去
     scarf = render_frame(blob, "m", POSES["idle"][0], accessory="red_scarf")
-    assert scarf.toImage() == idle.toImage()
+    assert scarf.toImage() != idle.toImage()
+    _assert_clear_edges(rows(scarf), "blob +red_scarf")
 
 
 # ---------------------------------------------------------------- 画出来是什么样
@@ -360,7 +373,17 @@ def test_new_pose_frames_stay_inside_the_canvas(qapp):
                         _assert_clear_edges(rows(pm), what)
 
 
-@pytest.mark.parametrize("cid,vid", [("cat", "m"), ("cat", "f"), ("duck", "m"), ("duck", "f")])
+@pytest.mark.parametrize(
+    "cid,vid",
+    [
+        ("cat", "m"),
+        ("cat", "f"),
+        ("duck", "m"),
+        ("duck", "f"),
+        ("penguin", "m"),
+        ("penguin", "f"),
+    ],
+)
 def test_hug_reaches_the_front_paws_forward(qapp, cid, vid):
     x0, y0, x1, y1 = canvas_rect((0, 76, 160, 92))  # 前爪这一带
     idle = rightmost_opaque(rows(render(cid, vid, "idle", 0)), y0, y1)
@@ -385,7 +408,7 @@ def test_yawn_opens_the_mouth(qapp):
 def test_read_has_an_open_book_on_the_ground(qapp):
     floor = canvas_rect((88, 84, 132, 108))
     page = rgba((255, 253, 248))
-    for cid in ("cat", "duck"):
+    for cid in ("cat", "duck", "penguin"):
         assert count_in(rows(render(cid, "m", "idle", 0)), page, floor) == 0
         for i in range(len(POSES["read"])):
             assert count_in(rows(render(cid, "m", "read", i)), page, floor) >= 100, (cid, i)
@@ -407,14 +430,24 @@ def newly_filled(a, b, rect, alpha=200):
     )
 
 
-@pytest.mark.parametrize("cid,vid", [("cat", "m"), ("cat", "f"), ("duck", "m"), ("duck", "f")])
+@pytest.mark.parametrize(
+    "cid,vid",
+    [
+        ("cat", "m"),
+        ("cat", "f"),
+        ("duck", "m"),
+        ("duck", "f"),
+        ("penguin", "m"),
+        ("penguin", "f"),
+    ],
+)
 def test_reading_is_done_sitting(qapp, cid, vid):
     """看书是坐着的：和同一帧改成站着（腿型 stand）比，后半截身子落到了地上。"""
     rump = canvas_rect(RUMP_REGION)
     for i in range(len(POSES["read"])):
         sitting = rows(render(cid, vid, "read", i))
         standing = rows(render(cid, vid, "read", i, lstyle="stand"))
-        # 实测猫 490 上下、鸭 250 上下；身子没动的话是 0
+        # 实测猫 490 上下、鸭 250 上下、企鹅 350 到 480；身子没动的话是 0
         filled = newly_filled(sitting, standing, rump)
         assert filled >= 50 * SCALE * SCALE, (cid, vid, i, filled)
 
@@ -439,7 +472,7 @@ def test_sweep_swings_the_broom_back_and_forth(qapp):
 HAT_RED = rgba((228, 86, 86))
 
 
-@pytest.mark.parametrize("cid", ["cat", "duck"])
+@pytest.mark.parametrize("cid", ["cat", "duck", "penguin"])
 def test_santa_hat_follows_the_head(qapp, cid):
     idle = centroid(rows(render(cid, "m", "idle", 0, accessory="santa_hat")), HAT_RED)
     nod = centroid(rows(render(cid, "m", "nod", 2, accessory="santa_hat")), HAT_RED)
@@ -493,7 +526,7 @@ def test_without_a_head_pivot_the_hat_only_moves_up_and_down(qapp):
 def test_scarf_is_drawn_only_where_a_neck_is_registered(qapp):
     from deskling.render.accessories import draw_accessory
 
-    for anchor in ((88.0, 15.0), (90.0, 9.0)):  # 猫、鸭登记的头顶
+    for anchor in ((88.0, 15.0), (90.0, 9.0), (89.0, 14.0)):  # 猫、鸭、企鹅登记的头顶
         ok, img = _painted(lambda p, a=anchor: draw_accessory(p, "red_scarf", a[0], a[1]))
         assert ok and opaque_pixels(img) > 100, anchor
     ok, img = _painted(lambda p: draw_accessory(p, "red_scarf", 70.0, 20.0))
@@ -517,27 +550,41 @@ def test_scarf_does_not_cover_the_face(qapp):
 
 
 def test_sheet_lists_the_new_poses_and_the_scarf(qapp):
-    from deskling.render.sheet import sheet_cells
+    from deskling.render.sheet import PREVIEW_OUTFIT, sheet_cells
     from deskling.render.sprites import SpriteBank
 
     class FakeBank:
-        def frames(self, cid, vid, state, flipped=False, accessory=None):
-            return [QPixmap(4, 4)] * 6
+        def __init__(self):
+            self.gaze_outfits = []  # 画眼神帧的时候身上穿着什么
+
+        def frames(self, cid, vid, state, flipped=False, accessory=None, accessories=None):
+            return [QPixmap(4, 4)] * 20  # 够长：要看的那几帧排在十几帧以后
 
         def gaze_frame(self, *args, **kwargs):
-            return None
+            self.gaze_outfits.append(kwargs.get("accessories"))
+            return QPixmap(4, 4)
 
-    labels = [label for label, _ in sheet_cells(FakeBank())]
-    for cid in ("cat", "duck"):
+    fake = FakeBank()
+    labels = [label for label, _ in sheet_cells(fake)]
+    for cid in ("cat", "duck", "penguin"):
         for vid in ("m", "f"):
             for state in NEW:
                 assert f"{cid}:{vid} {state} #0" in labels
             assert f"{cid}:{vid} idle +red_scarf #0" in labels
             assert f"{cid}:{vid} idle +red_scarf #1" in labels
             assert f"{cid}:{vid} idle +red_scarf #2" not in labels
+            assert f"{cid}:{vid} idle +santa_hat +red_scarf" in labels, "一起戴的每个形态都看"
         for state, i in (("yawn", 3), ("nod", 2), ("read", 0), ("hug", 1), ("sweep", 2)):
             assert f"{cid}:m {state} #{i} +red_scarf" in labels
             assert f"{cid}:f {state} #{i} +red_scarf" not in labels
+        for state, i in (("fetch", 12), ("listen", 5), ("yawn", 3)):
+            assert f"{cid}:m {state} #{i} +hat +scarf" in labels, (
+                "头低到地上、歪到一边、仰起来：帽子跟到底，围巾只跟一部分，得看一眼挤没挤到一起"
+            )
+            assert f"{cid}:f {state} #{i} +hat +scarf" not in labels
+        assert f"{cid}:m gaze +hat +scarf" in labels, "看向鼠标的时候两件都还在"
+    worn = [outfit for outfit in fake.gaze_outfits if outfit]  # 不戴配饰的那一批不算
+    assert worn == [PREVIEW_OUTFIT] * 3, "眼神帧是戴着帽子和围巾画的"
     # 真渲染：精灵图缓存认得这条围巾，戴上的帧和不戴的不一样
     bank = SpriteBank.build([get("cat")], dpr=1.0)
     plain = bank.frames("cat", "m", "idle")[0].toImage()

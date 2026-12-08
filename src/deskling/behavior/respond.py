@@ -383,6 +383,13 @@ class ResponsePolicy:
     def to_dict(self) -> Dict[str, object]:
         return {"seen_day": self._seen_day, "seen_lines": sorted(self._seen_lines)}
 
+    def forget_spoken(self) -> None:
+        """隐私中心里删了「今天说过哪些话」：内存里的这一份跟着清掉。
+        专注、番茄钟是此刻的状态、不是记录，不动。"""
+        self._spoken.clear()
+        self._seen_lines.clear()
+        self._seen_day = ""
+
     def load_dict(self, data: Optional[Mapping]) -> None:
         if not isinstance(data, Mapping):
             return

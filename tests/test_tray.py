@@ -1,7 +1,10 @@
 """托盘图标和右键菜单：菜单跟着当前状态变，点菜单项能调到对应的动作。"""
 
-from PySide6.QtWidgets import QMenu, QSystemTrayIcon
+from types import SimpleNamespace
 
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+
+from deskling import APP_NAME
 from deskling.ui import tray as tray_module
 from deskling.ui.menu import PetMenuBuilder
 from deskling.ui.tray import SCALE, SIZES, TrayIcon, make_icon
@@ -112,6 +115,12 @@ def build_tray(state):
         extra.update(
             toggle_festivals=record("festivals"), festivals_enabled=lambda: state["festivals"]
         )
+    if "foods" in state:
+        extra.update(feed_items=lambda: list(state["foods"]), feed=record("feed"))
+    if "extras" in state:
+        extra["extras"] = lambda: [
+            (emoji, text, record(name)) for emoji, text, name in state["extras"]
+        ]
     tray = TrayIcon(
         is_hidden=lambda: state["hidden"],
         set_hidden=record("hidden"),
@@ -226,6 +235,56 @@ def test_the_tray_menu_can_also_start_things(qapp):
     menu["节日模式"].trigger()  # 没勾的被点一下 → 开
     menu["开始番茄钟"].trigger()
     assert calls == [("focus", False), ("festivals", True), ("pomodoro",)]
+
+
+# ---------------------------------------------------------------- 托盘里的喂它吃点东西 / 此刻才有的几样
+def test_the_tray_offers_food_and_whatever_the_moment_brings(qapp):
+    """桌宠藏着的时候右键不了它：想喂它一口、看它的收藏册，只能从托盘走。"""
+    state = full_state(
+        foods=[("fish", "一条鱼", "🐟"), ("dumpling", "一盘饺子")],
+        extras=[("🏮", "猜灯谜", "riddle"), ("📖", "它的收藏册", "book")],
+    )
+    tray, calls = build_tray(state)
+    tray._rebuild_menu()
+    assert list(items(tray)) == [
+        "先藏一会儿",
+        "和它说话",
+        "叫声",
+        "专注模式",
+        "开始番茄钟",
+        "节日模式",
+        "喂它吃点东西",
+        "猜灯谜",
+        "它的收藏册",
+        "设置…",
+        "退出",
+    ]
+    dinner = next(sub for sub in tray._menu.findChildren(QMenu) if sub.title() == "喂它吃点东西")
+    assert [action.text() for action in dinner.actions()] == ["一条鱼", "一盘饺子"]
+    assert not dinner.actions()[0].icon().isNull()
+    dinner.actions()[0].trigger()
+    items(tray)["它的收藏册"].trigger()
+    assert calls == [("feed", "fish", "🐟"), ("book",)]
+
+
+def test_the_tray_asks_again_every_time_the_menu_opens(qapp):
+    """吃的和此刻才有的几样都是弹出那一刻现问的：饭点过了、节过完了，就都不出了。"""
+    state = full_state(foods=[("fish", "一条鱼")], extras=[("🏮", "猜灯谜", "riddle")])
+    tray, _calls = build_tray(state)
+    tray._rebuild_menu()
+    assert "喂它吃点东西" in items(tray) and "猜灯谜" in items(tray)
+    state.update(foods=[], extras=[])
+    tray._rebuild_menu()
+    assert list(items(tray)) == [
+        "先藏一会儿",
+        "和它说话",
+        "叫声",
+        "专注模式",
+        "开始番茄钟",
+        "节日模式",
+        "设置…",
+        "退出",
+    ]
 
 
 def test_tray_setters_are_harmless_when_nothing_is_wired(qapp):
@@ -384,9 +443,9 @@ def test_focus_icon_differs_from_the_plain_one_in_every_size(qapp):
 def test_focus_badge_sits_in_the_bottom_left_corner(qapp):
     """角标压在头像左下角：那一小块被改动了，其余三个角的原样没动。
 
-    左下角是看了两只内置角色定的：右上角有耳朵，右下角压着鸭子的嘴，左上是蝴蝶结。
+    左下角是看了内置角色定的：右上角有耳朵，右下角压着鸭子的嘴，左上是蝴蝶结。
     """
-    for character in ("cat", "duck"):
+    for character in ("cat", "duck", "penguin"):
         plain = make_icon(True, character, "f").pixmap(44).toImage()
         focused = make_icon(True, character, "f", focus=True).pixmap(44).toImage()
         assert plain.size() == focused.size()
@@ -509,3 +568,132 @@ def test_every_menu_item_carries_an_icon(qapp):
     role_menu = menu.findChildren(QMenu)[0]
     for sub in role_menu.actions():
         assert not sub.icon().isNull(), f"角色子菜单项缺图标: {sub.text()}"
+
+
+# ---------------------------------------------------------------- 到这块屏幕来
+def test_come_to_this_screen_is_a_plain_item_on_a_single_screen(qapp):
+    """只有一块屏：点了它就到鼠标的正下方，用不着挑。菜单调用它的时候不带参数。"""
+    from deskling.characters import get
+
+    got = []
+    menu = builder(come_here=lambda *args: got.append(args)).build(None, get("cat"), "f", False)
+    assert "到这块屏幕来" not in [sub.title() for sub in menu.findChildren(QMenu)]
+    menu_texts(menu).index("到这块屏幕来")
+    [action for action in menu.actions() if action.text() == "到这块屏幕来"][0].trigger()
+    assert got == [()]
+
+
+def test_come_to_this_screen_names_each_screen_when_there_are_several(qapp, monkeypatch):
+    """点菜单项的时候鼠标只能在本屏，「去鼠标那块屏」在另一块屏上点不到。所以两块屏以上
+    它是个子菜单，每块屏各一项，点名去哪一块。菜单是每次右键现搭的：拔了显示器再右键，
+    列出来的就是现在接着的。"""
+    from deskling.characters import get
+    from deskling.ui import screens as screens_module
+
+    primary = QApplication.primaryScreen()
+    external = SimpleNamespace(name="DELL U2723QE")
+    plugged = [primary, external]
+    monkeypatch.setattr(screens_module, "screens", lambda: list(plugged))
+    got = []
+    named = []
+    menu = builder(come_here=lambda *args: got.append(args), go_to_screen=named.append).build(
+        None, get("cat"), "f", False
+    )
+    come = next(sub for sub in menu.findChildren(QMenu) if sub.title() == "到这块屏幕来")
+    items = come.actions()
+    # 离屏平台这块屏没有名字，所以是「屏幕 1」
+    assert [action.text() for action in items] == ["屏幕 1", "2. DELL U2723QE"]
+    assert all(not action.icon().isNull() for action in items), "子菜单项也要有图标"
+    items[1].trigger()
+    items[0].trigger()
+    assert named == [external, primary], "点名去哪块屏，交给 go_to_screen"
+    assert got == [], "子菜单里的项不走「到鼠标旁边」"
+
+    plugged.pop()
+    menu = builder(come_here=lambda *args: got.append(args), go_to_screen=named.append).build(
+        None, get("cat"), "f", False
+    )
+    assert "到这块屏幕来" not in [sub.title() for sub in menu.findChildren(QMenu)]
+    menu_texts(menu).index("到这块屏幕来")
+    [action for action in menu.actions() if action.text() == "到这块屏幕来"][0].trigger()
+    assert got == [()], "只剩一块屏了，回到普通的一项"
+
+
+def test_no_screen_submenu_when_nobody_can_take_a_named_screen(qapp, monkeypatch):
+    """接了两块屏，但接菜单的人只会「到鼠标旁边」、没给 ``go_to_screen``：那还是普通的
+    一项。不摆一个点了没人接的子菜单。"""
+    from deskling.characters import get
+    from deskling.ui import screens as screens_module
+
+    plugged = [QApplication.primaryScreen(), SimpleNamespace(name="DELL U2723QE")]
+    monkeypatch.setattr(screens_module, "screens", lambda: list(plugged))
+    got = []
+    menu = builder(come_here=lambda *args: got.append(args)).build(None, get("cat"), "f", False)
+    assert "到这块屏幕来" not in [sub.title() for sub in menu.findChildren(QMenu)]
+    menu_texts(menu).index("到这块屏幕来")
+    [action for action in menu.actions() if action.text() == "到这块屏幕来"][0].trigger()
+    assert got == [()]
+
+
+# ---------------------------------------------------------------- 读屏软件
+def every_item(menu) -> list:
+    """菜单里的每一项，连子菜单里的也算；分隔线不要（读屏软件不念它们）。"""
+    out = []
+    for action in menu.actions():
+        if action.isSeparator():
+            continue
+        out.append(action)
+        if action.menu() is not None:
+            out.extend(every_item(action.menu()))
+    return out
+
+
+def test_every_tray_item_is_named_for_a_screen_reader(qapp):
+    """托盘是只靠图标的：桌宠藏着的时候，能做的事全在这个菜单里。
+    读屏软件念的是菜单项的文字，所以图标再明白也不算数——只有 emoji 没有字的菜单项，它念不出来。"""
+    tray, _calls = build_tray(
+        full_state(
+            hidden=True,
+            muted=True,
+            focus=True,
+            pomodoro=True,
+            remaining=1505,
+            festivals=False,
+            foods=[("fish", "一条鱼", "🐟"), ("dumpling", "一盘饺子")],
+            extras=[("🏮", "猜灯谜", "riddle"), ("📖", "它的收藏册", "book")],
+        )
+    )
+    tray.set_update_available("9.9.9", "https://example.invalid/v9.9.9")
+    tray._rebuild_menu()
+    named = [action.text() for action in every_item(tray._menu)]
+    assert all(text.strip() for text in named), f"有的菜单项没有文字: {named}"
+    assert "一条鱼" in named and "一盘饺子" in named and "9.9.9" in "".join(named), (
+        "子菜单里的和新版本那一行也要有字"
+    )
+    # 能勾的三项：勾没勾，读屏软件也说得出
+    for text in ("叫声", "专注模式", "节日模式"):
+        assert items(tray)[text].isCheckable(), f"「{text}」该是个能勾的"
+
+
+def test_the_tray_icon_itself_has_a_name(qapp):
+    """图标自己：读屏软件走到菜单栏上的它，念的是提示语。"""
+    state = dict(hidden=False, muted=False)
+    tray, _calls = build_tray(state)
+    assert tray.toolTip() == APP_NAME
+    tray.set_update_available("9.9.9", "https://example.invalid/v9.9.9")  # 提示语别被别的挤掉
+    tray._rebuild_menu()
+    assert tray.toolTip() == APP_NAME
+
+
+def test_the_tray_menu_reads_english_too(qapp):
+    from deskling.core import i18n
+
+    state = full_state(foods=[("fish", "一条鱼")], extras=[("🏮", "猜灯谜", "riddle")])
+    tray, _calls = build_tray(state)
+    i18n.set_language("en")
+    try:
+        tray._rebuild_menu()
+        named = [action.text() for action in every_item(tray._menu)]
+        assert all(text.strip() for text in named), f"换了语言，有的菜单项没有文字: {named}"
+    finally:
+        i18n.set_language("zh")

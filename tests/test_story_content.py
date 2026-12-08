@@ -1,5 +1,5 @@
-"""第 2 章「来信」和春节篇的内容验收：几段、几句、选了之后记不记得、纪念物、叙事红线，
-以及剧情校验器（scripts/story_check.py）查得出常见的错误。
+"""第 2 章「来信」、第 3 章「回声」和春节篇的内容验收：几段、几句、选了之后记不记得、
+纪念物、叙事红线，以及剧情校验器（scripts/story_check.py）查得出常见的错误。
 
 内容写在 resources/stories/*.json 里；这里既按文件查，也真的放一遍看它说了什么。
 """
@@ -156,7 +156,7 @@ def _assert_short(beat, spoken: int) -> None:
 
 def test_every_builtin_story_passes_strict_validation():
     files = sorted(STORY_DIR.glob("*.json"))
-    assert len(files) == 3
+    assert [path.name for path in files] == ["ch1.json", "ch2.json", "ch3.json", "spring.json"]
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert story_check.validate_story(data, strict=True) == [], path.name

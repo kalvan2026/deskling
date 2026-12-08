@@ -10,22 +10,28 @@ emoji 一律画成图标放进菜单的图标列（见 ``ui/icons.py``），文�
 
 from typing import Callable, List, Optional, Sequence, Tuple
 
-from PySide6.QtGui import QAction, QActionGroup, QIcon
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QScreen
 from PySide6.QtWidgets import QMenu, QWidget
 
 from deskling.characters import registered
 from deskling.characters.base import Character
 from deskling.core import i18n
 from deskling.ui import icons
+from deskling.ui import screens as screen_tools
 
 _SOUND_ICONS = {"on": "🔊", "off": "🔇"}
 
-# 陪伴卡后面那一组：专注模式、番茄钟、节日模式、年夜饭、小口袋。接了哪个回调就出哪一项
+# 陪伴卡后面那一组：专注模式、番茄钟、节日模式、喂它吃点东西、此刻才有的几样、小口袋。
+# 接了哪个回调就出哪一项
 _FOCUS_ICON = "📖"  # 专注时它去角落看书：图标和托盘角标是同一本小书
 _POMODORO_ICON = "🍅"
 _FESTIVALS_ICON = "🎉"
 _FEED_ICON = "🥟"
+_FEED_FALLBACK_ICON = "🍽️"  # 吃的没带图标时，摆在它前面的那个小盘子
 _POCKET_ICON = "🎒"
+_WARDROBE_ICON = "🎩"  # 给它打扮：衣柜
+
+ExtraItem = Tuple[str, str, Callable[[], None]]
 
 
 def mmss(seconds) -> str:
@@ -42,6 +48,49 @@ def pomodoro_text(prefix: str, active: bool, remaining: int) -> str:
     if not active:
         return i18n.tr(f"{prefix}_pomodoro_start")
     return i18n.tr(f"{prefix}_pomodoro_stop", left=mmss(remaining))
+
+
+def feed_menu(
+    parent: QMenu,
+    items: Optional[Sequence[Sequence[str]]],
+    feed: Optional[Callable[..., None]],
+) -> Optional[QMenu]:
+    """「喂它吃点东西」的子菜单：此刻能喂的每一样，点一下就喂一口。右键菜单和托盘共用。
+
+    ``items`` 是 [(吃的 id, 名字), ...]，第三项可以是图标（飞过去的就是它）。
+    点哪一样就 ``feed(id)``；带了图标的，是 ``feed(id, 图标)``。
+    列表是空的、或者没接 ``feed``，就不出这一项。
+    """
+    foods = [tuple(item) for item in (items or ()) if item and len(item) >= 2]
+    if feed is None or not foods:
+        return None
+    menu = parent.addMenu(icons.emoji_icon(_FEED_ICON), i18n.tr("menu_feed"))
+    for item in foods:
+        food_id, label = str(item[0]), str(item[1])
+        emoji = str(item[2]).strip() if len(item) > 2 and item[2] else ""
+        act = QAction(label, menu)
+        act.setIcon(icons.emoji_icon(emoji or _FEED_FALLBACK_ICON))
+        act.triggered.connect(
+            lambda _checked=False, fid=food_id, emo=emoji: feed(fid, emo) if emo else feed(fid)
+        )
+        menu.addAction(act)
+    return menu
+
+
+def extra_actions(
+    menu: QMenu, extra_items: Optional[Callable[[], Sequence[ExtraItem]]]
+) -> List[QAction]:
+    """「此刻才有的几样」：``extra_items()`` 现给 [(图标, 文字, 点下去做的事), ...]。
+
+    过年那几天才有的猜灯谜、收过心意卡的那天才有的回看，都走这里。
+    没接、或者给的是空列表，就什么都不出。
+    """
+    acts: List[QAction] = []
+    for emoji, text, run in (extra_items() if extra_items is not None else ()) or ():
+        act = QAction(icons.emoji_icon(emoji), text, menu)
+        act.triggered.connect(lambda _checked=False, fn=run: fn())
+        acts.append(act)
+    return acts
 
 
 class PetMenuBuilder:
@@ -66,9 +115,11 @@ class PetMenuBuilder:
         reply_available: bool = False,
         bond_label: str = "",
         come_here: Optional[Callable[[], None]] = None,
+        go_to_screen: Optional[Callable[[QScreen], None]] = None,
         replay_story: Optional[Callable[[str], None]] = None,
         story_beats: Sequence[Tuple[str, str]] = (),
         show_companion_card: Optional[Callable[[], None]] = None,
+        open_wardrobe: Optional[Callable[[], None]] = None,
         toggle_focus: Optional[Callable[[bool], None]] = None,
         is_focus: Optional[Callable[[], bool]] = None,
         toggle_pomodoro: Optional[Callable[[], None]] = None,
@@ -77,14 +128,19 @@ class PetMenuBuilder:
         toggle_festivals: Optional[Callable[[bool], None]] = None,
         festivals_enabled: Optional[Callable[[], bool]] = None,
         pocket_items: Optional[Callable[[], Sequence[Tuple[str, str]]]] = None,
-        feed_items: Optional[Callable[[], Sequence[Tuple[str, str]]]] = None,
-        feed: Optional[Callable[[str], None]] = None,
+        feed_items: Optional[Callable[[], Sequence[Sequence[str]]]] = None,
+        feed: Optional[Callable[..., None]] = None,
+        extra_items: Optional[Callable[[], Sequence[ExtraItem]]] = None,
     ) -> None:
         """
         ``bond_label``     顶上那行不可点的小字（「相伴阶段：眼熟」）
-        ``come_here``      「到这块屏幕来」：多显示器用
+        ``come_here``      「到这块屏幕来」：把它叫到鼠标所在的那块屏、鼠标的正下方
+        ``go_to_screen``   接了两块以上屏幕时，「到这块屏幕来」是个子菜单，每块屏各一项，
+                           点哪块是 ``go_to_screen(那块屏幕)``。没传的话不管几块屏都是
+                           普通的一项，走 ``come_here``
         ``replay_story``   回看一段看过的剧情，参数是片段 id；``story_beats`` 是 (id, 标题)
         ``show_companion_card`` 打开陪伴卡
+        ``open_wardrobe``    「给它打扮」：打开衣柜；不传就不出这一项
 
         下面几个都靠回调，不传就不出那一项：
         ``toggle_focus``   「专注模式」（可勾选）：``toggle_focus(on)`` 开或关；
@@ -93,8 +149,10 @@ class PetMenuBuilder:
                            进行中问 ``pomodoro_active()``，还剩几秒问 ``pomodoro_remaining()``
         ``toggle_festivals``「节日模式」（可勾选）：勾选状态问 ``festivals_enabled()``
         ``pocket_items``   「它的小口袋」子菜单，返回 [(emoji, 名字), ...]；空列表不出子菜单
-        ``feed_items``     「喂它吃年夜饭」子菜单，返回 [(吃的 id, 名字), ...]。和 ``feed`` 两个
-                           都接了才出；不在饭点列表是空的，就不出。点哪一样就 ``feed(id)``
+        ``feed_items``     「喂它吃点东西」子菜单，返回 [(吃的 id, 名字, 图标), ...]。和 ``feed``
+                           两个都接了才出；列表是空的就不出。点哪一样就 ``feed(id, 图标)``，
+                           没带图标的吃的是 ``feed(id)``（见 ``feed_menu``）
+        ``extra_items``    此刻才有的几样，返回 [(图标, 文字, 点下去做的事), ...]；排在小口袋前面
         """
         self.set_character = set_character
         self.set_variant = set_variant
@@ -112,9 +170,11 @@ class PetMenuBuilder:
         self.reply_available = reply_available
         self.bond_label = bond_label
         self.come_here = come_here
+        self.go_to_screen = go_to_screen
         self.replay_story = replay_story
         self.story_beats = tuple(story_beats)
         self.show_companion_card = show_companion_card
+        self.open_wardrobe = open_wardrobe
         self.toggle_focus = toggle_focus
         self.is_focus = is_focus
         self.toggle_pomodoro = toggle_pomodoro
@@ -125,6 +185,7 @@ class PetMenuBuilder:
         self.pocket_items = pocket_items
         self.feed_items = feed_items
         self.feed = feed
+        self.extra_items = extra_items
 
     def build(
         self, parent: Optional[QWidget], character: Character, variant: str, muted: bool
@@ -175,7 +236,20 @@ class PetMenuBuilder:
         menu.addAction(icons.emoji_icon("🚶"), i18n.tr("menu_walk"), self.walk)
         menu.addAction(icons.emoji_icon("🎵"), i18n.tr("menu_dance"), self.dance)
         if self.come_here is not None:
-            menu.addAction(icons.emoji_icon("🖥"), i18n.tr("menu_come_screen"), self.come_here)
+            found = screen_tools.screens()
+            if self.go_to_screen is not None and len(found) > 1:
+                # 点菜单项的时候鼠标只能在本屏，「去鼠标那块屏」是点不到的：要点名去哪一块。
+                # 每次右键现搭，拔了显示器再右键，列出来的就是现在的
+                go = self.go_to_screen
+                come = menu.addMenu(icons.emoji_icon("🖥"), i18n.tr("menu_come_screen"))
+                for index, screen in enumerate(found, 1):
+                    come.addAction(
+                        icons.emoji_icon("🖥"),
+                        screen_tools.screen_label(screen, index),
+                        lambda _checked=False, target=screen: go(target),
+                    )
+            else:
+                menu.addAction(icons.emoji_icon("🖥"), i18n.tr("menu_come_screen"), self.come_here)
         if self.replay_story is not None and self.story_beats:
             replay = menu.addMenu(icons.emoji_icon("📖"), i18n.tr("menu_replay_story"))
             for beat_id, title in self.story_beats:
@@ -183,6 +257,10 @@ class PetMenuBuilder:
         if self.show_companion_card is not None:
             menu.addAction(
                 icons.emoji_icon("🗓"), i18n.tr("menu_companion_card"), self.show_companion_card
+            )
+        if self.open_wardrobe is not None:
+            menu.addAction(
+                icons.emoji_icon(_WARDROBE_ICON), i18n.tr("menu_wardrobe"), self.open_wardrobe
             )
         extras = self._extras(menu)
         if extras:
@@ -196,7 +274,8 @@ class PetMenuBuilder:
         return menu
 
     def _extras(self, menu: QMenu) -> List[QAction]:
-        """专注模式、番茄钟、节日模式、年夜饭、小口袋。哪一项的回调没接，哪一项就不出。"""
+        """专注模式、番茄钟、节日模式、喂它吃点东西、此刻才有的几样、小口袋。
+        哪一项的回调没接，哪一项就不出。"""
         acts: List[QAction] = []
         if self.toggle_focus is not None:
             focus = QAction(icons.emoji_icon(_FOCUS_ICON), i18n.tr("menu_focus"), menu)
@@ -223,6 +302,7 @@ class PetMenuBuilder:
         dinner = self._feed(menu)
         if dinner is not None:
             acts.append(dinner.menuAction())
+        acts.extend(extra_actions(menu, self.extra_items))
         pocket = self._pocket(menu)
         if pocket is not None:
             acts.append(pocket.menuAction())
@@ -235,20 +315,10 @@ class PetMenuBuilder:
         return max(0, int(self.pomodoro_remaining()))
 
     def _feed(self, menu: QMenu) -> Optional[QMenu]:
-        """「喂它吃年夜饭」：此刻能喂的每一样，点一下就喂一口。
-
-        只在饭点有（过年那几天），别的日子列表是空的，这一项就不出。
-        """
-        if self.feed_items is None or self.feed is None:
+        """「喂它吃点东西」：此刻能喂的每一样，点一下就喂一口（搭法见 ``feed_menu``）。"""
+        if self.feed_items is None:
             return None
-        foods = list(self.feed_items() or [])
-        if not foods:
-            return None
-        feed = self.feed
-        dinner = menu.addMenu(icons.emoji_icon(_FEED_ICON), i18n.tr("menu_feed"))
-        for food_id, label in foods:
-            dinner.addAction(label, lambda fid=food_id: feed(fid))
-        return dinner
+        return feed_menu(menu, self.feed_items(), self.feed)
 
     def _pocket(self, menu: QMenu) -> Optional[QMenu]:
         """「它的小口袋」：把它攒下的小东西列出来，只是看看，不能点。"""

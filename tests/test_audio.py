@@ -14,7 +14,7 @@ def wav_info(path):
         return w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
 
 
-@pytest.mark.parametrize("character,duration", [("cat", 0.98), ("duck", 1.11)])
+@pytest.mark.parametrize("character,duration", [("cat", 0.98), ("duck", 1.11), ("penguin", 0.73)])
 def test_synth_writes_a_valid_wav(tmp_path, character, duration):
     path = tmp_path / "sounds" / (character + ".wav")
     assert synth.synth_wav(path, character, random.Random(1)) is True

@@ -1,14 +1,27 @@
-"""合成一帧：地面阴影 + 造型（+ 手持道具 + 节日配饰）。"""
+"""合成一帧：地面阴影 + 造型（+ 手持道具 + 配饰）。"""
 
-from typing import Optional
+import contextlib
+import weakref
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
-from PySide6.QtCore import QLineF
-from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtCore import QLineF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 
+from deskling.characters import accessories as registry
+from deskling.characters.accessories import (
+    FOLLOW_HEAD,
+    FOLLOW_NECK,
+    HAT_DROP_MAX,
+    SCARF_DROP_MAX,
+    SCARF_FOLLOW_FROM,
+    SCARF_FOLLOW_FULL,
+)
 from deskling.characters.base import Character
-from deskling.layout import ART_DX, ART_DY, GROUND
-from deskling.render.accessories import HEAD_WORN, draw_accessory
+from deskling.layout import ART_DX, ART_DY, GROUND, SH, SW
+from deskling.render import accessories as painting
+from deskling.render.accessories import Shape, draw_accessory, painter_for
 from deskling.render.parts import GRIP
+from deskling.render.poses import POSES
 from deskling.render.primitives import ell, no_pen, pen, rrect
 
 # ---- 手持道具的配色（固定配色，描边跟角色走）----
@@ -23,9 +36,18 @@ PROP_OUTLINE = (90, 70, 58)  # 角色配色里没有 out 时，道具的描边�
 BOOK_POS = (108.0, 100.0)  # 摊开的小书：书脊底端落在地上的位置（画面坐标）
 BROOM_LEAN = 20.0  # 扫帚往身后斜的角度，笤帚苗探到身前的地上；prop_rot 在这之上绕握点摆
 
+# 跟头规则的常数（帽子最多跟下沉多少、围巾从头低多少起跟着动……）在登记表
+# characters/accessories.py 里，这里再导出一份：HAT_DROP_MAX、SCARF_FOLLOW_FROM、
+# SCARF_FOLLOW_FULL、SCARF_DROP_MAX
+
 
 def draw_pet(
-    p: QPainter, character: Character, pose: dict, variant: str, accessory: Optional[str] = None
+    p: QPainter,
+    character: Character,
+    pose: dict,
+    variant: str,
+    accessory: Optional[str] = None,
+    accessories=None,
 ) -> None:
     """在逻辑画布上画完整的一帧（阴影 + 桌宠）。
 
@@ -36,10 +58,16 @@ def draw_pet(
     变换里画：位置相对脚底支点固定，跟着一起呼吸和摇摆；朝右画，朝左的帧靠
     精灵图缓存镜像。姿态里没有这个键（老姿势）就什么都不画。
 
-    ``accessory`` 是节日配饰名（比如 ``santa_hat``）。它画在最上层、同一个
-    变换里，所以跟着一起呼吸和歪头。趴着睡觉时不戴（睡着就不戴帽子了），
-    角色没登记帽子落点（``hat_anchor``）的也不戴。戴在头上的（``HEAD_WORN``）
-    还跟着点头、仰起一起动；围巾围在脖子上，头动它不动。
+    ``accessory`` 是一件配饰（配饰 id，比如 ``santa_hat``）；``accessories``
+    是一串（配饰 id、``{位置: id}`` 或配饰本身都行），两样一起给就合起来戴。
+    哪件戴在哪儿、跟不跟着头动、同一个位置留哪件，都由登记表
+    ``characters/accessories.py`` 说了算（见 ``resolve``）。每件画在最上层：
+    戴在头上的（``FOLLOW_HEAD``）在身子的同一个变换里，跟着一起呼吸和摇摆，
+    点头、仰起也跟着头动；围巾（``FOLLOW_NECK``）点头、仰起时不动，头低下去
+    （叼东西）时跟着挪一部分，免得带子横在脸上；小灯笼那种（``FOLLOW_NONE``）
+    是挂在头顶上方的，钉在画布上、始终竖着，身子在底下摇。趴着睡觉时一律不戴
+    （睡着就不戴帽子了）。没登记落点的角色照样戴得上：落点按它站着的样子
+    量出来（见 ``_shape``）。
     """
     p.translate(ART_DX, ART_DY)
     # 阴影(不随旋转/跳跃)
@@ -51,21 +79,179 @@ def draw_pet(
     ell(p, 62, GROUND + 3, 42 - lift * 0.6, 5.5)
 
     p.save()
+    _body(p, pose)
+    character.draw(p, pose, variant)
+    prop = pose.get("prop")
+    if prop:
+        draw_prop(p, prop, pose, character.variant(variant).palette)
+    p.restore()
+    for item, spot in worn_items(character, variant, pose, accessory, accessories):
+        p.save()
+        if item.follow == FOLLOW_HEAD:
+            _body(p, pose)
+            _with_head(p, character, pose)
+        elif item.follow == FOLLOW_NECK:
+            _body(p, pose)
+            _with_scarf(p, character, pose)
+        ax, ay = spot.anchor
+        if spot.scale != 1.0:
+            p.translate(ax, ay)
+            p.scale(spot.scale, spot.scale)
+            p.translate(-ax, -ay)
+        if spot.hand_over:
+            # 尺寸是估出来的，或者落点不是角色登记的那个头顶：画法自己查不到，递给它
+            draw_accessory(p, item.id, ax, ay, spot.params)
+        else:
+            draw_accessory(p, item.id, ax, ay)
+        p.restore()
+
+
+def _body(p: QPainter, pose: dict) -> None:
+    """身子的变换：绕脚底支点转 ``rot`` 度、上下挪 ``dy``、再按 ``br`` 压扁（呼吸）。
+    角色和戴在身上的配饰都在这个变换里画。"""
     p.translate(62, GROUND)
     p.rotate(pose["rot"])
     p.translate(0, pose["dy"])
     p.scale(1.0, pose["br"])
     p.translate(-62, -GROUND)
-    character.draw(p, pose, variant)
-    prop = pose.get("prop")
-    if prop:
-        draw_prop(p, prop, pose, character.variant(variant).palette)
-    anchor = character.hat_anchor
-    if accessory and anchor is not None and not pose["lying"]:
-        if accessory in HEAD_WORN:
-            _with_head(p, character, pose)
-        draw_accessory(p, accessory, anchor[0], anchor[1])
-    p.restore()
+
+
+class _Spot(NamedTuple):
+    """一件配饰在这一帧里落在哪儿。"""
+
+    anchor: Tuple[float, float]
+    scale: float
+    params: painting.Params
+    hand_over: bool  # 得把尺寸递给画法（见 draw_pet）
+
+
+def worn_items(
+    character: Character,
+    variant: str,
+    pose: dict,
+    accessory: Optional[str] = None,
+    accessories=None,
+) -> Tuple[Tuple[registry.Accessory, _Spot], ...]:
+    """这一帧身上实际画出来的配饰和各自的落点，按画的先后（层级低的在前）。
+
+    不认识的配饰、只有登记没有画法的，都跳过。趴着的帧只留 ``worn_lying`` 的。
+    ``accessories`` 可以是一个 id、一串 id，也可以是 ``{位置: 配饰 id}``。
+    精灵图库画之前先问这一句：一件也戴不上（没登记落点、没有画法）就不另画一份。
+    """
+    items = registry.resolve(registry.ids_of(accessory, accessories))
+    if pose["lying"]:
+        items = tuple(item for item in items if item.worn_lying)
+    out: List[Tuple[registry.Accessory, _Spot]] = []
+    for item in items:
+        painter = painter_for(item.id)
+        if painter is None:
+            continue
+        spot = _spot(character, variant, item, painter)
+        if spot is not None:
+            out.append((item, spot))
+    return tuple(out)
+
+
+def _spot(
+    character: Character, variant: str, item: registry.Accessory, painter: painting.Painter
+) -> Optional[_Spot]:
+    """这件配饰在这个角色身上的落点和尺寸。
+
+    登记了落点就用登记的；没登记就用角色登记的头顶（``hat_anchor``）再挪 ``offset``；
+    连头顶都没登记的角色，量一量它站着的样子，取头顶最宽那一行的中心当头顶。
+    尺寸（围巾带那些数）同理：没登记的就照轮廓估一份。
+    """
+    fit = item.fit(character.id)
+    base = character.hat_anchor
+    guessed = not fit.params and painter.guess is not None
+    shape: Optional[Shape] = None
+    if fit.anchor is None and (base is None or guessed):
+        shape = _shape(character, variant)
+        if base is None:
+            base = (shape.head_cx, shape.top)
+    if fit.anchor is not None:
+        ax, ay = fit.anchor
+    else:
+        ax, ay = base[0] + fit.offset[0], base[1] + fit.offset[1]
+    params = fit.params
+    if guessed:
+        params = painter.guess(shape, ax, ay)
+    hand_over = guessed or (bool(params) and (ax, ay) != character.hat_anchor)
+    return _Spot((float(ax), float(ay)), float(fit.scale), params, hand_over)
+
+
+# 量过的轮廓，按画法记（同一个角色的同一个画法只量一回）。画法没了，量过的也跟着扔
+_SHAPES: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+_EMPTY_SHAPE = Shape(20.0, 100.0, 62.0, 62.0, 30.0)  # 什么都画不出来的角色：按一只普通团子算
+
+
+def _shape(character: Character, variant: str) -> Shape:
+    """量一量这个角色站着的样子（画面坐标）：画一帧不戴配饰的发呆像，
+    看轮廓的头顶、脚底在哪儿，头顶那一带和身子中段各有多宽。"""
+    cache = _SHAPES.get(character.draw)
+    if cache is None:
+        cache = {}
+        with contextlib.suppress(TypeError):  # 这个画法没法做弱引用：那就每次都量
+            _SHAPES[character.draw] = cache
+    hit = cache.get(variant)
+    if hit is not None:
+        return hit
+    pixmap = QPixmap(SW, SH)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    draw_pet(painter, character, POSES["idle"][0], variant)
+    painter.end()
+    image = pixmap.toImage()
+    bits, stride = image.constBits(), image.bytesPerLine()
+    spans: Dict[int, Tuple[int, int]] = {}
+    for y in range(image.height()):
+        row = y * stride
+        xs = [x for x in range(image.width()) if bits[row + x * 4 + 3] >= 128]
+        if xs:
+            spans[y] = (xs[0], xs[-1])
+    if not spans:
+        return _EMPTY_SHAPE
+    top, bottom = min(spans), max(spans)
+    height = max(1, bottom - top)
+    head_rows = range(top, top + int(height * painting.SHAPE_HEAD_BAND) + 1)
+    head = max((spans[y] for y in head_rows if y in spans), key=lambda s: s[1] - s[0])
+    body_y = min(spans, key=lambda y: abs(y - (top + height * painting.SHAPE_BAND_AT)))
+    body = spans[body_y]
+    shape = Shape(
+        top - ART_DY,
+        bottom - ART_DY,
+        (head[0] + head[1]) / 2.0 - ART_DX,
+        (body[0] + body[1]) / 2.0 - ART_DX,
+        (body[1] - body[0]) / 2.0,
+    )
+    cache[variant] = shape
+    return shape
+
+
+def _with_scarf(p: QPainter, character: Character, pose: dict) -> None:
+    """头低下去时让围巾跟着挪一部分。
+
+    围巾带贴着头的下缘，头一低（叼东西、吃东西）带子就横在脸上。所以头低过
+    ``SCARF_FOLLOW_FROM`` 之后，围巾按比例跟着头下沉、前倾：头低到
+    ``SCARF_FOLLOW_FULL`` 时比例是 1，和头做同一个变换（见 ``_with_head``），
+    带子又贴回下巴底下。下沉最多跟 ``SCARF_DROP_MAX``（再低就贴到画布底边了）。
+    点头、仰头那种小幅度的头动（老姿势）这里什么都不做，
+    围巾照旧不动。没登记头心的角色（团子没有分开的头，围巾是围在身子上的）
+    也没有头可跟：围巾留在原处。
+    """
+    drop = pose.get("head_dy", 0.0)
+    if drop <= SCARF_FOLLOW_FROM:
+        return
+    k = min(1.0, (drop - SCARF_FOLLOW_FROM) / (SCARF_FOLLOW_FULL - SCARF_FOLLOW_FROM))
+    down = min(drop, SCARF_DROP_MAX) * k
+    pivot = character.head_pivot
+    if pivot is None:
+        return
+    px, py = pivot
+    p.translate(px, py + down)
+    p.rotate(pose.get("head_rot", 0.0) * k)
+    p.translate(-px, -py)
 
 
 def _with_head(p: QPainter, character: Character, pose: dict) -> None:
@@ -73,7 +259,8 @@ def _with_head(p: QPainter, character: Character, pose: dict) -> None:
 
     和角色画头时做的是同一个变换：绕头心（``head_pivot``）转 ``head_rot`` 度，
     再下沉 ``head_dy`` 像素，所以帽子始终贴在头顶上。老姿势没有这两个键，
-    这里就什么都不做；没登记头心的角色（团子没有分开的头）只跟着上下挪。
+    这里就什么都不做；没登记头心的角色（团子没有分开的头）只跟着上下挪，
+    最多挪 ``HAT_DROP_MAX``。
     """
     drop = pose.get("head_dy", 0.0)
     tilt = pose.get("head_rot", 0.0)
@@ -81,7 +268,7 @@ def _with_head(p: QPainter, character: Character, pose: dict) -> None:
         return
     pivot = character.head_pivot
     if pivot is None:
-        p.translate(0.0, drop)
+        p.translate(0.0, min(drop, HAT_DROP_MAX))
         return
     px, py = pivot
     p.translate(px, py + drop)

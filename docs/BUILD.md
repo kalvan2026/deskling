@@ -65,17 +65,27 @@ python scripts/build.py --no-smoke      # 跳过冒烟测试
 1. **确认 `main` 是绿的。** CI 在三个系统上跑测试。
 2. **改版本号。** 把 `src/deskling/__init__.py` 里 `VERSION` 的 `.dev0` 后缀去掉，
    比如 `0.1.0.dev0` 改成 `0.1.0`。版本号只有这一个来源。
-3. **写更新日志。** 在 `CHANGELOG.md` 里把这一版的日期填上。
+3. **写更新日志。** 在 `CHANGELOG.md` 里把顶上 `## [Unreleased]` 改成 `## [0.N.0]`（不带日期），
+   文末再给这一版补一行链接
+   （`[0.N.0]: https://github.com/kalvan2026/deskling/compare/v上一个版本...v0.N.0`），
+   两个版本之间改了什么一点就开。
 4. **发布前检查。**
    ```sh
    python scripts/check_release.py v0.1.0
    ```
-   它会核对 tag、版本号、更新日志三者对得上。
-5. **提交并打 tag。**
+   它会核对 tag、版本号、更新日志三者对得上。版本号是从源码里读出来的一行文本，
+   不执行代码；还带着 `.dev0` 后缀会在这里被拦下。
+5. **提交、打 tag，再检查一遍。**
    ```sh
    git commit -am "chore(release): v0.1.0"
-   git tag v0.1.0 && git push origin main v0.1.0
+   git tag v0.1.0
+   python scripts/check_release.py v0.1.0
+   git push origin main v0.1.0
    ```
+   打完 tag 再跑一遍：tag 已经在本地了，这一遍会连它指向的那个提交一起核对，
+   因为推上去以后 CI 查的是那个提交，不是手边的工作区。版本号改了没提交、tag 打在了
+   旧的提交上，都要到这里才露出来。检查不过就先修好，再 `git tag -f v0.1.0` 把 tag
+   挪到新的提交上。
 6. **等 CI。** 推 tag 会触发 `release.yml`：在 macOS 和 Windows 上各跑一遍测试、打包、
    冒烟测试，然后把产物和 `SHA256SUMS.txt` 发到 GitHub Release。Release 的说明文字
    取自 `CHANGELOG.md` 里这个版本的段落（`scripts/release_notes.py` 抽取），末尾由
@@ -90,14 +100,20 @@ python scripts/build.py --no-smoke      # 跳过冒烟测试
 正式版出了 bug，又不想让用户等下一个 `0.(N+1).0` 的时候用它。命令和上面一样，多出来的
 是「从已发布的那个版本上修」：
 
+补丁分支是从 tag 上开的，不经过 `main`：`main` 上攒着多少没发布的改动，都不影响出补丁。
+
 1. **从 tag 开一个分支。** `git switch -c fix/0.3.1 v0.3.0`，在它上面修 bug，
    补一个能复现这个 bug 的测试。
 2. **把修复挑回 `main`。** `git cherry-pick` 那几个提交。不要把补丁分支整个合回去：
    `main` 上的版本号是下一个版本的开发号，比补丁版本高，合回去版本号和更新日志会乱。
+   改到的地方在 `main` 上已经变过的话，挑回去要处理冲突。挑完在 `main` 的
+   `CHANGELOG.md` 里、`## [Unreleased]` 的「修复」下补一句，下一个版本的更新日志
+   才不会漏掉这次修复。
 3. **版本号和更新日志。** 在补丁分支上只改这两样：`VERSION` 改成 `0.3.1`；
-   `CHANGELOG.md` 顶上加一节 `## [0.3.1] - 日期`，只写修了什么。
-4. **检查、提交、打 tag、推送。** `python scripts/check_release.py v0.3.1` 通过之后，
-   `git commit -am "chore(release): v0.3.1"`、`git tag v0.3.1 && git push origin v0.3.1`。
+   `CHANGELOG.md` 顶上加一节 `## [0.3.1]`（不带日期），只写修了什么。
+4. **检查、提交、打 tag、再检查一遍、推送。** `python scripts/check_release.py v0.3.1` 通过之后，
+   `git commit -am "chore(release): v0.3.1"`、`git tag v0.3.1`，再跑一遍
+   `python scripts/check_release.py v0.3.1`，过了再 `git push origin v0.3.1`。
    推 tag 就会触发发布，产物还是那几种包。
 5. **补丁分支用完就删。** 还要修就从最新的 tag 再开一个。
 

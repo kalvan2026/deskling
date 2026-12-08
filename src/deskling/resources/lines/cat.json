@@ -1,5 +1,5 @@
 {
-  "_说明": "猫猫的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。规矩同 docs/design/PRINCIPLES.md：一句不超过 14 个字，不催不怪不卖惨。timed 是分时段说的（morning / afternoon / evening / late_night / monday / friday / weekend），mood 是各种心情下说的（见 behavior/mood.py），bye 是退出前的道别。",
+  "_说明": "猫猫的台词方案：按语言各配一份，取词时按 ui.language 读取；缺的语言回退 zh。规矩同 docs/design/PRINCIPLES.md：一句不超过 14 个字，不催不怪不卖惨。timed 是分时段说的（morning / afternoon / evening / late_night / monday / friday / weekend），mood 是各种心情下说的（见 behavior/mood.py），bye 是退出前的道别。personality 是它偏向某种脾气时多说的话（键：clingy / independent / lively / quiet / tsundere / direct），feed 是喂它吃一口之后说的话（键：love / ok / no / full；另有 tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）；没写的栏用 shared.json 里的。",
   "zh": {
     "greeting": "喵~ 我来啦",
     "idle": ["喵~", "喵呜~", "咕噜咕噜…", "别停，继续摸！", "小鱼干拿来！", "铲屎的，干得不错", "今天也要加油喵", "你在干嘛呀？", "摸鱼督察大队长就是我", "尾巴不是给你拽的！", "键盘好暖和", "需求又变啦？喵？", "再改下去我要秃了", "摸鱼快乐~"],
@@ -27,6 +27,22 @@
       "excited": ["喵！玩具呢玩具呢！", "我要绕屏幕跑一圈", "喵嗷，今天状态真好"],
       "curious": ["咦，那边有动静", "光标又想骗我", "凑近看看是什么"],
       "sulking": ["哼，先背对你一会儿", "尾巴不是给你摔的", "摔疼了，摸摸才好"]
+    },
+    "personality": {
+      "clingy": ["喵~别走那么远", "挨着你才暖和"],
+      "independent": ["猫要留点自己的地盘", "我自己溜达一圈喵"],
+      "lively": ["喵！追尾巴玩", "今天爪子闲不住"],
+      "quiet": ["猫走路本来就没声", "眯着，不吵你"],
+      "tsundere": ["才不是等你回家喵", "摸两下就够了……再摸"],
+      "direct": ["罐头分你一半喵", "看见你我就喵"]
+    },
+    "feed": {
+      "love": ["小鱼干！最好的那口", "喵呜，再给一条"],
+      "ok": ["嗯，可以吃", "还行，谢谢"],
+      "no": ["这个猫不吃", "喵……换一样好吗"],
+      "full": ["猫肚子圆了喵", "明天再喂我吧"],
+      "tsundere": ["哼，这个凑合喵", "就这？换一样喵"],
+      "direct": ["不装了，这个好吃喵", "挺好吃的，再来一口"]
     }
   },
   "en": {
@@ -56,6 +72,22 @@
       "excited": ["Meow! Toys! Where are the toys!", "Lap around the screen!", "Meow, I'm in top form today"],
       "curious": ["Hm, something moved over there", "That cursor can't fool me", "Lemme peek a little closer"],
       "sulking": ["Hmph. Facing away a bit", "My tail is not for dropping", "That hurt… a pat will fix it"]
+    },
+    "personality": {
+      "clingy": ["Don't go far, meow", "It's warm next to you"],
+      "independent": ["Cats need their own space", "Off for a stroll, meow"],
+      "lively": ["Meow! Chase my tail!", "My paws can't sit still"],
+      "quiet": ["Cats walk quietly anyway", "I'll squint here, no noise"],
+      "tsundere": ["Not waiting for you, meow", "Two pats is enough… okay, more"],
+      "direct": ["You get half my can, meow", "I meow when I see you"]
+    },
+    "feed": {
+      "love": ["Dried fish! The best bite", "Meow, one more please"],
+      "ok": ["Mm, I can eat this", "Not bad, thanks"],
+      "no": ["Cats don't eat this", "Meow… something else?"],
+      "full": ["This cat's tummy is round", "Feed me again tomorrow"],
+      "tsundere": ["Hmph. This one's so-so, meow", "That's it? Something else, meow"],
+      "direct": ["No pretending: this is good, meow", "Tasty. One more bite, meow"]
     }
   }
 }

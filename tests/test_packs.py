@@ -13,7 +13,10 @@ from deskling.characters.cat import _DECOR as CAT_DECOR
 from deskling.characters.cat import CAT_PALS
 from deskling.characters.duck import _DECOR as DUCK_DECOR
 from deskling.characters.duck import DUCK_PALS
+from deskling.characters.penguin import _DECOR as PENGUIN_DECOR
+from deskling.characters.penguin import PENGUIN_PALS
 from deskling.core.config import config_from_dict
+from deskling.render import sprites
 from deskling.render.poses import POSES, STATES
 from deskling.render.sprites import SpriteBank, render_frame
 
@@ -34,6 +37,11 @@ def clean_global_state():
     DUCK_PALS.update(_SNAPSHOT_DUCK_PALS)
     DUCK_DECOR.clear()
     DUCK_DECOR.update(_SNAPSHOT_DUCK_DECOR)
+    PENGUIN_PALS.clear()
+    PENGUIN_PALS.update(_SNAPSHOT_PENGUIN_PALS)
+    PENGUIN_DECOR.clear()
+    PENGUIN_DECOR.update(_SNAPSHOT_PENGUIN_DECOR)
+    sprites._banks.clear()  # 登记了新角色、改了配色：精灵图要重建，别拿着旧帧
     synth._VOICES.clear()
     synth._VOICES.update(_SNAPSHOT_VOICES)
     synth._RECIPES.clear()
@@ -46,6 +54,8 @@ _SNAPSHOT_CAT_PALS = dict(CAT_PALS)
 _SNAPSHOT_CAT_DECOR = dict(CAT_DECOR)
 _SNAPSHOT_DUCK_PALS = dict(DUCK_PALS)
 _SNAPSHOT_DUCK_DECOR = dict(DUCK_DECOR)
+_SNAPSHOT_PENGUIN_PALS = dict(PENGUIN_PALS)
+_SNAPSHOT_PENGUIN_DECOR = dict(PENGUIN_DECOR)
 _SNAPSHOT_VOICES = dict(synth._VOICES)
 _SNAPSHOT_RECIPES = dict(synth._RECIPES)
 
@@ -239,6 +249,37 @@ def test_pack_variant_extends_cat(home, qapp):
     assert CAT_DECOR["night"] == ("lashes",)
     # 新形态画得出一帧
     render_frame(cat, "night", POSES["idle"][0])
+
+
+def test_a_pack_can_give_the_penguin_a_new_look_too(home, qapp):
+    """企鹅和猫、鸭留的是同一个口子：包里写的新形态换上配色，画得出来，也养得了。"""
+    write_pack(
+        home,
+        "penguin_fashion",
+        files={
+            "variants/penguin.json": {
+                "variants": [
+                    {
+                        "id": "emperor",
+                        "name": "帝企鹅",
+                        "names": {"en": "Emperor"},
+                        "base": "m",
+                        "palette": {"out": [20, 24, 40], "body_top": [60, 64, 92]},
+                        "decor": ["lashes"],
+                    }
+                ]
+            }
+        },
+    )
+    assert packs.apply(home, ["penguin_fashion"]) == ()
+    penguin = get("penguin")
+    assert "emperor" in penguin.variant_ids
+    assert PENGUIN_PALS["emperor"]["out"] == (20, 24, 40)
+    assert PENGUIN_PALS["emperor"]["belly"] == PENGUIN_PALS["m"]["belly"], "没写的键继承底形态"
+    assert PENGUIN_DECOR["emperor"] == ("lashes",)
+    render_frame(penguin, "emperor", POSES["idle"][0])
+    packs.restore_all()
+    assert "emperor" not in get("penguin").variant_ids and "emperor" not in PENGUIN_PALS
 
 
 def test_pack_variant_collision_with_builtin_variant_id_is_rejected(home):

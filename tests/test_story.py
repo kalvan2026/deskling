@@ -23,7 +23,7 @@ from deskling.core.events import EventBus
 
 
 class _Clock:
-    def __init__(self, t: float = 1_796_428_800.0) -> None:  # 2026-12-05
+    def __init__(self, t: float = 1_796_428_800.0) -> None:  # 固定起点
         self.t = t
 
     def __call__(self) -> float:
@@ -206,7 +206,7 @@ class TestParsing:
     def test_every_kind_of_step_is_recognized(self):
         story = parse_story(_story(_beat("b", [{"do": kind} for kind in STEP_KINDS])))
         (beat,) = story.beats
-        assert tuple(step.do for step in beat.steps) == STEP_KINDS, "十六种动作都要认得"
+        assert tuple(step.do for step in beat.steps) == STEP_KINDS, "每一种动作都要认得"
 
     def test_all_the_fields_are_read(self):
         data = {
@@ -370,7 +370,7 @@ class TestParsing:
         assert (snail.who, snail.npc, snail.do) == ("snail", "snail", "idle"), (
             "配角说话，配角自动补上"
         )
-        assert [c.id for c in ask.choices] == ["a", "b"], "只留前两个，写坏的不要"
+        assert [c.id for c in ask.choices] == ["a", "b", "c"], "只留前三个，写坏的不要"
         assert walk.distance == 36, "写坏的距离用默认值"
         assert brief.hold == 1.0, "一步至少停一秒"
 
@@ -420,10 +420,11 @@ class TestValidation:
                             {"id": "a", "label": "甲"},
                             {"id": "b", "label": "乙"},
                             {"id": "c", "label": "丙"},
+                            {"id": "d", "label": "丁"},
                         ],
                     )
                 ],
-                "beats[0].scene[0].choices: 最多 2 个选项",
+                "beats[0].scene[0].choices: 最多 3 个选项",
             ),
             ([_line("选一个", choices=[])], "beats[0].scene[0].choices: 必须是非空数组"),
             (
@@ -960,3 +961,164 @@ class TestSkipAndReplay:
         (ended,) = stage.of("pet.story_ended")
         assert ended.data["replay"] is False
         assert ended.data["skipped"] is False, "自己放完的这一段，不是被打断的"
+
+
+# ---------------------------------------------------------------- 黄昏才讲、前情提要、悬念的小动作
+AFTERNOON = _at(2027, 1, 20, 15)
+DUSK = _at(2027, 1, 20, 18)
+NIGHT = _at(2027, 1, 20, 23)
+
+
+def _recap(beat, text):
+    """给一个片段写上前情：这一段讲了什么的一句话。"""
+    beat["recap"] = text
+    return beat
+
+
+def _dusk_chapter():
+    """一段只在黄昏讲，一段要够熟才讲，章末留一个悬念。"""
+    return _story(
+        _recap(_beat("dusk", [_line("这时候的光最好")], hours="16:00-21:00"), "黄昏它总往左边看"),
+        _recap(_beat("secret", [_line("我想起来了")], min_level=2), "它想起了那个名字"),
+        signal={"after": "dusk", "until": "next", "hours": "17:00-20:00"},
+    )
+
+
+def _recap_chapter():
+    """连着四天的小故事，第二段要隔一天。"""
+    return _story(
+        _recap(_beat("one", [_line("第一天")]), "第一天它往左边看"),
+        _recap(_beat("two", [_line("第二天")], gap_days=1), "第二天它听见一个名字"),
+        _beat("three", [_line("第三天")], gap_days=1),
+        _recap(_beat("four", [_line("第四天")], gap_days=1), "第四天它没说出口"),
+    )
+
+
+class TestHoursLevelAndRecap:
+    def test_a_beat_can_wait_for_dusk(self):
+        player = StoryPlayer([parse_story(_dusk_chapter())])
+        dusk = player.stories[0].beats[0]
+        assert player.due("rest", minutes=0, days=0, now=AFTERNOON) is None, "下午三点不到黄昏"
+        assert player.due("rest", minutes=0, days=0, now=DUSK) is dusk
+        assert player.due("rest", minutes=0, days=0, now=NIGHT) is None, "夜里十一点也不讲"
+        assert player.due("rest", minutes=0, days=0) is dusk, (
+            "没给钟点（老的调用方式）：当作不限时间"
+        )
+
+    def test_a_beat_can_wait_until_you_are_close_enough(self):
+        player = StoryPlayer([parse_story(_dusk_chapter())])
+        dusk, secret = player.stories[0].beats
+        player.seen.append("dusk")
+        assert player.due("rest", minutes=0, days=0, now=DUSK) is None, "还没那么熟：先不讲"
+        assert player.due("rest", minutes=0, days=0, now=DUSK, level=1) is None
+        assert player.due("rest", minutes=0, days=0, now=DUSK, level=2) is secret
+
+    def test_the_signal_only_lasts_while_the_mystery_is_open(self):
+        player = StoryPlayer([parse_story(_dusk_chapter())])
+        assert player.signal_due(DUSK) is False, "还没看过那一段：没有小动作"
+        player.seen.append("dusk")
+        assert player.signal_due(DUSK) is True, "看过那一段，又是傍晚：它会朝那边听一听"
+        assert player.signal_due(_at(2027, 1, 20, 20, 30)) is False, "不在那段时间就不做"
+        assert player.signal_due(AFTERNOON) is False
+        player.seen.append("next_chapter_first_beat")
+        assert player.signal_due(DUSK) is False, "下一章看过一段了：悬念兑现过，不再有"
+        assert (
+            StoryPlayer([parse_story(_story(_beat("b1", [_line("一")])))]).signal_due(DUSK) is False
+        )
+
+    def test_skipped_beats_are_remembered_and_survive_the_save_file(self):
+        player = StoryPlayer([parse_story(_recap_chapter())])
+        player.note_skipped("one")
+        player.note_skipped("one")
+        assert player.skipped == ["one"] and player.changed
+        again = StoryPlayer([parse_story(_recap_chapter())], player.progress())
+        assert again.skipped == ["one"]
+        assert StoryPlayer([parse_story(_recap_chapter())], {"seen": ["one"]}).skipped == [], (
+            "老存档没记哪些是跳过的：都不补"
+        )
+        assert player.note_skipped("") is None and player.skipped == ["one"]
+
+    def test_the_recap_covers_only_what_you_missed_right_before(self):
+        player = StoryPlayer([parse_story(_recap_chapter())])
+        one, two, three, four = player.stories[0].beats
+        assert player.recap_for(one) == (), "第一章开头没有前情"
+        assert player.recap_for(two) == (), "前一段好好看完了：不用补"
+        player.note_skipped("one")
+        assert player.recap_for(two) == ("第一天它往左边看",)
+        player.seen.extend(["one", "two"])
+        player.note_skipped("three")
+        assert player.recap_for(four) == (), (
+            "第三段跳过了，可它没写前情；第一段隔得太远，不再翻旧账"
+        )
+        player.note_skipped("two")
+        assert player.recap_for(four) == ("第一天它往左边看", "第二天它听见一个名字"), (
+            "连着跳过的几段：写了前情的各补一句，按先后"
+        )
+        player.note_skipped("one")
+        player.note_replayed("two")
+        assert player.skipped == ["one", "three"] and player.changed
+        assert player.recap_for(four) == (), "你回头把第二段看完了：不再补"
+        assert player.recap_for(one) == ()
+
+    @pytest.mark.parametrize(
+        "data, message",
+        [
+            (
+                _story(_beat("b1", [_line("一")], hours="下午")),
+                'beats[0].trigger.hours: 写法不对（要写成 "16:00-21:00"）: 下午',
+            ),
+            (
+                _story(_beat("b1", [_line("一")], min_level=-1)),
+                "beats[0].trigger.min_level: 必须是非负整数",
+            ),
+            (
+                _story(_beat("b1", [_line("一")], min_level="2")),
+                "beats[0].trigger.min_level: 必须是非负整数",
+            ),
+            (
+                _story(_beat("b1", [_line("一")], min_level=True)),
+                "beats[0].trigger.min_level: 必须是非负整数",
+            ),
+            (
+                _story(_recap(_beat("b1", [_line("一")]), "长" * 15)),
+                "beats[0].recap: 中文超过 14 字（15 字）",
+            ),
+            (
+                _story(_recap(_beat("b1", [_line("一")]), {"zh": "一", "en": "a" * 41})),
+                "beats[0].recap: 英文超过 40 个字符",
+            ),
+            (_story(_beat("b1", [_line("一")]), signal=[]), "signal: 必须是对象"),
+            (
+                _story(_beat("b1", [_line("一")]), signal={"after": "b1", "until": "x"}),
+                'signal.hours: 要写成 "17:00-20:00" 这样',
+            ),
+            (
+                _story(_beat("b1", [_line("一")]), signal={"until": "x", "hours": "17:00-20:00"}),
+                "signal.after: 要写看过哪一段之后才有",
+            ),
+            (
+                _story(
+                    _beat("b1", [_line("一")]),
+                    signal={"after": "b1", "until": "x", "hours": "晚上"},
+                ),
+                'signal.hours: 写法不对（要写成 "17:00-20:00"）: 晚上',
+            ),
+        ],
+    )
+    def test_mistakes_in_the_new_fields_are_pointed_out(self, data, message):
+        errors = validate_story(data)
+        assert [e for e in errors if not e.endswith('写法不对（要写成 "17:00-20:00"）: ')] == [
+            message
+        ], errors
+        assert message in validate_story(data, strict=True)
+
+    def test_well_formed_new_fields_pass_the_strict_check(self):
+        assert validate_story(_dusk_chapter(), strict=True) == []
+        assert validate_story(_recap_chapter(), strict=True) == []
+
+    def test_unknown_beat_fields_are_reported_in_strict_mode(self):
+        beat = _beat("b1", [_line("一")], note="给人看的")
+        beat["summary"] = "多余"
+        # trigger 里的未知字段两种模式都报（和原来一样）；片段自己多出来的字段只有严格模式管
+        assert validate_story(_story(beat)) == ["beats[0].trigger.note: 不认识的字段"]
+        assert "beats[0].summary: 不认识的字段" in validate_story(_story(beat), strict=True)

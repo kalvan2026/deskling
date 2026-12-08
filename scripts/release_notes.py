@@ -33,7 +33,7 @@ def tag_version(tag: str) -> str:
 
 
 def extract(changelog: str, version: str) -> str | None:
-    """抽出「## [版本] - 日期」到下一个二级标题之间的段落。"""
+    """抽出「## [版本]」到下一个二级标题之间的段落。"""
     head = re.compile(rf"^##\s+\[?v?{re.escape(version)}(?:\]|\s|$).*", re.M)
     found = head.search(changelog)
     if found is None:
@@ -62,8 +62,24 @@ def absolutize_links(text: str, tag: str, repo: str | None) -> str:
     return re.sub(r"\]\(([^)]+)\)", repl, text)
 
 
-def repo_slug() -> str | None:
-    """从 git remote origin 的 URL 拿「owner/name」，拿不到返回 None。"""
+GITHUB_ORIGIN = re.compile(
+    r"^(?:git@github\.com:|ssh://git@github\.com/|https?://(?:[^@/]+@)?github\.com/)"
+    r"([^/]+/[^/]+?)(?:\.git)?/?$"
+)
+
+
+def repo_slug(url: str | None) -> str | None:
+    """从 git remote origin 的 URL 里拿 GitHub 的「owner/name」，拿不到返回 None。
+
+    https、带令牌的、ssh 的写法都认。不是 github.com 的地址（本地路径、
+    别的托管平台）不硬拼：拼出来的链接指不到东西，不如留着相对路径。
+    """
+    match = GITHUB_ORIGIN.search(url or "")
+    return match.group(1) if match else None
+
+
+def origin_url() -> str | None:
+    """git remote origin 的 URL；没有 git、没配远端都返回 None。"""
     import subprocess
 
     try:
@@ -76,8 +92,7 @@ def repo_slug() -> str | None:
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-    match = re.search(r"[:/]([^/:]+/[^/:]+?)(?:\.git)?$", url)
-    return match.group(1) if match else None
+    return url or None
 
 
 def main(argv=None) -> int:
@@ -92,11 +107,11 @@ def main(argv=None) -> int:
     notes = extract(CHANGELOG.read_text(encoding="utf-8"), version)
     if notes is None:
         print(
-            f"✗ CHANGELOG.md 里找不到 {version} 的条目（要有一行「## [{version}] - 日期」）。",
+            f"✗ CHANGELOG.md 里找不到 {version} 的条目（要有一行「## [{version}]」）。",
             file=sys.stderr,
         )
         return 1
-    print(absolutize_links(notes, args.tag, repo_slug()))
+    print(absolutize_links(notes, args.tag, repo_slug(origin_url())))
     return 0
 
 

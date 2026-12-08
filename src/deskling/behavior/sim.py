@@ -18,8 +18,9 @@ sim 想说话、想叫出声时通过 sink 告诉外面；身上发生的事会�
 manual 手动长睡；night 凌晨两点以后它自己先睡、天亮再醒。
 
 除了状态机，sim 还替几样「慢慢积累的东西」记账：羁绊（behavior/bond.py）、
-心情（behavior/mood.py）、陪伴统计（behavior/stats.py），放剧情时也由它
-执行每一步（behavior/story.py）。这些都不需要窗口，也都能从存档恢复。
+心情（behavior/mood.py）、陪伴统计（behavior/stats.py）、性格（behavior/personality.py）、
+它叼回来的收藏（behavior/collection.py），放剧情时也由它执行每一步（behavior/story.py）。
+这些都不需要窗口，也都能从存档恢复。
 
 它什么时候说话由回应策略说了算（behavior/respond.py）：你找它永远回应；
 它自己想说的有每小时上限、一天不重复、免打扰和专注时闭嘴。主人连续工作时
@@ -31,13 +32,17 @@ from __future__ import annotations
 import logging
 import random
 import time
-from typing import Callable, Dict, List, Optional, Protocol, Sequence, Tuple, Union
+from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
 from deskling.behavior.bond import BondTracker
+from deskling.behavior.collection import Collection
+from deskling.behavior.festivals import Riddle
+from deskling.behavior.foods import EMPTY_FOODS, FoodBook
 from deskling.behavior.lines import LineBook, active_time_tags, shared_lines
 from deskling.behavior.memory import MemoryStore
 from deskling.behavior.mood import MoodTracker, mood_lines_for, prompt_hint
 from deskling.behavior.particles import Heart
+from deskling.behavior.personality import Personality
 from deskling.behavior.pomodoro import PomodoroEvent, PomodoroTimer
 from deskling.behavior.respond import (
     KIND_AUTO,
@@ -50,8 +55,9 @@ from deskling.behavior.respond import (
     classify_return,
     return_summary_key,
 )
-from deskling.behavior.stats import CompanionStats
+from deskling.behavior.stats import CompanionStats, day_key, is_night_time
 from deskling.behavior.story import POSE_STEPS, Beat, StoryPlayer, days_since
+from deskling.characters import accessories as registry
 from deskling.characters import get as get_character
 from deskling.characters.base import Character, Lines, localized_lines
 from deskling.core import i18n
@@ -182,6 +188,43 @@ def _restore(cls, value):
     return cls.from_dict(value)
 
 
+def _food_book(value: object) -> FoodBook:
+    """平时吃的东西：给了食物表就用它，给了字典就照字典搭；没给就只认节日的那几样。"""
+    if isinstance(value, FoodBook):
+        return value
+    if isinstance(value, Mapping):
+        return FoodBook(value)
+    return EMPTY_FOODS
+
+
+def _outfit(value: object) -> Dict[str, str]:
+    """主人挑的配饰（``{位置: 配饰 id}``）：只留对得上的。
+
+    存档里带回来的条目，位置不是配饰登记的那个位置、配饰已经不认识、或者那件是
+    节日专属的（本来就轮不到主人挑），都丢掉，不让一件画不出来的东西卡在那儿。
+    """
+    if not isinstance(value, Mapping):
+        return {}
+    kept: Dict[str, str] = {}
+    for slot, accessory_id in value.items():
+        item = registry.find(accessory_id)
+        if item is not None and slot == item.slot and not item.festival_only:
+            kept[item.slot] = item.id
+    return kept
+
+
+class _Riddle:
+    """它正等你猜的一条灯谜：站着不动、侧着耳朵，到了点没猜就作罢。"""
+
+    __slots__ = ("festival_id", "riddle", "until", "answered")
+
+    def __init__(self, festival_id: str, riddle: Riddle, until: float) -> None:
+        self.festival_id = festival_id
+        self.riddle = riddle
+        self.until = until  # 什么时候不等了；答过之后是「回应说完」的时刻
+        self.answered = False
+
+
 class PetSim:
     ANIM_MS = ANIM_MS  # 动画帧间隔
     SLEEP_MS = 150  # 睡觉时降帧(~6.7FPS), 呼吸动画反而更自然
@@ -241,6 +284,22 @@ class PetSim:
     YAWN_CHANCE = 0.2  # 夜深了发呆时，每一秒有这么大概率打个哈欠（有冷却）
     REACTION_HOP_SEC = 6.0  # 节日小动效的第二下最多等到什么时候
 
+    # ---- 性格、收藏、投喂、灯谜 ----
+    TRAIT_LINE_CHANCE = 0.3  # 脾气偏向明显的时候，随口说的话里这么多是那个脾气的
+    PERSONALITY_TICK_SEC = 60.0  # 多久看一次「性格今天结算了没有」
+    FETCH_PROBE_SEC = 12.0  # 它发着呆的时候，隔这么久看一次「要不要叼个东西回来」
+    FETCH_CHANCE = 0.05  # 每次看的时候有这么大的概率（活泼的它更大）
+    FETCH_FIRST_BOOST = 3.0  # 头一件来得早一些：让你早点知道它会叼东西
+    FETCH_WARMUP_SEC = 240.0  # 刚露面先不叼，等你坐下干一会儿活
+    FETCH_SEC = 3.6  # 叼着东西给你看的工夫
+    FETCH_QUIET_SEC = 30.0  # 刚说过话（招呼、关心、剧情）先不叼：让那句话落定
+    FEED_SEC = 2.4  # 吃一口（或者摇摇头）的工夫
+    FEED_MAX_A_DAY = 6  # 一天最多吃几口：没有饥饿值，吃多了只是该吃饭了
+    SIGNAL_CHANCE = 0.35  # 它有事没告诉你：每次看的时候这么大概率往屏幕那边听一听
+    SIGNAL_SEC = 3.2
+    SIGNAL_A_DAY = 3  # 一天最多这么多次，隔开半小时以上
+    SIGNAL_GAP_SEC = 1800.0
+
     def __init__(
         self,
         character: Optional[str] = None,
@@ -261,6 +320,10 @@ class PetSim:
         respond: Optional[object] = None,
         memory: Optional[object] = None,
         festivals: Optional[object] = None,
+        personality: Optional[object] = None,
+        collection: Optional[object] = None,
+        foods: Optional[object] = None,
+        outfit: Optional[Mapping[str, str]] = None,
     ) -> None:
         cfg = config or AppConfig()
         self._rng = rng
@@ -360,6 +423,13 @@ class PetSim:
         self._npc_on_stage = ""  # 还在台上的配角（段落结束时让它退场）
         self._scene_beat: Optional[Beat] = None
         self._scene_replay = False
+        self._scene_prologue: List[str] = []  # 开讲之前要先补的那几句前情
+
+        # ---- 灯谜：不是剧情，但同样「站着等你点」 ----
+        self._riddle: Optional[_Riddle] = None
+        self._signal_day = ""  # 它往屏幕那边听过一回的日子
+        self._signal_count = 0
+        self._signal_at = 0.0
 
         # ---- 回应策略、专注、番茄钟、记忆、节日 ----
         self.policy = ResponsePolicy(config=ResponseConfig.from_app(cfg))
@@ -375,8 +445,22 @@ class PetSim:
             memory if isinstance(memory, MemoryStore) else MemoryStore.from_dict(memory)
         )
         self.festivals = festivals
+
+        # ---- 性格、收藏、平时吃的东西：同样能从存档恢复 ----
+        self.personality: Personality = _restore(Personality, personality)
+        self.collection: Collection = _restore(Collection, collection)
+        self.foods: FoodBook = _food_book(foods)
+        self._outfit: Dict[str, str] = _outfit(outfit)  # 主人挑的配饰 {位置: 配饰 id}
+        self._frng = random.Random(0xF37C4)  # 叼东西、投喂用：自己的流，不碰主随机流
+        self._last_trait_line: Optional[str] = None
+        self._personality_probe = 0.0
+        self._ready_at = self._last  # 从这一刻起算「什么时候可以叼东西回来」
+        self._fetch_probe = 0.0
+        self._fed_day = ""
+        self._fed_count = 0
         self._vrng = random.Random(0x5EED)  # 只给「可有可无的新话」和小动作用，不碰主随机流
         self._last_spoken: Optional[str] = None
+        self._spoken_at = self._last  # 上一次说话是什么时候（还没说过就是刚露面那会儿）
         self._focus = False
         self._focus_read_until = 0.0
         self._away_since: Optional[float] = None  # 主人是什么时候走开的
@@ -411,6 +495,16 @@ class PetSim:
     @property
     def variant(self) -> str:
         return self._variant
+
+    @property
+    def outfit(self) -> Dict[str, str]:
+        """主人给它挑的配饰，``{位置: 配饰 id}``（比如 ``{"head": "santa_hat"}``）。
+
+        给的是一份拷贝，改它没用：要穿要摘走 ``wear`` / ``take_off``。这儿记的
+        只是主人的意思，过节那几天同一个位置由节日说了算（画面按
+        ``characters.accessories.dress`` 合）。换角色、换形态都不动它。
+        """
+        return dict(self._outfit)
 
     @property
     def voice(self) -> Lines:
@@ -458,6 +552,14 @@ class PetSim:
         """此刻画面上盖着的小动作（看书、点头、拥抱、打哈欠……），没有就返回 None。"""
         if self._overlay is not None and self._overlay[1] > self._now:
             return self._overlay[0]
+        return None
+
+    @property
+    def overlay_until(self) -> Optional[float]:
+        """此刻盖着的小动作到什么时候为止（画面层据此在快结束时把它收回原样）。
+        只给画面看：行为不读它。没有小动作就是 None。"""
+        if self._overlay is not None and self._overlay[1] > self._now:
+            return self._overlay[1]
         return None
 
     @property
@@ -550,6 +652,7 @@ class PetSim:
     def speak(self, text: str) -> None:
         """把一句话原样交给表现层。要不要说由调用方按回应策略决定（见 _say）。"""
         self._last_spoken = text
+        self._spoken_at = self._now
         self._sink.say(text)
         if self._bus is not None:
             self._bus.emit("pet.said", self._now, text=text)
@@ -579,6 +682,8 @@ class PetSim:
         """它自己想说的一句。随机数已经抽好了（所以不管说不说，随机流的消耗都一样），
         这里只决定说不说：今天说过的换一句，没得换、或者额度用完了就不说。"""
         if not pool or chosen is None:
+            return None
+        if self._holds_back():
             return None
         line = self.policy.fresh(tuple(pool), chosen, now)
         if line is None or not self.policy.allows(KIND_AUTO, now).allow:
@@ -663,6 +768,7 @@ class PetSim:
 
         抽法的随机数消耗和以前一模一样；只是不连着说同一句（池里不止一句时）。
         ``kind`` 默认是对你动作的反应（摸头、过来）；菜单里的「说句话」传 user。
+        它的脾气偏向明显的时候，闲逛那几句偶尔换成那个脾气才会说的（见 ``_with_trait``）。
         """
         mood = self.mood.current(self._now)
         line: Optional[str] = None
@@ -677,10 +783,39 @@ class PetSim:
         if line is None:
             if not self.lines:
                 return
-            line = self._rng.choice(self.lines)
-        if len(pool) > 1 and line == self._last_spoken:
+            line = self._with_trait(self._rng.choice(self.lines))
+        if len(pool) > 1 and line in pool and line == self._last_spoken:
             line = pool[(pool.index(line) + 1) % len(pool)]
         self._say(line, kind, now)
+
+    def _holds_back(self) -> bool:
+        """安静的它：这句话咽回去了。脾气不明显的时候不抽随机数。"""
+        back = self.personality.hold_back()
+        return back > 0 and self._vrng.random() < back
+
+    def _trait_pool(self) -> Tuple[str, ...]:
+        """它这个脾气的人会多说的那几句：角色自己的，加所有角色共用的。"""
+        traits = self.personality.traits()
+        if not traits:
+            return ()
+        local, shared = self._local.personality, shared_lines(self._lang).personality
+        out: List[str] = []
+        for trait in traits:
+            out.extend(local.get(trait, ()))
+            out.extend(shared.get(trait, ()))
+        return tuple(dict.fromkeys(out))
+
+    def _with_trait(self, line: str) -> str:
+        """闲逛的一句，偶尔换成带它脾气的（``TRAIT_LINE_CHANCE``）。心情台词不换：
+        心情是此刻的事，脾气是处出来的。池里不足两句、或者偏得不明显，就原句照说。"""
+        pool = self._trait_pool()
+        if len(pool) < 2 or self._vrng.random() >= self.TRAIT_LINE_CHANCE:
+            return line
+        picked = self._vrng.choice(pool)
+        if picked == self._last_trait_line:
+            picked = pool[(pool.index(picked) + 1) % len(pool)]
+        self._last_trait_line = picked
+        return picked
 
     def _say_from(
         self, pool: Sequence[str], kind: str = KIND_USER, now: Optional[float] = None
@@ -774,6 +909,34 @@ class PetSim:
         if self.memory.items:
             self.memory.clear()
             self._touch_progress()
+
+    def forget_data(self, categories: Sequence[str]) -> None:
+        """隐私中心里删掉了哪几类，内存里的那一份跟着清掉——不然下一次写盘又把它写回去。
+
+        类别 id 和隐私中心的一样（bond / mood / stats / story / respond / memory / festivals /
+        personality / collection）。不认识的、不归它管的（对话记录、日志、缓存）直接跳过。"""
+        cats = {str(cat) for cat in categories}
+        if "bond" in cats:
+            self.bond = BondTracker()
+            self._bond_level = self.bond.level
+        if "mood" in cats:
+            self.mood = MoodTracker()
+        if "stats" in cats:
+            self.stats = CompanionStats()
+        if "story" in cats and self.story is not None:
+            self.cancel_scene()  # 正在放的那段先停下，以后从头讲
+            self.story.load_progress(None)
+        if "respond" in cats:
+            self.policy.forget_spoken()
+        if "memory" in cats:
+            self.memory.clear()
+        if "festivals" in cats and self.festivals is not None:
+            self.festivals.load_dict({})
+        if "personality" in cats:
+            self.personality = Personality()
+        if "collection" in cats:
+            self.collection = Collection()
+        self._touch_progress()
 
     def memory_prompt(self) -> str:
         """给 AI 的提示词里带上它记得的事；没有记忆、或者记忆关着就是空串。"""
@@ -875,7 +1038,7 @@ class PetSim:
         if self.bond.tick_accompany(dt, now, active):
             self._touch_progress()
             self._level_up_check(now)
-        if self.stats.record_accompany(dt, now, active):
+        if self.stats.record_accompany(dt, now, active, night=is_night_time(now)):
             self._touch_progress()
         # 升级那句话：等摸头的那句说完了、它也闲下来了再说。
         # 专注里、免打扰时段先留着不说（不丢），等能说了再补上
@@ -884,6 +1047,7 @@ class PetSim:
             and now >= self._level_line[0]
             and self.state in ("idle", "walk")
             and not self._in_scene
+            and self._riddle is None
             and self.policy.allows(KIND_EVENT, now).allow
         ):
             if self._say(self._level_line[1], KIND_EVENT, now):
@@ -898,13 +1062,23 @@ class PetSim:
         self._night_tick(now)
         self._pomodoro_tick(now)
         self._care_tick(now, idle_now)
+        self._fetch_tick(now, idle_now)
+        self._personality_tick(now)
+
+    def _personality_tick(self, now: float) -> None:
+        """隔一会儿看一眼性格要不要结算：一天一次，跨过零点以后的第一回。"""
+        if now - self._personality_probe < self.PERSONALITY_TICK_SEC:
+            return
+        self._personality_probe = now
+        if self.personality.settle(self.stats, now):
+            self._touch_progress()
 
     def _followup_tick(self, now: float) -> None:
         """等一句话说完再补上的那几句（年货、红包、「你不在的时候」）：到点了就说，
         走着路也说——不然它一溜达，摸完头那句红包要到十几秒后才冒出来。
         正被拎着、蹦着、睡着、放剧情的时候不说。说不了的（免打扰、专注里）就丢掉：
         都是顺手的小话，不值得攒着。"""
-        if not self._followups or self._in_scene or self._exiting:
+        if not self._followups or self._in_scene or self._exiting or self._riddle is not None:
             return
         if self.state not in ("idle", "walk"):
             return
@@ -930,6 +1104,7 @@ class PetSim:
             self.state != "idle"
             or self.jump_pending
             or self._in_scene
+            or self._riddle is not None
             or self._exiting
             or self.come_x is not None
             or self._entrance_target is not None
@@ -940,7 +1115,12 @@ class PetSim:
 
     def _night_tick(self, now: float) -> None:
         """凌晨两点以后它先睡（睡到早上七点，或者被你摸醒）；天亮了自己起来。"""
-        if self._in_scene or self._exiting or self._entrance_target is not None:
+        if (
+            self._in_scene
+            or self._riddle is not None
+            or self._exiting
+            or self._entrance_target is not None
+        ):
             return
         sleeping = self.state == "sleep" and self._sleep_kind == "night"
         if not self.policy.should_sleep_early(now):
@@ -968,13 +1148,15 @@ class PetSim:
             self.set_state("sleep", kind="night", now=now, announce=False)
 
     def _care_tick(self, now: float, idle_now: Callable[[], float]) -> None:
-        """隔一会儿看一次：夜深了要不要劝你睡，要不要提一句你说过的事。
-        你不在电脑前（键鼠闲了很久）就什么都不说——对着空椅子说话没有意义。"""
+        """隔一会儿看一次：夜深了要不要劝你睡，要不要提一句你说过的事，要不要往屏幕
+        那边听一听、叼个小东西回来。你不在电脑前（键鼠闲了很久）就什么都不做——
+        对着空椅子说话没有意义，叼东西给谁看。"""
         if now - self._bedtime_probe < self.BEDTIME_CARE_PROBE_SEC:
             return
         self._bedtime_probe = now
         if (
             self._in_scene
+            or self._riddle is not None
             or self._exiting
             or self._quiet_mode()
             or self.state not in ("idle", "walk")
@@ -1001,6 +1183,78 @@ class PetSim:
             if line and self._say(line, KIND_AUTO, now):
                 self._last_recall = now
                 self._touch_progress()
+                return  # 刚提了一件事，这一回不再做别的
+        self._signal_tick(now)
+
+    def _signal_tick(self, now: float) -> None:
+        """它有事没告诉你（上一章留了个尾巴）：隔一会儿就朝屏幕那边侧着耳朵听一听。
+        不说话，只是画面；故事里那句揭底的话还没到，不能在这儿说漏。
+        一天最多几回，回回隔着半小时以上。"""
+        story = self.story
+        if story is None or not story.signal_due(now):
+            return
+        today = day_key(now)
+        if self._signal_day != today:
+            self._signal_day, self._signal_count = today, 0
+        if self._signal_count >= self.SIGNAL_A_DAY or now - self._signal_at < self.SIGNAL_GAP_SEC:
+            return
+        if self._vrng.random() >= self.SIGNAL_CHANCE:
+            return
+        self._signal_count += 1
+        self._signal_at = now
+        self._hops_left = 0
+        self.dir, self.flip = -1, True
+        self._set_overlay("listen", now + self.SIGNAL_SEC, now)
+
+    def _fetch_tick(self, now: float, idle_now: Callable[[], float]) -> None:
+        """隔一会儿看一次：要不要叼个小东西回来给你。只在它发着呆、你也在的时候，
+        一天最多一件，没叼过的优先；都齐了就不再叼。头一件来得快一些。
+        随机数走自己的流，不碰主随机流。"""
+        if now - self._fetch_probe < self.FETCH_PROBE_SEC:
+            return
+        self._fetch_probe = now
+        if self.collection.full or now - self._ready_at < self.FETCH_WARMUP_SEC:
+            return
+        if (
+            self.state != "idle"
+            or self._overlay is not None
+            or self.come_x is not None
+            or self._entrance_target is not None
+            or self.jump_pending
+            or self._in_scene
+            or self._riddle is not None
+            or self._exiting
+            or self._quiet_mode()
+        ):
+            return
+        try:
+            present = idle_now() < self._away_sec()
+        except Exception:
+            present = True
+        if not present:
+            return
+        today = day_key(now)
+        if any(stamp.startswith(today) for stamp in self.collection.items.values()):
+            return  # 今天已经叼回来一件了
+        if self._followups or now - self._spoken_at < self.FETCH_QUIET_SEC:
+            return  # 刚说过话，或者还有一句等着说（招呼、关心）：不抢话
+        chance = self.FETCH_CHANCE * self.personality.boost()
+        if not self.collection.items:
+            chance *= self.FETCH_FIRST_BOOST
+        if self._frng.random() >= chance:
+            return
+        item = self.collection.pick(self._frng)
+        if item is None:
+            return
+        self.collection.add(item.id, now)
+        self._touch_progress()
+        self._hops_left = 0
+        self._set_overlay("fetch", now + self.FETCH_SEC, now)
+        if self._bus is not None:
+            self._bus.emit(
+                "pet.item_found", now, item=item.id, emoji=item.emoji, label=item.name(self._lang)
+            )
+        self._line(shared_lines(self._lang).found, KIND_AUTO, now, rng=self._frng)
 
     # ---------------------------------------------------------------- 番茄钟
     def start_pomodoro(self, now: Optional[float] = None) -> bool:
@@ -1181,11 +1435,18 @@ class PetSim:
             "_away_since",
             "state_changed_at",
             "last_landed_at",
+            "_ready_at",
+            "_fetch_probe",
+            "_personality_probe",
+            "_signal_at",
+            "_spoken_at",
         )
         for name in names:
             value = getattr(self, name, None)
             if isinstance(value, float) and value > 0.0:
                 setattr(self, name, value + shift)
+        if self._riddle is not None and self._riddle.until != FOREVER:
+            self._riddle.until += shift
         if self._level_line is not None:
             self._level_line = (self._level_line[0] + shift, self._level_line[1])
         self._followups = [f.shifted(shift) for f in self._followups]
@@ -1348,8 +1609,8 @@ class PetSim:
         if self.mood.on_pat(now):  # 摸一下，委屈立刻好
             self._touch_progress()
         self._record_pat(now)
-        if self._in_scene:
-            return
+        if self._in_scene or self._riddle is not None:
+            return  # 等你猜灯谜的时候也是：只冒爱心，谜面还留在气泡里
         self.speak_random(KIND_REACT, now)
         self.call(KIND_REACT, now)
         self._festival_pat(now)
@@ -1405,7 +1666,12 @@ class PetSim:
         eng = self.festivals
         if eng is None or not self.policy.allows(KIND_EVENT, now).allow:
             return False
-        if self.state in ("held", "fall", "purr", "sleep") or self._in_scene or self._exiting:
+        if (
+            self.state in ("held", "fall", "purr", "sleep")
+            or self._in_scene
+            or self._riddle is not None
+            or self._exiting
+        ):
             return False
         text = eng.take_wish(now, self._lang) or eng.take_daily(now, self._lang)
         if not self._say(text, KIND_EVENT, now):
@@ -1413,21 +1679,96 @@ class PetSim:
         self._touch_progress()  # 「今年（今天）说过了」要落盘，不然重启又说一遍
         return True
 
-    def feed(self, food: str, now: Optional[float] = None) -> bool:
-        """喂它一口年夜饭（鱼 / 汤圆 / 饺子）。说什么由节日表决定，不在饭点就什么都不做。
-        算你对它做的事：不占额度；它在专注里看书，就不接这一口。"""
+    def _free_to_eat(self) -> bool:
+        """此刻接不接吃的。睡着、被拎着、蹦着跳着、被摸着打呼噜、放着剧情、等你猜灯谜，
+        都不接；专注里在一旁看书，也不接。"""
+        return not (
+            self._quiet_mode()
+            or self._exiting
+            or self._riddle is not None
+            or self._in_scene
+            or self.state in ("held", "fall", "purr", "sleep", "dance")
+        )
+
+    def can_feed(self, now: Optional[float] = None) -> bool:
+        """此刻喂它一口，它吃得下吗：菜单上的投喂项亮不亮。"""
         now = self._t(now)
+        return self._free_to_eat() and self._fed_today(now) < self.FEED_MAX_A_DAY
+
+    def _fed_today(self, now: float) -> int:
+        """今天已经吃了几口（不存盘：重启以后从头数）。"""
+        today = day_key(now)
+        if self._fed_day != today:
+            self._fed_day, self._fed_count = today, 0
+        return self._fed_count
+
+    def _feed_lines(self, taste: str, trait: str = "") -> Tuple[str, ...]:
+        """这一口它说的话：角色自己的，加所有角色共用的。``taste`` 是这一口的口味
+        （love / ok / no / full）。``trait`` 是把口味改了的那种脾气（傲娇 / 直率）——
+        这种时候先说专门给这种脾气的话（``feed`` 一节里以脾气命名的栏目），没写就按口味说。"""
+        local, shared = self._local.feed, shared_lines(self._lang).feed
+        out: List[str] = []
+        if trait:
+            out.extend(local.get(trait, ()))
+            out.extend(shared.get(trait, ()))
+        if not out:
+            out.extend(local.get(taste, ()))
+            out.extend(shared.get(taste, ()))
+        return tuple(dict.fromkeys(out))
+
+    def feed(self, food: str, now: Optional[float] = None) -> bool:
+        """喂它一口。过年那几样（鱼、汤圆、饺子）吃什么由节日表决定；平时看食物表
+        （foods.json）：爱吃的冒一堆爱心，不爱的摇摇头。食物表上写「还行」的那几样，
+        看它最近的脾气（``Personality.taste``）。算你对它做的事：不占额度。
+        它睡着、被拎着、放着剧情、等你猜灯谜、专注里看书，就不接这一口。
+        吃够了一天的份会摇头告诉你。返回它有没有理这一口（理了不一定说话：免打扰时段
+        只冒爱心）。"""
+        now = self._t(now)
+        if not food or not self._free_to_eat():
+            return False
         eng = self.festivals
-        if eng is None or not food or self._quiet_mode() or self._exiting:
-            return False
-        if self.state in ("held", "fall", "purr", "sleep") or self._in_scene:
-            return False
-        text = eng.feed_line(food, now, self._lang)
-        if not text:
-            return False
-        for _ in range(4):
+        dinner = eng.feed_line(food, now, self._lang) if eng is not None else None
+        if dinner is not None:
+            return self._eat("love", dinner, 4, now)
+        item = self.foods.find(self.character_id, food)
+        if item is None:
+            return False  # 不在它的菜单上
+        taste, trait = self.personality.taste(item.like)
+        if self._fed_today(now) >= self.FEED_MAX_A_DAY:
+            return self._nibble(now)  # 今天吃不下了：摇摇头，不记
+        return self._eat(taste, None, {"love": 5, "ok": 3, "no": 0}[taste], now, trait)
+
+    def _eat(
+        self, taste: str, text: Optional[str], hearts: int, now: float, trait: str = ""
+    ) -> bool:
+        """吃一口（``taste`` 是 love / ok / no）：记一笔，说一句这个口味的话。
+        咬了一口才发现不爱吃的也算一口，只是不记羁绊——它没骗你。
+        ``trait``：这一口的口味是脾气改出来的（见 ``_feed_lines``）。"""
+        self._fed_today(now)
+        self._fed_count += 1
+        self._hops_left = 0
+        self._set_overlay("shake" if taste == "no" else "eat", now + self.FEED_SEC, now)
+        for _ in range(hearts):
             self.hearts.append(Heart(BODY_SPOT[0], BODY_SPOT[1], self._rng))
-        return self._say(text, KIND_REACT, now)
+        if taste != "no":
+            self.bond.award("feed", now)
+            self._level_up_check(now)
+        self.stats.record_feed(now)
+        self._touch_progress()
+        line = text or self._pick_line(
+            self._feed_lines(taste, trait), KIND_REACT, now, rng=self._frng
+        )
+        if line is not None:
+            self._say(line, KIND_REACT, now)  # 免打扰时段吃不说话，爱心照冒
+        return True
+
+    def _nibble(self, now: float) -> bool:
+        """今天吃不下了：摇摇头告诉你。不记。"""
+        self._hops_left = 0
+        self._set_overlay("shake", now + self.FEED_SEC, now)
+        line = self._pick_line(self._feed_lines("full"), KIND_REACT, now, rng=self._frng)
+        self._say(line, KIND_REACT, now)  # 没词可说也摇过头了
+        return True
 
     def _follow(self, text: str, kind: str, now: float, delay: float = 3.2) -> None:
         """排一句等一下再补的话。前面还有几句没说，就往后顺延，不挤在一起。"""
@@ -1661,19 +2002,26 @@ class PetSim:
 
     # ---------------------------------------------------------------- 剧情
     def interrupt(self, now: Optional[float] = None) -> bool:
-        """主人来搭话了（比如点了右键菜单）。正在放的剧情就此打住，算跳过。"""
-        if not self._in_scene:
-            return False
-        self._scene_end(self._t(now), skipped=True)
-        return True
+        """主人来搭话了（比如点了右键菜单）。正在放的剧情就此打住，算跳过；
+        等你猜的灯谜也收起来。"""
+        now = self._t(now)
+        if self._in_scene:
+            self._scene_end(now, skipped=True)
+            return True
+        return self._riddle_end(now)
 
     def _abort_scene(self) -> None:
-        """正在放的剧情被主人的动作打断了：算跳过（跳过之后不再放，但可以回看）。"""
+        """正在放的剧情被主人的动作打断了：算跳过（跳过之后不再放，但可以回看）。
+        灯谜也一样收起来。"""
         if self._in_scene:
             self._scene_end(self._now, skipped=True)
+        if self._riddle is not None:
+            self._riddle_end(self._now)
 
     def _cancel_scene(self) -> None:
         """这段先搁下，不算看过（以后还会排上）：要开始专注了，或者电脑睡了一觉回来。"""
+        if self._riddle is not None:
+            self._riddle_end(self._now)
         if not self._in_scene:
             return
         beat = self._scene_beat
@@ -1734,6 +2082,7 @@ class PetSim:
         """这一段到此为止。放完了、或者被打断（``skipped``，算跳过）都记成看过、不会再放；
         ``shelved`` 是「先搁下」：不算看过，以后还会排上。"""
         beat, replay = self._scene_beat, self._scene_replay
+        caught_up = not self._scene_prologue  # 开讲前的几句前情都说完了
         self._in_scene = False
         self._scene_walk_left = 0
         self._scene_edge = ""
@@ -1741,10 +2090,19 @@ class PetSim:
         self._choice_pending = False
         self._scene_beat = None
         self._scene_replay = False
+        self._scene_prologue = []
         if self.story is not None:
             if shelved:
-                self.story.cancel()
+                self.story.cancel()  # 先搁下：没看完的这段以后还排得上，前情也还得补
             else:
+                if beat is not None:
+                    if replay:
+                        self.story.note_replayed(beat.id)  # 你自己回看过了，不用再补
+                    else:
+                        if caught_up:
+                            self.story.note_recapped(beat)  # 它前面的旧账补过了，翻篇
+                        if skipped:
+                            self.story.note_skipped(beat.id)  # 下一段开讲前补一句它讲了什么
                 self.story.finish(now)
         self._npc_exit()
         self.set_state("idle", now=now)
@@ -1768,6 +2126,14 @@ class PetSim:
     def _scene_next(self, now: float) -> None:
         """放下一步。条件不满足的步骤直接略过；放完了就收尾。
         一步至少停到台词说完：气泡显示一句要 1.6 ~ 3.4 秒。"""
+        if self._scene_prologue:
+            # 开讲之前，先把上一段你没看完的补一句（前情提要）
+            text = self._scene_prologue.pop(0)
+            self._switch("idle", now)
+            self.frame_i = 0
+            self._say(text, KIND_EVENT, now)
+            self._scene_until = now + max(1.5, 0.16 * len(text) + 1.5)
+            return
         step = self.story.next_step()
         while step is not None and not self._step_applies(step):
             step = self.story.next_step()
@@ -1862,9 +2228,12 @@ class PetSim:
                 self._say(step.say, speak_kind, now)
 
     def choose(self, choice_id: str, now: Optional[float] = None) -> bool:
-        """你在剧情的选项里点了一个。记下这个选择，说一句对应的回应，接着往下放。
-        没有在等选择、或者没有这个选项，就什么都不做。"""
+        """你在剧情（或者灯谜）的选项里点了一个。剧情：记下这个选择，说一句对应的回应，
+        接着往下放；灯谜：猜对给小奖励，猜错告诉你答案。没有在等选择、或者没有这个选项，
+        就什么都不做。"""
         now = self._t(now)
+        if self._riddle is not None:
+            return self._riddle_choose(choice_id, now)
         if not self._in_scene or not self._choice_pending or self.story is None:
             return False
         choice = self.story.choose(choice_id, now)
@@ -1887,7 +2256,9 @@ class PetSim:
         return True
 
     def skip_choice(self, now: Optional[float] = None) -> bool:
-        """没选（选项摆到点了自己收起来了）：不勉强，接着往下放。"""
+        """没选（选项摆到点了自己收起来了）：不勉强，接着往下放。灯谜也是：不猜就不猜。"""
+        if self._riddle is not None:
+            return self._riddle_end(self._t(now))
         if not self._choice_pending:
             return False
         self._choice_pending = False
@@ -1896,14 +2267,19 @@ class PetSim:
 
     @property
     def choice_pending(self) -> bool:
-        """剧情正停在选项上等你点。"""
-        return self._choice_pending
+        """剧情（或者一条灯谜）正停在选项上等你点。"""
+        return self._choice_pending or self._riddle is not None
+
+    @property
+    def in_riddle(self) -> bool:
+        """它正出一道灯谜等你猜。"""
+        return self._riddle is not None
 
     def start_scene(self, beat: Beat, now: Optional[float] = None, replay: bool = False) -> bool:
         """开始放一段剧情。被拎着、在半空中、被摸着打呼噜的时候不开始；
         专注里也不开始（新放的）。回看是你自己点的，什么时候都行。"""
         now = self._t(now)
-        if self.story is None or self._in_scene or self._exiting:
+        if self.story is None or self._in_scene or self._exiting or self._riddle is not None:
             return False
         if self.state in ("held", "fall", "purr"):
             return False
@@ -1916,6 +2292,8 @@ class PetSim:
         self._in_scene = True
         self._scene_beat = beat
         self._scene_replay = bool(replay)
+        # 新放的一段，开讲前先补前情；回看是你自己点的，不用补
+        self._scene_prologue = [] if replay else list(self.story.recap_for(beat))
         self.story.begin(beat, replay)
         if self._bus is not None:
             self._bus.emit("pet.story_started", now, beat=beat.id, replay=bool(replay))
@@ -1926,7 +2304,7 @@ class PetSim:
         """此刻（startup / return / rest）有没有一段该放的剧情。没有就返回 None。
         专注里、免打扰时段不放（放了也没法出声）。"""
         now = self._t(now)
-        if self.story is None or self._in_scene or self._exiting:
+        if self.story is None or self._in_scene or self._exiting or self._riddle is not None:
             return None
         if self.state in ("held", "fall", "purr", "sleep"):
             return None
@@ -1940,6 +2318,7 @@ class PetSim:
             days=days_since(self.adopted_at or "", now),
             active_festivals=active,
             now=now,
+            level=self.bond.level.level,  # 有的片段要等你们熟一点才讲
         )
 
     def story_note(self, flag: str, now: Optional[float] = None) -> None:
@@ -1949,10 +2328,122 @@ class PetSim:
 
     def replay_story(self, beat_id: str, now: Optional[float] = None) -> bool:
         """回看一段看过的剧情。只重放，不动进度。"""
-        if self.story is None or self._in_scene or self._exiting:
+        if self.story is None or self._in_scene or self._exiting or self._riddle is not None:
             return False
         beat = self.story.find(beat_id)
         return beat is not None and self.start_scene(beat, now, replay=True)
+
+    # ---------------------------------------------------------------- 灯谜
+    def start_riddle(self, now: Optional[float] = None) -> bool:
+        """出一道灯谜（右键菜单「猜灯谜」）。它转过身朝着屏幕左边——慢慢来的那个方向——
+        侧着耳朵，说出谜面，等你点。今天问过的不再问。"""
+        now = self._t(now)
+        eng = self.festivals
+        if eng is None or self._riddle is not None or self._in_scene or self._exiting:
+            return False
+        if self.state in ("held", "fall", "purr", "sleep") or self._quiet_mode():
+            return False
+        if self.policy.is_quiet_hours(now):
+            return False
+        offered = eng.riddles(now)
+        if not offered:
+            return False
+        festival_id, index, riddle = offered[0]
+        eng.note_riddle(now, festival_id, index)
+        self._touch_progress()  # 「问过了」要落盘，不然重启又问同一条
+        self._jump_at = 0.0
+        self._entrance_target = None
+        self.come_x = None
+        self._hops_left = 0
+        self._riddle = _Riddle(festival_id, riddle, now + self.CHOICE_WAIT_SEC)
+        self._switch("idle", now)
+        self.frame_i = 0
+        self.dir, self.flip = -1, True
+        self._overlay = ("listen", now + self.CHOICE_WAIT_SEC)
+        self._say(riddle.question(self._lang), KIND_USER, now)
+        if self._bus is not None:
+            self._bus.emit(
+                "pet.choices",
+                now,
+                beat="riddle",
+                options=[(str(i), riddle.option(i, self._lang)) for i in range(riddle.size)],
+                timeout=self.CHOICE_WAIT_SEC,
+            )
+        return True
+
+    def _riddle_choose(self, choice_id: str, now: float) -> bool:
+        """你在灯谜里点了一个答案。猜对给小奖励，猜错把答案告诉你，都不催、不扣。"""
+        riddle = self._riddle
+        if riddle is None or riddle.answered:
+            return False
+        try:
+            index = int(choice_id)
+        except (TypeError, ValueError):
+            return False
+        if not 0 <= index < riddle.riddle.size:
+            return False
+        riddle.answered = True
+        lang = self._lang
+        right = index == riddle.riddle.answer
+        text = ""
+        if right:
+            self.call(KIND_REACT, now)
+            for _ in range(5):
+                self.hearts.append(Heart(BODY_SPOT[0], BODY_SPOT[1], self._rng))
+            good = None
+            eng = self.festivals
+            if eng is not None:
+                good = eng.riddle_solved(now, riddle.festival_id)
+            # 赢来的小东西自己带着一句要说的话；今天的已经拿过了，就只是夸夸你
+            if good is not None:
+                self._touch_progress()
+                text = good.line(lang)
+                if self._bus is not None:
+                    self._bus.emit(
+                        "pet.item_found",
+                        now,
+                        item=good.id,
+                        emoji=good.emoji or "🎁",
+                        label=good.label(lang),
+                    )
+        if not text:
+            text = self._riddle_line("right" if right else "wrong")
+            if not right:
+                text = text.replace("{answer}", riddle.riddle.answer_text(lang))
+        spoken = self._say(text, KIND_USER, now)
+        # 等这一句说完再回到平时的样子；没说出来就站两秒。
+        # 侧耳的姿势跟着改到同一个时刻：画面层靠它知道什么时候该把头回正
+        riddle.until = now + (max(2.0, 0.16 * len(text) + 1.5) if spoken else 2.0)
+        self._overlay = ("listen", riddle.until)
+        return True
+
+    def _riddle_line(self, key: str) -> str:
+        """猜灯谜时说的那一句（共用台词本的 riddle 一节）；没写就什么都不说。"""
+        pool = shared_lines(self._lang).riddle_lines(key)
+        if not pool:
+            return ""
+        return pool[0] if len(pool) == 1 else self._frng.choice(pool)
+
+    def _step_riddle(self, now: float) -> None:
+        """等你猜的时候它站着不动。到了点（或者答完那句说完了）就回到平时。"""
+        if self._riddle is not None and now >= self._riddle.until:
+            self._riddle_end(now)
+
+    def _riddle_end(self, now: float) -> bool:
+        """灯谜到此为止（答完了、到点了、被别的事打断）。返回刚才是不是正等着你猜。"""
+        if self._riddle is None:
+            return False
+        riddle, self._riddle = self._riddle, None
+        self._overlay = None
+        self.set_state("idle", now=now)
+        if self._bus is not None:
+            self._bus.emit(
+                "pet.riddle_ended",
+                now,
+                festival=riddle.festival_id,
+                answered=riddle.answered,
+            )
+        return True
 
     def _scene_to_edge(self, now: float, dt: float, bounds: Bounds) -> None:
         """go_edge：走到屏幕边（去接配角、送配角）。到了就走下一步。"""
@@ -2034,6 +2525,38 @@ class PetSim:
         if self._bus is not None:
             self._bus.emit("pet.mute_changed", now, muted=self.muted)
         return self.muted
+
+    # ---------------------------------------------------------------- 打扮
+    # 这儿只记「主人想让它戴什么」，不碰状态机也不碰随机流：戴上什么样是画面的事。
+    # 节日要它戴的那几件不进这本账（见 festivals.accessories()），节日专属的配饰
+    # （小灯笼）主人也挑不了。
+    def wear(self, slot: str, accessory_id: str, now: Optional[float] = None) -> bool:
+        """给某个位置挑一件配饰，原来那件换下来。挑不动就返回 False、什么都不变。
+
+        配饰不认识、不是戴在这个位置的、节日专属的，都挑不了；本来就戴着这件
+        也算没变。换了发 ``pet.outfit_changed``（``slot``、``accessory``）。
+        """
+        now = self._t(now)
+        item = registry.find(accessory_id)
+        if item is None or item.festival_only or item.slot != slot:
+            return False
+        if self._outfit.get(slot) == item.id:
+            return False
+        self._outfit[slot] = item.id
+        if self._bus is not None:
+            self._bus.emit("pet.outfit_changed", now, slot=slot, accessory=item.id)
+        return True
+
+    def take_off(self, slot: str, now: Optional[float] = None) -> bool:
+        """把这个位置上主人挑的那件摘下来。这个位置本来就什么都没挑，返回 False。
+        摘了发 ``pet.outfit_changed``（``slot``、``accessory=None``）。"""
+        now = self._t(now)
+        if slot not in self._outfit:
+            return False
+        del self._outfit[slot]
+        if self._bus is not None:
+            self._bus.emit("pet.outfit_changed", now, slot=slot, accessory=None)
+        return True
 
     # ---------------------------------------------------------------- 主循环
     def place_at(self, x: int, y: int) -> None:
@@ -2138,6 +2661,8 @@ class PetSim:
             self._step_scene(now, dt, bounds)
         elif self._exiting:
             self._step_exit(now, dt)
+        elif self._riddle is not None:
+            self._step_riddle(now)
         else:
             self._step_behavior(now, dt, bounds, rng, idle_now, scale)
             self._advance_frame(scale)
@@ -2178,6 +2703,7 @@ class PetSim:
         别的倒计时本来就有上限，到点自然过去。"""
         if self._in_scene:
             self._cancel_scene()
+        self._riddle_end(now)
 
     def _owner_returned(self, now: float, bounds: Bounds) -> None:
         """你回来了。离开多久，就用多大的劲儿迎接：10 分钟内点个头；10 分钟到 1 小时

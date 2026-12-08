@@ -1,5 +1,5 @@
 {
-  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。下划线开头的键是给人看的说明，程序不读。",
+  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf / lantern），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效；几个节日的配饰和见面话叠在同一天，档期最短的那个说了算。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。下划线开头的键是给人看的说明，程序不读。riddles 是灯谜（元宵）：一条有 q（谜面）、options（两个或三个选项，各写 zh / en）和 answer（对的那个的下标），右键菜单里点「猜灯谜」它就问一条，猜对了把 reward 写的那样东西给你（进了口袋）。card 写 true 的那一天，它会给你一张心意卡，写的是你们这一年里的事（情人节）；这一天的 lines 是见面话，递卡时说的是它自己的那句。",
   "events": [
     {
       "id": "winter_solstice",
@@ -141,15 +141,6 @@
           "label_en": "Tangerines"
         }
       ]
-    },
-    {
-      "id": "spring_reunion",
-      "name": "团圆",
-      "start": "02-05",
-      "end": "02-08",
-      "accessory": null,
-      "effect": null,
-      "_note": "只给剧情定档期（下篇）"
     },
     {
       "id": "spring_eve",
@@ -308,11 +299,28 @@
       "reaction": "hop"
     },
     {
+      "id": "valentine",
+      "name": "情人节",
+      "start": "02-14",
+      "end": "02-14",
+      "card": true,
+      "lines": {
+        "zh": [
+          "今天好多人在送花",
+          "你忙你的，我陪着"
+        ],
+        "en": [
+          "Lots of flowers out today",
+          "You do your thing, I'm here"
+        ]
+      }
+    },
+    {
       "id": "lantern_festival",
       "name": "元宵",
       "start": "02-20",
       "end": "02-20",
-      "accessory": "red_scarf",
+      "accessory": "lantern",
       "effect": "lantern",
       "lines": {
         "zh": [
@@ -323,6 +331,276 @@
           "Lantern Festival!",
           "Round lanterns, together"
         ]
+      },
+      "feed": {
+        "tangyuan": {
+          "zh": "甜甜的，团团圆圆",
+          "en": "Sweet! Together and round",
+          "label_zh": "一碗汤圆",
+          "label_en": "Tangyuan"
+        }
+      },
+      "riddles": [
+        {
+          "q": {
+            "zh": "白天睡夜里醒，程序员老朋友",
+            "en": "Asleep by day, awake at night"
+          },
+          "options": [
+            {
+              "zh": "咖啡",
+              "en": "Coffee"
+            },
+            {
+              "zh": "熬夜",
+              "en": "Staying up late"
+            },
+            {
+              "zh": "鼠标",
+              "en": "A mouse"
+            }
+          ],
+          "answer": 1
+        },
+        {
+          "q": {
+            "zh": "它一跑，全公司都紧张",
+            "en": "When it runs, the whole office tenses"
+          },
+          "options": [
+            {
+              "zh": "改bug",
+              "en": "Bug fixes"
+            },
+            {
+              "zh": "发版",
+              "en": "A release"
+            },
+            {
+              "zh": "开会",
+              "en": "A meeting"
+            }
+          ],
+          "answer": 1
+        },
+        {
+          "q": {
+            "zh": "删了它就好了，谁也不知道为啥",
+            "en": "Delete it and it just works again"
+          },
+          "options": [
+            {
+              "zh": "文档",
+              "en": "Docs"
+            },
+            {
+              "zh": "日志",
+              "en": "Logs"
+            },
+            {
+              "zh": "缓存",
+              "en": "Cache"
+            }
+          ],
+          "answer": 2
+        },
+        {
+          "q": {
+            "zh": "明明没动它，它就坏了",
+            "en": "Nobody touched it, and it broke"
+          },
+          "options": [
+            {
+              "zh": "显示器",
+              "en": "The monitor"
+            },
+            {
+              "zh": "椅子",
+              "en": "The chair"
+            },
+            {
+              "zh": "代码",
+              "en": "The code"
+            }
+          ],
+          "answer": 2
+        },
+        {
+          "q": {
+            "zh": "写的人最懂，三天后自己也懵",
+            "en": "The author gets it, for three days"
+          },
+          "options": [
+            {
+              "zh": "产品需求",
+              "en": "The spec"
+            },
+            {
+              "zh": "自己的代码",
+              "en": "My own code"
+            },
+            {
+              "zh": "公司制度",
+              "en": "Company rules"
+            }
+          ],
+          "answer": 1
+        },
+        {
+          "q": {
+            "zh": "999 个都过了，就它红了",
+            "en": "999 passed. This one went red"
+          },
+          "options": [
+            {
+              "zh": "年终奖",
+              "en": "The bonus"
+            },
+            {
+              "zh": "测试用例",
+              "en": "A test case"
+            },
+            {
+              "zh": "外卖",
+              "en": "Lunch"
+            }
+          ],
+          "answer": 1
+        },
+        {
+          "q": {
+            "zh": "能跑就别动它，说的是？",
+            "en": "It runs, so don't touch it. What is it?"
+          },
+          "options": [
+            {
+              "zh": "跑步机",
+              "en": "A treadmill"
+            },
+            {
+              "zh": "闹钟",
+              "en": "An alarm"
+            },
+            {
+              "zh": "祖传代码",
+              "en": "Legacy code"
+            }
+          ],
+          "answer": 2
+        },
+        {
+          "q": {
+            "zh": "昨天还是特性，今天就成了它",
+            "en": "A feature yesterday, this today"
+          },
+          "options": [
+            {
+              "zh": "新同事",
+              "en": "A new hire"
+            },
+            {
+              "zh": "工位",
+              "en": "A desk"
+            },
+            {
+              "zh": "bug",
+              "en": "A bug"
+            }
+          ],
+          "answer": 2
+        },
+        {
+          "q": {
+            "zh": "一个请稍等就半天，转圈圈",
+            "en": "One moment, please… it spins for ages"
+          },
+          "options": [
+            {
+              "zh": "风扇",
+              "en": "A fan"
+            },
+            {
+              "zh": "加载中",
+              "en": "A loading screen"
+            },
+            {
+              "zh": "洗衣机",
+              "en": "A washer"
+            }
+          ],
+          "answer": 1
+        },
+        {
+          "q": {
+            "zh": "天天 new 它，生活里没有",
+            "en": "Created daily with new. Still single"
+          },
+          "options": [
+            {
+              "zh": "快递",
+              "en": "A parcel"
+            },
+            {
+              "zh": "会议",
+              "en": "A meeting"
+            },
+            {
+              "zh": "对象",
+              "en": "A partner"
+            }
+          ],
+          "answer": 2
+        },
+        {
+          "q": {
+            "zh": "合并的时候最容易打架的地方",
+            "en": "Where things fight hardest when merging"
+          },
+          "options": [
+            {
+              "zh": "分支",
+              "en": "Branches"
+            },
+            {
+              "zh": "食堂",
+              "en": "The canteen"
+            },
+            {
+              "zh": "电梯",
+              "en": "The lift"
+            }
+          ],
+          "answer": 0
+        },
+        {
+          "q": {
+            "zh": "一行没改，提交了三百个文件",
+            "en": "One line changed, 300 files committed"
+          },
+          "options": [
+            {
+              "zh": "勤奋",
+              "en": "Hard work"
+            },
+            {
+              "zh": "格式化",
+              "en": "A formatter"
+            },
+            {
+              "zh": "备份",
+              "en": "A backup"
+            }
+          ],
+          "answer": 1
+        }
+      ],
+      "reward": {
+        "id": "lantern_charm",
+        "emoji": "🏮",
+        "zh": "小灯笼拿好，你猜对了",
+        "en": "This lantern is yours. You got it",
+        "label_zh": "小灯笼",
+        "label_en": "Little lantern"
       }
     }
   ]

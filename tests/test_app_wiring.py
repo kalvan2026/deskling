@@ -1,26 +1,31 @@
 """完整应用里新接的线：存档、节日开关、记忆和对话、开场剧情、换语言、屏幕上的节日小物、
-菜单和托盘上的开关、锁屏、音量。
+菜单和托盘上的开关、锁屏、音量；喂它吃的东西、此刻才有的几样、梦、心意卡、收藏册、
+隐私中心、全局快捷键、给它打扮。
 
 每个测试都用自己的临时主目录、不出声；时间是固定的（2027 年春节前后），
 屏幕一律当「亮着、没锁」——测试结果不看出测试那天的日历，也不看这台机器锁没锁。
 """
 
 import json
+import random
 import time
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 from conftest import Clock
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QSystemTrayIcon
+from test_hotkeys import FakeBackend
 
 from deskling import VERSION, app
 from deskling import platform as pet_platform
 from deskling.core import paths
 from deskling.core.config import config_from_dict
 from deskling.core.update import AUTO_CHECK_FILE, UpdateInfo, read_last_attempt, write_last_attempt
-from deskling.ui import pet_window
+from deskling.render.dream import Dream
+from deskling.ui import fonts, pet_window
+from deskling.ui.hotkeys import parse_combo
 
 STEP = 0.07  # 动画帧间隔（秒）
 
@@ -34,6 +39,8 @@ SPRING = _at(1, 26)  # 年味期头一天：灯笼、红围巾、年货，「那
 EVE = _at(2, 5)  # 除夕：再加福字、红包、年夜饭，「守岁」在档期里
 DAY_AFTER = _at(2, 8)  # 初二：年味期里，节日表里只剩灯笼
 MARCH = _at(3, 1)  # 年味散了
+VALENTINE = _at(2, 14)  # 情人节：一天一次的心意卡
+LANTERN = _at(2, 20)  # 元宵：汤圆、灯谜
 
 
 @pytest.fixture
@@ -80,6 +87,11 @@ def make_app(home, monkeypatch):
             widget.deleteLater()
         pet.window.hide()
         pet.window.deleteLater()
+        for (
+            widget
+        ) in pet._side_windows():  # 陪伴卡、收藏册、心意卡、隐私中心、衣柜：关掉，别留给下一个测试
+            widget.hide()
+            widget.deleteLater()
         if pet.tray is not None:
             pet.tray.hide()
             pet.tray.deleteLater()
@@ -169,10 +181,13 @@ def test_turning_festivals_off_from_the_menu_clears_the_screen_and_is_remembered
     pet, clk = make_app(tray=True)
     win = pet.window
     win.show()
-    tick(pet, clk)  # 露面后的第一拍：今天的装扮、小物、当天该讲的节日篇就都来了
+    tick(pet, clk)  # 露面后的第一拍：今天的装扮、小物就都来了
     assert win.decor.kind == "lantern" and win.fu.kind == "fu_sticker"
-    assert win._accessory == "red_scarf" and win._extra_actions == ("sweep",)
-    assert pet.sim.story.playing is not None and pet.sim.story.playing.id == "spring_eve"
+    assert win._accessories == ("red_scarf",) and win._extra_actions == ("sweep",)
+    assert pet.sim.story.playing is None, "故事不抢在头一拍：等它站稳、招呼打完"
+    # 下一轮日常检查就讲；它要是正巧打了个盹（睡着不讲），就等它醒来之后的那一轮
+    tick_until(pet, clk, lambda: pet.sim.story.playing is not None, limit=90.0)
+    assert pet.sim.story.playing.id == "spring_eve"
     assert tray_actions(pet)["节日模式"].isChecked() is True
 
     assert pet.set_festivals(False) is True
@@ -182,11 +197,12 @@ def test_turning_festivals_off_from_the_menu_clears_the_screen_and_is_remembered
     assert win.decor.kind is None and win.fu.kind is None
     assert not win.decor.isVisible() and not win.fu.isVisible()
     assert not win.decor.animating and not win.fu.animating
-    assert win._accessory is None and win._extra_actions == ()
+    assert win._accessories == () and win._extra_actions == ()
     assert win._effects == ()
     # 节日篇放了一半：先搁下，不算看过，再打开还会讲
     assert not pet.sim.in_scene and "spring_eve" not in pet.sim.story.seen
-    assert pet.feed_items() == []  # 年夜饭也收了
+    foods = [name for _id, name, _icon in pet.feed_items()]
+    assert foods and not {"一条鱼", "一碗汤圆", "一盘饺子"} & set(foods), "年夜饭收了，平时的还在"
     assert tray_actions(pet)["节日模式"].isChecked() is False
 
     assert pet.set_festivals(True) is True
@@ -194,16 +210,22 @@ def test_turning_festivals_off_from_the_menu_clears_the_screen_and_is_remembered
     assert saved_config(home)["behavior"]["festivals_enabled"] is True
     assert tray_actions(pet)["节日模式"].isChecked() is True
     assert win.decor.kind == "lantern" and win.fu.kind == "fu_sticker", "立刻摆回来"
-    assert win._accessory == "red_scarf" and len(pet.feed_items()) == 3
-    tick(pet, clk, seconds=21)  # 下一回日常检查（每 20 秒一次）：接着讲
-    assert pet.sim.story.playing is not None and pet.sim.story.playing.id == "spring_eve"
+    assert win._accessories == ("red_scarf",)
+    festive = [name for _id, name, _icon in pet.feed_items()][:3]
+    assert festive == ["一条鱼", "一碗汤圆", "一盘饺子"], "年夜饭摆回来，排在最前面"
+    tick_until(
+        pet, clk, lambda: pet.sim.story.playing is not None, limit=90.0
+    )  # 下一轮日常检查：接着讲
+    assert pet.sim.story.playing.id == "spring_eve"
 
 
 def test_turning_festivals_off_takes_the_snail_off_the_stage_and_parks_the_letter(make_app, home):
     pet, clk = make_app(now=SPRING)
     win = pet.window
     win.show()
-    tick_until(pet, clk, lambda: win.npc.on_stage, limit=5.0)  # 「那边的信」自己开讲，慢慢爬上台
+    tick_until(
+        pet, clk, lambda: win.npc.on_stage, limit=90.0
+    )  # 过一会儿「那边的信」自己开讲，慢慢爬上台
     assert pet.sim.story.playing is not None and pet.sim.story.playing.id == "spring_letter"
     assert win.npc.isVisible() and win.decor.kind == "lantern"
 
@@ -448,7 +470,7 @@ def test_the_fu_sticker_it_gave_you_stays_up_until_the_new_year_mood_is_over(mak
 
 
 # ---------------------------------------------------------------- 菜单、托盘上的开关
-def test_the_menu_and_tray_switches_drive_the_real_pet(make_app):
+def test_the_menu_and_tray_switches_drive_the_real_pet(make_app, qtbot):
     pet, clk = make_app(tray=True)
     lines = said(pet)
     hooks = pet._menu_hooks()
@@ -473,8 +495,16 @@ def test_the_menu_and_tray_switches_drive_the_real_pet(make_app):
     pocket = hooks["pocket_items"]()
     assert pocket[0] == ("✉️", "空白信纸") and len(pocket) == 2, "纪念物在前，年货在后"
 
-    assert [name for _id, name in hooks["feed_items"]()] == ["一条鱼", "一碗汤圆", "一盘饺子"]
-    hooks["feed"]("fish")
+    foods = hooks["feed_items"]()
+    assert [(food_id, name) for food_id, name, _icon in foods][:3] == [
+        ("fish", "一条鱼"),
+        ("tangyuan", "一碗汤圆"),
+        ("dumpling", "一盘饺子"),
+    ], "过节那几样排在最前面"
+    assert all(icon for _id, _name, icon in foods), "每一样都有图标：菜单上是看得见的"
+    hooks["feed"]("fish")  # 藏着的它也被请了出来；吃的从光标那儿飞过去，到了嘴边才开口
+    assert pet.window.isVisible()
+    qtbot.waitUntil(lambda: "年年有余，真香" in lines, timeout=4000)
     assert lines[-1] == "年年有余，真香", lines
 
 
@@ -691,3 +721,537 @@ def test_quitting_cancels_the_next_ask_and_waits_for_one_still_running(
     pet._on_quit()
     assert len(waits) == 1 and 8_000 < waits[0] <= 12_000, "问一次最多 8 秒：等它问完再退"
     assert pet._update_timer is None and asked_in(pet) is None
+
+
+# ---------------------------------------------------------------- 启动的时候，什么都不抢在走进来前面
+def test_a_story_that_was_due_waits_for_it_to_walk_in_and_say_hello_first(make_app, monkeypatch):
+    """启动那一下正巧有一段早就该讲的：也要等它从屏幕边上走进来、招呼说完。
+    半道上被拦下来的话，它就停在屏幕边上，站定之后的事也全没了。"""
+    timers = _capture_timers(monkeypatch)
+    pet, clk = make_app(now=DAY_AFTER, state=_an_hour_of_company(DAY_AFTER))
+    lines = said(pet)
+    entered = []
+    pet.bus.subscribe("pet.entered", entered.append)
+    assert pet.sim.story_due("rest", clk()) is not None, "今天确实有一段该讲的"
+
+    pet._walk_in()
+    pet.window.start()
+    tick(pet, clk, seconds=0.5)  # 启动后的第一拍：维护检查只记下时间
+    tick_until(pet, clk, lambda: entered, limit=5.0)
+    tick(pet, clk, seconds=2.0)
+    assert pet.sim.story.playing is None and len(lines) == 1, "招呼说完了，没有别的话来顶它"
+    assert [ms for ms, _fn in timers if ms < 10_000] == [3000]
+
+    _arrival_timer(timers)()
+    assert pet.sim.in_scene and pet.sim.story.playing.id == "ch1_first_hour"
+
+
+def test_on_a_festival_day_the_festival_hello_gets_said_in_full_too(make_app, monkeypatch):
+    timers = _capture_timers(monkeypatch)
+    pet, clk = make_app(now=EVE)
+    lines = said(pet)
+    entered = []
+    pet.bus.subscribe("pet.entered", entered.append)
+
+    pet._walk_in()
+    pet.window.start()
+    tick_until(pet, clk, lambda: entered, limit=5.0)
+    tick(pet, clk, seconds=2.0)
+    assert len(lines) == 1 and pet.sim.story.playing is None, "见面那句节日话说完整了"
+
+    _arrival_timer(timers)()
+    assert pet.sim.in_scene, "站定了、喘匀了，过节的那一段才开讲"
+
+
+# ---------------------------------------------------------------- 梦
+def _known_for_a_while(pet) -> None:
+    """把羁绊直接提到「眼熟」：要熟到这一步，睡着才有的可梦。"""
+    pet.sim.bond.points = 600
+
+
+def test_it_dreams_of_what_you_two_did_that_day_each_thing_once_it_knows_you(make_app):
+    pet, clk = make_app(now=MARCH)
+    pet.sim.stats.record_chat(clk())
+    assert pet._dream_for(()) is None, "刚认识：还不到有什么可梦的时候"
+
+    _known_for_a_while(pet)
+    assert pet._dream_for(()) == Dream("chat")
+    assert pet._dream_for(("chat",)) is None, "一件事只梦一遍；都梦过了就踏实睡"
+
+    pet.sim.stats.record_pomodoro(clk())
+    pet.sim.stats.record_pat(clk())
+    assert pet._dream_for(("chat",)) == Dream("pomodoro", 1), "一起专注过的番茄钟排在最前头"
+    for _ in range(4):
+        pet.sim.stats.record_pat(clk())
+    assert pet._dream_for(("chat", "pomodoro")) == Dream("pat"), "这天被摸够五下，才梦得到摸头"
+    assert pet._dream_for(("chat", "pomodoro", "pat")) is None
+
+
+def test_after_midnight_it_dreams_of_the_day_that_just_ended(make_app):
+    pet, clk = make_app(now=_at(3, 1, 23))
+    _known_for_a_while(pet)
+    pet.sim.stats.record_chat(clk())
+    clk.now = _at(3, 2, 2)
+    assert pet._dream_for(()) == Dream("chat"), "后半夜：梦的是刚过去的那一天"
+
+    pet.sim.stats.record_feed(clk())
+    assert pet._dream_for(()) == Dream("feed"), "新的一天有了自己的事，就梦新的事"
+    assert pet._dream_for(("feed",)) is None, "不回头去翻前一天的旧账"
+
+
+def test_what_it_brought_you_is_dreamed_that_night_only(make_app):
+    pet, clk = make_app(now=MARCH)
+    _known_for_a_while(pet)
+    assert pet.sim.collection.add("bug", clk())
+    assert pet._dream_for(()) == Dream("fetch")
+    clk.now += 86400
+    assert pet._dream_for(()) is None, "叼回来那件事，只当天梦"
+
+
+def test_while_it_sits_on_a_secret_it_sometimes_dreams_of_that_silhouette(make_app):
+    pet, clk = make_app(
+        now=MARCH, state={"story": {"seen": ["ch3_left", "ch3_name", "ch3_secret"]}}
+    )
+    _known_for_a_while(pet)
+    assert pet.sim.story.waiting(), "第三章讲完、第四章还没来：它有事没告诉你"
+    assert pet._dream_for(()) is None, "当天一件可梦的事都没有：不为了那个剪影硬造一个梦"
+
+    for _ in range(5):
+        pet.sim.stats.record_pat(clk())
+    pet._dream_rng = random.Random(1)  # 掷出来的是「梦见它」
+    assert pet._dream_for(()) == Dream("echo")
+    assert pet._dream_for(("echo",)) == Dream("pat"), "一晚只出现一次"
+    pet._dream_rng = random.Random(0)  # 掷出来的是「照旧」
+    assert pet._dream_for(()) == Dream("pat")
+
+
+# ---------------------------------------------------------------- 喂它吃的
+def test_feeding_wakes_it_up_and_clears_a_riddle_out_of_the_way(make_app, qtbot):
+    pet, clk = make_app(now=LANTERN)
+    lines = said(pet)
+    pet.window.set_hidden(False)
+    pet.sim.manual_sleep(clk())
+    assert pet.sim.state == "sleep"
+    pet.feed("tangyuan", "🍡")
+    assert pet.window.isVisible() and pet.sim.state != "sleep", "睡着的话，叫醒它吃"
+    qtbot.waitUntil(lambda: "甜甜的，团团圆圆" in lines, timeout=4000)
+
+    assert pet.start_riddle() is True and pet.sim.in_riddle
+    pet.feed("tangyuan", "🍡")
+    assert not pet.sim.in_riddle, "吃的来了，灯谜先收起"
+
+
+def test_the_food_menu_is_its_own_and_puts_the_festival_dishes_on_top(make_app):
+    pet, clk = make_app(now=MARCH)
+    pet.window.show()
+
+    def ids() -> list:
+        return [food_id for food_id, _name, _icon in pet.feed_items()]
+
+    assert ids() == ["crumbs", "worm", "corn", "rice_ball", "chili"], "鸭哥哥自己那几样"
+    pet.sim.set_character("cat")
+    assert ids() == ["dried_fish", "treat", "freeze_dried", "catnip", "lemon"], "换了角色，菜单也换"
+    pet.sim.set_character("penguin")
+    everyday = ids()
+    assert everyday == ["fish", "krill", "ice_cube", "cookie", "squid"]
+    assert all(name and icon for _f, name, icon in pet.feed_items()), "每一样都有名字、有图标"
+
+    clk.now = EVE
+    assert ids() == ["fish", "tangyuan", "dumpling"] + everyday[1:], (
+        "过年那几样排在前头；和平时重样的（企鹅的小鱼）不列两遍"
+    )
+    clk.now = LANTERN
+    assert ids() == ["tangyuan"] + everyday, "元宵只多一碗汤圆"
+
+    assert pet.set_focus(True) and pet.feed_items() == [], "它专心陪着你的时候，不列吃的"
+    assert not pet.set_focus(False) and pet.feed_items(), "不专注了，菜单就回来"
+
+
+def test_in_quiet_hours_it_does_not_start_a_riddle(make_app):
+    """免打扰时段里它不主动开口：灯谜不列、也开不了。吃的照旧列着——那是你要喂它。"""
+    pet, clk = make_app(
+        now=LANTERN, cfg={"behavior": {"quiet_hours_start": "00:00", "quiet_hours_end": "23:59"}}
+    )
+    pet.window.show()
+    assert pet.extra_items() == [] and pet.feed_items()
+    assert pet.start_riddle() is False and not pet.sim.in_riddle
+
+
+# ---------------------------------------------------------------- 此刻才有的几样
+def test_the_extra_menu_entries_come_with_the_day_and_stay_while_there_is_something_to_show(
+    make_app,
+):
+    pet, clk = make_app(now=MARCH)
+
+    def names() -> list:
+        return [text for _icon, text, _do in pet.extra_items()]
+
+    assert names() == [], "平平常常的一天：没有多出来的东西"
+
+    clk.now = LANTERN
+    assert names() == ["猜灯谜"]
+    assert pet.sim.collection.add("bug", clk())
+    assert names() == ["猜灯谜", "它的收藏册"], "叼回来过东西，收藏册才出现"
+    assert pet.extra_items()[1][2] == pet.show_collection
+
+    clk.now = MARCH
+    assert names() == ["它的收藏册"], "过了那一天灯谜就没了；收藏册是攒起来的，一直在"
+
+
+# ---------------------------------------------------------------- 心意卡
+def test_on_valentines_day_it_writes_you_a_note_once_and_you_can_read_it_again(make_app, home):
+    pet, clk = make_app(now=VALENTINE)
+    lines = said(pet)
+    assert pet._hand_note_card(clk()) is False and pet._note_card is None, "藏着的时候不递"
+
+    pet.window.show()
+    assert pet._hand_note_card(clk()) is True
+    assert lines == ["写了一张给你，收好"]
+    note = pet._note_card
+    assert note is not None and note.isVisible()
+    assert pet._hand_note_card(clk()) is False and pet._note_card is note, "一天只给一次"
+    assert [text for _i, text, _do in pet.extra_items()] == ["今天的心意卡"]
+    pet._persist()
+    assert saved_state(home)["festivals"]["card_days"] == ["2027-02-14"], "「今年给过了」记下来"
+
+    again, clk2 = make_app(now=VALENTINE)  # 同一天你重启了程序
+    again.window.show()
+    assert again._hand_note_card(clk2()) is False and again._note_card is None, (
+        "它还认得：今天已经给过了"
+    )
+    assert [text for _i, text, _do in again.extra_items()] == ["今天的心意卡"]
+    again.extra_items()[0][2]()
+    assert again._note_card is not None and again._note_card.isVisible(), "想回看还看得到"
+
+
+def test_the_note_waits_for_a_moment_when_it_does_not_get_in_the_way(make_app, home):
+    """免打扰时段、你把它藏着、它暂停了、正在讲故事：都先不递，等下一回。"""
+    pet, clk = make_app(
+        now=VALENTINE, cfg={"behavior": {"quiet_hours_start": "13:00", "quiet_hours_end": "15:00"}}
+    )
+    pet.window.show()
+    assert pet._hand_note_card(clk()) is False, "免打扰时段里不打扰"
+
+    clk.now = _at(2, 14, 16)
+    pet.window.hide()
+    assert pet._hand_note_card(clk()) is False
+    pet.window.show()
+    pet.sim.pause()
+    assert pet._hand_note_card(clk()) is False
+    pet.sim.resume(clk())
+    assert pet.sim.start_scene(pet.sim.story.find("ch2_blank"), clk())
+    assert pet._hand_note_card(clk()) is False, "正在讲故事：这一张等故事讲完"
+    assert pet.festivals.to_dict()["card_days"] == [], "没递出去就不算给过"
+
+    pet.sim.cancel_scene()
+    assert pet._hand_note_card(clk()) is True and pet._note_card is not None
+
+
+def test_left_running_over_night_it_still_gets_its_note_on_the_day(make_app):
+    pet, clk = make_app(now=_at(2, 13, 23))
+    pet.window.show()
+    tick(pet, clk, seconds=3)
+    assert pet._note_card is None, "前一天晚上：什么都还没有"
+
+    clk.now = VALENTINE
+    tick(pet, clk, seconds=21)  # 日常检查的下一轮
+    assert pet._note_card is not None and pet._note_card.isVisible()
+
+
+# ---------------------------------------------------------------- 小窗不挡事
+def test_the_collection_and_the_note_are_small_windows_that_do_not_block_anything(make_app):
+    pet, clk = make_app(now=VALENTINE)
+    pet.window.show()
+    pet.sim.collection.add("bug", clk())
+    assert pet._hand_note_card(clk())
+    note = pet._note_card
+    assert note.windowModality() == Qt.WindowModality.NonModal
+
+    pet.show_collection()
+    book = pet._collection
+    pet.sim.collection.add("leaf", clk())  # 开着的时候它又叼回来一件
+    pet.show_collection()
+    assert pet._collection is book and book.isVisible(), "已经开着：换成此刻的样子"
+    assert note.isVisible(), "两个小窗各开各的"
+
+    book.close()
+    assert pet._collection is None
+    pet.show_collection()
+    assert pet._collection is not book, "关掉再开：重新搭一个，内容永远是此刻的"
+    note.close()
+    assert pet._note_card is None
+
+
+# ---------------------------------------------------------------- 给它打扮
+def test_what_you_pick_in_the_wardrobe_is_worn_at_once_and_still_there_next_time(make_app, home):
+    pet, clk = make_app()
+    win = pet.window
+    win.show()
+    tick(pet, clk)
+    assert win._accessories == ("red_scarf",), "过年这几天围巾是它自己戴的"
+    assert "outfit" not in saved_state(home), "还没挑过：存档里不多这一段"
+
+    assert pet._menu_hooks()["open_wardrobe"] == pet.show_wardrobe, "右键菜单那一项通到衣柜"
+    pet.show_wardrobe()
+    closet = pet._wardrobe
+    assert closet is not None and closet.isVisible()
+    assert closet.windowModality() == Qt.WindowModality.NonModal
+
+    assert pet.sim.wear("head", "santa_hat", clk())
+    assert win._accessories == ("red_scarf", "santa_hat"), "戴上什么马上换，不用等下一轮检查"
+    assert saved_state(home)["outfit"] == {"head": "santa_hat"}, "挑了就落盘"
+    assert not pet.sim.wear("head", "lantern", clk()), "小灯笼是节日的：挑不了"
+    assert win._accessories == ("red_scarf", "santa_hat")
+
+    assert pet.set_festivals(False)
+    assert win._accessories == ("santa_hat",), "节日的小物收了，你挑的那件还在"
+    assert pet.set_festivals(True)
+
+    pet.show_wardrobe()
+    assert pet._wardrobe is closet, "已经开着：不重开一个"
+    closet.close()
+    assert pet._wardrobe is None
+    pet.show_wardrobe()
+    assert pet._wardrobe is not closet
+    assert pet._wardrobe.isVisible()
+
+
+def test_on_a_festival_day_the_festival_wins_the_spot_and_your_pick_comes_back_after(
+    make_app, home
+):
+    pet, clk = make_app()
+    assert pet.sim.wear("head", "santa_hat", clk())
+    assert pet.sim.wear("neck", "red_scarf", clk())  # 和它自己戴的是同一条：记下了，这几天看不出来
+
+    # 元宵：头上是它的小灯笼，脖子上还是那条围巾。重启之后你挑的都还在
+    lantern_day, clock = make_app(now=LANTERN)
+    lantern_day.window.show()
+    tick(lantern_day, clock)
+    assert lantern_day.sim.outfit == {"head": "santa_hat", "neck": "red_scarf"}
+    assert lantern_day.window._accessories == ("red_scarf", "lantern")
+    assert saved_state(home)["outfit"] == {"head": "santa_hat", "neck": "red_scarf"}
+
+    # 年味散了：节日的都摘了，换回你挑的
+    march, later = make_app(now=MARCH)
+    march.window.show()
+    tick(march, later)
+    assert march.window._accessories == ("red_scarf", "santa_hat")
+
+    assert march.sim.take_off("head", later()) and march.sim.take_off("neck", later())
+    assert march.window._accessories == ()
+    assert "outfit" not in saved_state(home), "摘光了：存档里不留这一段"
+    assert not march.sim.take_off("head", later()), "本来就什么都没挑"
+
+
+# ---------------------------------------------------------------- 隐私中心删了之后
+def test_what_you_delete_in_the_privacy_center_is_gone_from_its_head_and_the_save_file(
+    make_app, home, monkeypatch
+):
+    pet, clk = make_app(now=VALENTINE)
+    pet.window.show()
+    pet._on_ask("我叫小林，明天要交周报")
+    assert pet.sim.collection.add("bug", clk())
+    assert pet._hand_note_card(clk()), "过节的记录里有它的份"
+    assert pet.sim.start_scene(pet.sim.story.find("ch2_blank"), clk()) and pet.sim.in_scene
+    pet.sim.bond.points = 900
+
+    released = []
+    monkeypatch.setattr(app.logging_setup, "release_log_files", lambda: released.append(True))
+    pet._on_before_delete(["story", "memory"])
+    assert released == [], "不删日志，就不用让出日志文件"
+    pet._on_before_delete(["cache", "logs"])
+    assert released == [True], "正要删日志：先让出日志文件，不然前脚删、后脚又写出一个"
+
+    pet._on_data_deleted(["story", "memory", "collection", "bond", "chat"])
+    assert not pet.sim.in_scene and not pet.sim.story.has_progress(), "正讲的那段停下，从头再来"
+    assert pet.memories() == [] and pet.sim.owner_name == ""
+    assert pet.sim.collection.count == 0 and pet.sim.bond.points == 0
+    assert not (home / paths.CHAT_HISTORY_FILE).exists()
+    pet._persist()  # 下一回存盘不会把删掉的又写回去
+    saved = saved_state(home)
+    assert "story" not in saved and "collection" not in saved and saved["bond"]["points"] == 0
+    assert saved["memory"]["items"] == []
+
+    pet._on_data_deleted(["festivals"])
+    assert pet.festivals.to_dict()["card_days"] == [] and not pet._card_day_today(clk()), (
+        "过节的记录也清了"
+    )
+
+
+# ---------------------------------------------------------------- 全局快捷键
+def test_global_hotkeys_stay_off_until_you_turn_them_on_and_then_do_what_you_asked(
+    make_app, monkeypatch
+):
+    backend = FakeBackend()
+    monkeypatch.setattr(app.PetApp, "hotkey_backend", backend)
+    pet, clk = make_app()
+    patted = []
+    pet.bus.subscribe("pet.patted", patted.append)
+    assert backend.calls == [] and pet.hotkeys.active == {}, "默认关着：一个组合键也不向系统要"
+
+    pet._apply_hotkeys(
+        replace(
+            pet.config.hotkeys,
+            enabled=True,
+            come="Ctrl+Alt+D",
+            pat="Ctrl+Alt+P",
+            chat="Ctrl+Alt+C",
+        )
+    )
+    assert set(pet.hotkeys.active) == {"come", "pat", "chat"} and pet._hotkey_failures == {}
+    assert [what for what, _key, _mods in backend.calls] == ["register"] * 3
+
+    pet.window.set_hidden(True)  # 你把它藏在托盘里
+    backend.press(parse_combo("Ctrl+Alt+P"))  # 「摸一下」
+    assert pet.window.isVisible() and len(patted) == 1, "藏着的时候先请它出来，再摸"
+    chat = pet.window.chat
+    backend.press(parse_combo("Ctrl+Alt+C"))  # 「和它聊天」
+    assert chat.isVisible()
+    backend.press(parse_combo("Ctrl+Alt+C"))
+    assert not chat.isVisible(), "再按一次收起来"
+
+    monkeypatch.setattr(pet, "_cursor_pos", lambda: None)
+    pet._on_hotkey("come")
+    assert pet.sim.come_x is None, "问不到鼠标在哪儿：它不乱走"
+    monkeypatch.setattr(pet, "_cursor_pos", lambda: (300, 500))
+    pet._on_hotkey("come")
+    assert pet.sim.come_x == 300, "「叫它过来」：朝鼠标所在的屏幕那一边走"
+
+    # 设不上的（写法认不出、被别的程序占着、和别的动作重了）记下来告诉设置窗口，别的不受影响
+    shown = []
+    pet.settings = SimpleNamespace(show_hotkey_failures=shown.append)
+    try:
+        backend.taken.add(parse_combo("Ctrl+Alt+P"))
+        pet._apply_hotkeys(
+            replace(pet.config.hotkeys, enabled=True, come="D", pat="Ctrl+Alt+P", chat="Ctrl+Alt+P")
+        )
+        assert pet._hotkey_failures == {"come": "bad", "pat": "conflict", "chat": "duplicate"}
+        assert shown == [pet._hotkey_failures], "设置窗口开着：没设上的马上告诉它"
+        assert pet.hotkeys.active == {} and backend.handlers == {}
+    finally:
+        pet.settings = None
+
+    pet._apply_hotkeys(replace(pet.config.hotkeys, enabled=False))
+    assert pet._hotkey_failures == {} and pet.hotkeys.active == {}, "关掉开关：全部还回去"
+    on = replace(pet.config.hotkeys, enabled=True, come="", pat="Ctrl+Alt+Shift+P", chat="")
+    pet._apply_hotkeys(on)
+    assert set(pet.hotkeys.active) == {"pat"}
+    pet._on_quit()
+    assert pet.hotkeys.active == {} and backend.handlers == {}, "走之前把借来的组合键都还回去"
+
+
+def test_hotkeys_that_failed_to_register_say_why_under_their_rows_in_the_real_settings_window(
+    make_app, monkeypatch
+):
+    """应用层告诉的是真的设置窗口：哪一行没设上、为什么，就写在哪一行下面；
+    后来都设上了，那几句收回去，不留一句过期的。"""
+    backend = FakeBackend()
+    monkeypatch.setattr(app.PetApp, "hotkey_backend", backend)
+    pet, _clk = make_app()
+    pet.open_settings()
+    dialog = pet.settings
+    dialog.hotkeys_on.blockSignals(True)  # 只翻开关，不排保存：登记是这里手动做的
+    dialog.hotkeys_on.setChecked(True)
+    dialog.hotkeys_on.blockSignals(False)
+    dialog._sync_hotkey_rows()
+    notes = dialog._hotkey_notes
+    assert all(note.isHidden() for note in notes.values()), "还没登记过，谁也别先说"
+
+    backend.taken.add(parse_combo("Ctrl+Alt+P"))
+    pet._apply_hotkeys(
+        replace(pet.config.hotkeys, enabled=True, come="D", pat="Ctrl+Alt+P", chat="Ctrl+Alt+P")
+    )
+    assert "写法认不出来" in notes["come"].text() and not notes["come"].isHidden()
+    assert "已经被占用了" in notes["pat"].text() and not notes["pat"].isHidden()
+    assert "同一个组合键" in notes["chat"].text() and not notes["chat"].isHidden()
+
+    backend.taken.clear()  # 那个组合键腾出来了，三行也都改对了
+    pet._apply_hotkeys(
+        replace(
+            pet.config.hotkeys,
+            enabled=True,
+            come="Ctrl+Alt+D",
+            pat="Ctrl+Alt+Shift+P",
+            chat="Ctrl+Alt+C",
+        )
+    )
+    assert pet._hotkey_failures == {} and set(pet.hotkeys.active) == {"come", "pat", "chat"}
+    assert all(note.isHidden() for note in notes.values()), "都设上了：那几句收回去"
+
+
+# ---------------------------------------------------------------- 字号、高对比、诊断报告
+def test_a_bigger_text_and_high_contrast_reach_the_pet_and_the_windows_that_are_open(make_app):
+    pet, clk = make_app(now=VALENTINE)
+    pet.window.show()
+    pet.sim.collection.add("bug", clk())
+    assert pet._hand_note_card(clk())
+    pet.show_collection()
+    pet.show_wardrobe()
+    book, note, closet = pet._collection, pet._note_card, pet._wardrobe
+    assert pet.window._bubble_extra == 0 and not pet.window._high_contrast
+
+    try:
+        pet.apply_settings(
+            replace(pet.config, ui=replace(pet.config.ui, text_size="l", high_contrast=True)),
+            pet.sim.muted,
+        )
+        assert pet.window._bubble_extra == 17 and pet.window._high_contrast
+        assert pet._collection is book and pet._note_card is note and pet._wardrobe is closet, (
+            "开着的小窗不关，跟着换"
+        )
+        assert fonts.text_factor() == pytest.approx(1.17)
+
+        pet.apply_settings(
+            replace(
+                pet.config,
+                ui=replace(pet.config.ui, language="en", text_size="l", high_contrast=True),
+            ),
+            pet.sim.muted,
+        )
+        assert note.windowTitle() == "A little note", "换了语言，开着的小窗也跟着换"
+        assert closet.windowTitle() == "Dress it up"
+        assert book.windowTitle() == "Pudding's collection" or "collection" in book.windowTitle()
+    finally:
+        fonts.set_text_size("m")  # 字号是全局的：别留给下一个测试
+
+
+def test_the_check_report_tells_how_the_interface_is_set_up(make_app, home):
+    pet, _clk = make_app()
+    report = app.describe(home, pet.config)
+    assert "界面: 语言 zh；字号 中；高对比 关；全局快捷键 关" in report
+
+    hotkeys = replace(pet.config.hotkeys, enabled=True, come="Ctrl+Alt+D", pat=" ", chat="")
+    ui = replace(pet.config.ui, text_size="l", high_contrast=True)
+    report = app.describe(home, replace(pet.config, ui=ui, hotkeys=hotkeys))
+    assert "界面: 语言 zh；字号 大；高对比 开；全局快捷键 开（叫它过来 Ctrl+Alt+D）" in report
+
+    # 报告贴进 issue 之后，读的人要能在自己设置的「快捷键」页上找到是哪一栏：
+    # 动作名和那一页的标签是同一份，照着翻译表核对，别各写各的
+    catalog = json.loads((paths.resource("i18n") / "zh.json").read_text(encoding="utf-8"))
+    hotkeys = replace(hotkeys, pat="Ctrl+Alt+P", chat="Ctrl+Alt+C")
+    report = app.describe(home, replace(pet.config, hotkeys=hotkeys))
+    assert (
+        "全局快捷键 开（{} Ctrl+Alt+D，{} Ctrl+Alt+P，{} Ctrl+Alt+C）".format(
+            catalog["set_hotkey_come"], catalog["set_hotkey_pat"], catalog["set_hotkey_chat"]
+        )
+        in report
+    )
+
+
+def test_flipping_the_systems_reduce_motion_switch_is_followed_without_a_restart(
+    make_app, monkeypatch
+):
+    switch = [False]  # 系统设置里「减弱动态效果」现在开着没有
+    monkeypatch.setattr(pet_window.platform, "reduce_motion_enabled", lambda: switch[0])
+    pet, clk = make_app()
+    assert not pet.window._reduced_motion and not pet.sim.reduced_motion
+
+    switch[0] = True  # 你去了系统设置，把它打开
+    tick(pet, clk, 19.0)
+    assert not pet.window._reduced_motion, "还没到下一轮日常检查"
+    tick(pet, clk, 2.0)
+    assert pet.window._reduced_motion and pet.sim.reduced_motion, "二十秒内跟上，不用重启"
+
+    switch[0] = False  # 又关了
+    tick_until(pet, clk, lambda: not pet.window._reduced_motion, limit=30.0)
+    assert not pet.sim.reduced_motion

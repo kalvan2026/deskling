@@ -107,6 +107,10 @@ class SharedLines:
     bond: Mapping[str, Tuple[str, ...]]
     bye: Tuple[str, ...]
     care: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 关心你的那几句
+    personality: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 性格台词
+    feed: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 投喂台词
+    found: Tuple[str, ...] = ()  # 叼着东西回来时说的
+    riddle: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 猜灯谜：right / wrong
 
     def timed_lines(self, tags: Sequence[str]) -> Tuple[str, ...]:
         out: List[str] = []
@@ -123,6 +127,19 @@ class SharedLines:
     def care_lines(self, key: str) -> Tuple[str, ...]:
         """关心你的话：夜深了、专注结束、你不在的时候……没有这一类就是空的。"""
         return self.care.get(key, ())
+
+    def personality_lines(self, trait: str) -> Tuple[str, ...]:
+        """它偏向哪一栏脾气时多说的话（所有角色通用的那几句）。"""
+        return self.personality.get(trait, ())
+
+    def feed_lines(self, taste: str) -> Tuple[str, ...]:
+        """喂它吃一口之后说的话：爱吃、还行、不爱吃、吃饱了。"""
+        return self.feed.get(taste, ())
+
+    def riddle_lines(self, key: str) -> Tuple[str, ...]:
+        """猜灯谜时说的话：``right`` 猜对了（没有小东西可给的时候说）、``wrong`` 猜错了
+        （``{answer}`` 换成正确答案）。"""
+        return self.riddle.get(key, ())
 
 
 EMPTY_SHARED = SharedLines(timed={}, mood={}, bond={}, bye=())
@@ -163,6 +180,10 @@ def shared_lines(lang: str = "zh") -> SharedLines:
             section = data.get("zh")  # 缺的语言回退中文
         if isinstance(section, Mapping):
             bye = section.get("bye")
+            # found 是一串台词，不是 {标签: […]}；单独写一句字符串也认
+            raw_found = section.get("found")
+            if isinstance(raw_found, str):
+                raw_found = [raw_found]
             result = SharedLines(
                 timed=group(section, "timed"),
                 mood=group(section, "mood"),
@@ -171,6 +192,12 @@ def shared_lines(lang: str = "zh") -> SharedLines:
                 if isinstance(bye, list)
                 else (),
                 care=group(section, "care"),
+                personality=group(section, "personality"),
+                feed=group(section, "feed"),
+                found=tuple(str(x).strip() for x in raw_found or () if str(x).strip())
+                if isinstance(raw_found, list)
+                else (),
+                riddle=group(section, "riddle"),
             )
     _shared_cache[key] = result
     return result

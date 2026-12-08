@@ -61,10 +61,20 @@ CAT_REACH = {1: (99.0, 87.0), 3: GRIP}
 # 地上、前胸抬起来。头不跟着转——帽子和围巾是按头待在原地的时候量的。
 CAT_SIT = (84.0, 88.0, -14.0)
 CAT_SIT_TAIL = turned(28.0, 64.0, *CAT_SIT)  # 尾巴根跟着身子挪到哪儿
+# 抖耳朵（姿态键 ear = 1）时耳朵绕头心甩开多少度：正数往外倒，负数往里立。
+# 绕头心转，耳根就一直贴着头缘
+CAT_EAR_SWING = 12.0
+# 头低到这个深度（姿态键 head_dy）就压到近侧腿上了。再低（叼东西、吃东西），
+# 近侧腿画到头后面去，不然会横在脸上
+CAT_HEAD_OVER_LEGS = 6.0
 
 
-def _ear(p, hx, hy, r, side, pal):
-    """圆润猫耳: 圆角三角, 粉色内耳不到尖。side=-1 左 / +1 右"""
+def _ear(p, hx, hy, r, side, pal, swing=0.0):
+    """圆润猫耳: 圆角三角, 粉色内耳不到尖。side=-1 左 / +1 右。
+    swing 是绕头心转的角度（抖耳朵）；0 就不转，画出来的和从前一样"""
+    if swing:
+        p.save()
+        turn(p, hx, hy, swing)
     path = QPainterPath()
     path.moveTo(hx + side * r * 0.28, hy - r * 0.96)  # 耳根前(靠头顶中线)
     path.quadTo(
@@ -85,6 +95,8 @@ def _ear(p, hx, hy, r, side, pal):
     no_pen(p)
     p.setBrush(QColor(*pal["pink"]))
     p.drawPath(inner)
+    if swing:
+        p.restore()
 
 
 def _legs(o):
@@ -174,15 +186,18 @@ def draw_cat(p, o, variant):
             p.drawLine(QLineF(x0, y0, x1, y1))
         p.restore()
 
+        # 头低到近侧腿上了（叼东西）：腿画到头后面，让头挡住它
+        head_low = o.get("head_dy", 0.0) >= CAT_HEAD_OVER_LEGS
+        if head_low:
+            _near_legs(p, legs, pal)
+
         # 项圈(画在头之前, 只露出下巴下一段弧 + 铃铛), 再画头
         if "collar" in decor:
             collar(p, 86, 64, pal)
         _head(p, pal, (90, 44), 30, o, variant)
 
-        # 近侧腿
-        for hx, hy, far, fx, fy in legs:
-            if not far:
-                limb(p, hx, hy, fx, fy, 9.0, pal["body_bot"], pal["out"])
+        if not head_low:
+            _near_legs(p, legs, pal)  # 近侧腿
     else:
         # 趴卧: 压扁身体 + 头贴地 + 尾巴卷身前
         tail_path = QPainterPath()
@@ -208,6 +223,12 @@ def draw_cat(p, o, variant):
         _head(p, pal, (94, 72), 24, o, variant, lying=True)
 
 
+def _near_legs(p, legs, pal):
+    for hx, hy, far, fx, fy in legs:
+        if not far:
+            limb(p, hx, hy, fx, fy, 9.0, pal["body_bot"], pal["out"])
+
+
 def _head(p, pal, center, r, o, variant, lying=False):
     hx, hy = center
     decor = _DECOR.get(variant, ())
@@ -222,9 +243,10 @@ def _head(p, pal, center, r, o, variant, lying=False):
         p.translate(hx, hy + drop)
         p.rotate(tilt)
         p.translate(-hx, -hy)
-    # 耳朵(先画, 压在头后面): 圆润小耳, 留出大额头
-    _ear(p, hx, hy, r, -1, pal)
-    _ear(p, hx, hy, r, 1, pal)
+    # 耳朵(先画, 压在头后面): 圆润小耳, 留出大额头。姿态键 ear 让两只耳朵一起甩
+    ear = o.get("ear", 0.0) * CAT_EAR_SWING
+    _ear(p, hx, hy, r, -1, pal, -ear)
+    _ear(p, hx, hy, r, 1, pal, ear)
     # 耳根粉色蝴蝶结(贴耳根, 不遮耳朵)
     if "ear_bow" in decor:
         bow(p, hx - r * 0.74, hy - r * 0.98, 7.0, BOW_PINK, pal["out"], ang=-24)
@@ -255,12 +277,17 @@ def _head(p, pal, center, r, o, variant, lying=False):
     no_pen(p)
     blob(p, [(hx - 2.2, hy + 11.8), (hx + 2.2, hy + 11.8), (hx, hy + 14.4)], pal["pink"])
     # 嘴
+    munch = o.get("munch", 0.0)  # 嚼东西（姿态键 munch 0~1）: 鼻子底下张开一个小圆口
     if o.get("gape", 0.0) > 0.0:
         _yawn_mouth(p, hx, hy, o["gape"], pal)  # 打哈欠: 张大嘴，眼睛闭不闭都画
+    elif munch > 0.0:
+        _yawn_mouth(p, hx, hy, 0.4 * munch, pal)
     else:
         pen(p, pal["eye"], 1.5)
         p.setBrush(Qt.NoBrush)
-        if o["mouth"] == "o" and o["eye"] in ("open", "wide"):
+        if o["mouth"] == "flat":  # 摇头嫌弃: 嘴闭成一条扁扁的线
+            p.drawLine(QLineF(hx - 4.0, hy + 17.2, hx + 4.0, hy + 17.2))
+        elif o["mouth"] == "o" and o["eye"] in ("open", "wide"):
             p.setBrush(QColor(*pal["eye"]))
             ell(p, hx, hy + 18.5, 2.3, 3.0)
         elif o["mouth"] == "smile":

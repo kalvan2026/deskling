@@ -7,7 +7,7 @@
 import random
 
 import pytest
-from conftest import Recorder, drive
+from conftest import Clock, Recorder, drive
 
 from deskling.behavior.sim import ACTIONS, Bounds, PetSim
 from deskling.characters import default, get
@@ -463,7 +463,7 @@ def test_same_seed_and_clock_give_identical_trajectories():
     """行为轨迹工具（scripts/behavior_trace.py）依赖这一点。"""
 
     def trace(seed):
-        clock = type("C", (), {"now": 1_000_000.0, "__call__": lambda self: self.now})()
+        clock = Clock()  # 起点要是一个白天的钟点：换一个时区跑，它也不能正睡着
         rng = random.Random(seed)
         sim = PetSim("cat", "f", rng=rng, clock=clock, sink=Recorder())
         sim.place_at(SCREEN.right - EDGE, FLOOR)
