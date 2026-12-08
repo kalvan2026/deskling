@@ -909,16 +909,17 @@ class PetApp:
 
     def _patch_config(self, section: str, key: str, value: Any) -> bool:
         """改一项设置并立刻生效，和设置窗口保存走同一条路。配置文件写不进去
-        （目录只读、权限不够）就只改内存里的这一份，这一次运行里照样生效。"""
-        written = write_config(self.home / paths.CONFIG_FILE, {section: {key: value}})
-        if written:
-            config = load_config(self.home)
+        （目录只读、权限不够）就只改内存里的这一份，这一次运行里照样生效。
+
+        生效用的是内存里这份改过的完整配置，不去盘上重读：盘上的文件可能还没有
+        别的段落（首次运行、老版本留下的配置），重读会把运行中的设置悄悄重置回
+        默认——比如语言被顶回系统语言，界面当场换一套字。"""
+        part = getattr(self.config, section, None)
+        if is_dataclass(part) and hasattr(part, key):
+            config = replace(self.config, **{section: replace(part, **{key: value})})
         else:
-            part = getattr(self.config, section, None)
-            if is_dataclass(part) and hasattr(part, key):
-                config = replace(self.config, **{section: replace(part, **{key: value})})
-            else:
-                config = self.config
+            config = self.config
+        written = write_config(self.home / paths.CONFIG_FILE, {section: {key: value}})
         self.apply_settings(config, self.sim.muted)
         return written
 

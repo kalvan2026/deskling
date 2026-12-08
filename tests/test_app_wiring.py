@@ -20,7 +20,7 @@ from test_hotkeys import FakeBackend
 
 from deskling import VERSION, app
 from deskling import platform as pet_platform
-from deskling.core import paths
+from deskling.core import i18n, paths
 from deskling.core.config import config_from_dict
 from deskling.core.update import AUTO_CHECK_FILE, UpdateInfo, read_last_attempt, write_last_attempt
 from deskling.render.dream import Dream
@@ -249,6 +249,21 @@ def test_the_tray_menu_switch_is_the_same_switch(make_app, home):
     assert pet.festivals.enabled is False and off is False
     tray_actions(pet)["节日模式"].trigger()  # 再点一下：又打开
     assert pet.festivals.enabled and saved_config(home)["behavior"]["festivals_enabled"] is True
+
+
+def test_a_tray_switch_does_not_drag_running_settings_back_to_the_file(make_app, home):
+    """盘上的配置文件还缺着的那几段（首次运行、老版本留下的），不把运行中的设置
+    顶回默认：语言是这一回启动时定下的，点一下托盘的开关，界面不该当场换字。"""
+    (home / paths.CONFIG_FILE).write_text(
+        json.dumps({"ui": {"language": "en"}}, ensure_ascii=False), encoding="utf-8"
+    )
+    pet, _clk = make_app(tray=True)
+    try:
+        tray_actions(pet)["节日模式"].trigger()
+        assert i18n.language() == "zh"
+    finally:
+        i18n.set_language("zh")  # 别把全局语言留给下一个测试
+    assert saved_config(home)["behavior"]["festivals_enabled"] is False
 
 
 def test_turning_festivals_off_leaves_the_main_story_alone(make_app):
@@ -1152,6 +1167,9 @@ def test_hotkeys_that_failed_to_register_say_why_under_their_rows_in_the_real_se
     后来都设上了，那几句收回去，不留一句过期的。"""
     backend = FakeBackend()
     monkeypatch.setattr(app.PetApp, "hotkey_backend", backend)
+    # 行内的提示只有这个系统支持全局快捷键时才说；Linux 上整个功能都没有。
+    # 这里测的是「登记失败要说清原因」这条链，与平台无关，按支持的垫
+    monkeypatch.setattr(pet_platform, "hotkey_supported", lambda: True)
     pet, _clk = make_app()
     pet.open_settings()
     dialog = pet.settings

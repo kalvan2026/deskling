@@ -1596,7 +1596,9 @@ def test_on_a_small_screen_long_pages_scroll_inside_the_window(make, monkeypatch
     from deskling.ui import settings as settings_module
 
     monkeypatch.setattr(settings_module.platform, "reduce_motion_enabled", lambda: True)
-    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 500)
+    # 上限要压得比常见的小屏矮不少：各平台的字体高矮差一截，压得不够低的话，
+    # 在行高最紧的字体下长的页刚好只超出几个像素，连最底下一行都裁不到，测不出滚
+    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 420)
     fonts.set_text_size("l")
     dialog, _home, _saved, _extras = full_dialog(make)
     dialog.show()
