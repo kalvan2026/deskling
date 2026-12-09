@@ -461,7 +461,9 @@ def test_the_sheet_shows_a_frame_of_every_step_with_its_line_underneath(preview,
     sheet = tmp_path / "sheets" / "ask.png"
     code, lines = _play(preview, chapter, "t_ask", sheet=sheet)
     assert code == 0
-    assert lines[-3] == f"对照图：{sheet}（4 格）"
+    # 打出来的路径一律正斜杠（zip 里、日志里都好认）；Windows 的原生路径是反斜杠，
+    # 期待的这边也转成同一种写法再比
+    assert lines[-3] == f"对照图：{Path(sheet).as_posix()}（4 格）"
     image = QImage(str(sheet))
     tile_h = round(preview.TILE_W * preview.DEFAULT_HEIGHT / preview.DEFAULT_WIDTH)
     assert not image.isNull()
@@ -482,7 +484,7 @@ def test_every_frame_can_be_saved_as_a_png_with_the_timeline_beside_it(preview, 
     saved = sorted(folder.glob("frame_*.png"))
     # 一共 11.1 秒（放完之后还多走几拍，把收尾走完），每秒 4 帧
     count = int(re.search(r"（(\d+) 帧）", lines[-3])[1])
-    assert lines[-3] == f"每一帧：{folder}（{count} 帧）"
+    assert lines[-3] == f"每一帧：{folder.as_posix()}（{count} 帧）"
     assert len(saved) == count and count >= 44
     first, later = QImage(str(saved[0])), QImage(str(saved[4]))
     assert (first.width(), first.height()) == (640, 360) and not later.isNull()
@@ -505,7 +507,7 @@ def test_the_preview_command_passes_its_options_through(preview, chapter, tmp_pa
     assert "已有的标记：t_worn  ｜  选项：一直不点，等它自己收起来（想 3 秒再点）" in out
     assert "「铃铛还在响」" in out
     assert story_check.main(["preview", "t_ask", "--sheet", str(sheet), str(chapter[-1])]) == 0
-    assert f"对照图：{sheet}（4 格）" in capsys.readouterr().out
+    assert f"对照图：{Path(sheet).as_posix()}（4 格）" in capsys.readouterr().out
     assert QImage(str(sheet)).width() == 3 * preview.TILE_W
     assert story_check.main(["preview", "t_ask", "--think", "-1", str(chapter[-1])]) == 2
     assert "参数不对：--think 不能是负数" in capsys.readouterr().out

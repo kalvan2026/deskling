@@ -713,7 +713,10 @@ def test_the_pictures_in_the_tutorial_are_what_the_tool_draws_now(
     sheet = tmp_path / "sheet.png"
     assert story_check.main(["preview", beat, "--sheet", str(sheet), *options]) == 0
     out = capsys.readouterr().out
-    assert re.search(rf"^对照图：{re.escape(str(sheet))}（6 格）$", out, flags=re.M), out
+    # 打出来的路径一律正斜杠；Windows 的原生写法是反斜杠，期待的这边跟着转
+    assert re.search(rf"^对照图：{re.escape(Path(sheet).as_posix())}（6 格）$", out, flags=re.M), (
+        out
+    )
     picture = QImage(str(DOC.parent / "assets" / "tutorial" / name))
     fresh = QImage(str(sheet))
     assert not picture.isNull() and picture.size() == fresh.size()

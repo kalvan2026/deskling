@@ -486,7 +486,10 @@ def make_dmg(app: Path, out: Path) -> None:
 
 
 def write_portable_marker(folder: Path) -> None:
-    (folder / PORTABLE_FILE).write_text(PORTABLE_TEXT, encoding="utf-8")
+    # newline 锁死：Windows 的文本模式会把 \n 悄悄改成 \r\n，写进 zip 的东西要和
+    # PORTABLE_TEXT 一个字不差
+    with open(folder / PORTABLE_FILE, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(PORTABLE_TEXT)
 
 
 def folder_stage() -> Path:
