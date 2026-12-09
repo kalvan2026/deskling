@@ -1,0 +1,189 @@
+{
+  "_说明": "茸茸：从桌外来见习的小狐狸。用通用模板捏的：在团子上加了尖耳朵、大尾巴和口鼻（ears、tail、snout 三段，不写就没有），脚写成深色的袜子。做法见 docs/MAKE_CHARACTER.md。",
+  "name": "茸茸",
+  "names": {"en": "Rongrong"},
+  "emoji": "🦊",
+  "catchphrase": "嗷呜",
+  "persona": "贴纸风小狐狸茸茸，是第二个从「桌外」出来见习的小家伙——屏幕的外面叫桌外；它和先来的企鹅冰冰做同学，跟着学长猫猫鸭鸭学怎么陪伴，也要认真写见习手记。机灵、嘴快，爱显摆自己的大尾巴，看到亮晶晶的小东西就走不动路，高兴的时候尾巴藏不住地摇，句尾常带「嗷呜」。",
+  "template": {
+    "body": {"rx": 34, "ry": 26, "cy": 71},
+    "eyes": {"dx": 11, "dy": -3, "rx": 4.8, "ry": 6.2},
+    "mouth": "omega",
+    "blush": {"show": true, "dx": 18, "dy": 8},
+    "belly": true,
+    "feet": true,
+    "ears": {"dx": 0.6, "h": 16, "w": 7.5, "tilt": 20, "shift": 0.1},
+    "tail": {"len": 36, "w": 12, "lift": 15, "curl": 0.6, "tip": 0.25},
+    "snout": {"w": 9, "h": 6.6},
+    "colors": {
+      "out": [94, 56, 44],
+      "body_top": [244, 150, 70],
+      "body_bot": [226, 112, 50],
+      "blush": [250, 140, 130],
+      "eye": [58, 50, 70],
+      "belly": [255, 246, 228],
+      "foot": [110, 70, 54],
+      "ear_in": [122, 74, 58],
+      "tail_tip": [255, 246, 228],
+      "nose": [58, 50, 70]
+    }
+  },
+  "variants": [
+    {
+      "id": "m",
+      "name": "狐狸弟弟",
+      "names": {"en": "Fox boy"},
+      "palette": {},
+      "decor": ["collar"]
+    },
+    {
+      "id": "f",
+      "name": "狐狸妹妹",
+      "names": {"en": "Fox girl"},
+      "palette": {
+        "body_top": [250, 176, 104],
+        "body_bot": [236, 140, 78],
+        "ear_in": [196, 118, 104]
+      },
+      "decor": ["lashes", "bow"]
+    }
+  ],
+  "lines": {
+    "zh": {
+      "greeting": "嗷呜！见习生茸茸来啦",
+      "idle": [
+        "嗷呜~",
+        "嗷—呜~",
+        "尾巴今天也很蓬",
+        "手记第一条：少显摆",
+        "屏幕边上亮晶晶的",
+        "看见一枚小光标，想要",
+        "尾巴大，站得稳",
+        "尾巴扫到桌角了",
+        "学长的键盘不许踩",
+        "亮晶晶的不是我的",
+        "耳朵抖一下，精神了",
+        "桌外的风今天往这儿吹",
+        "尾巴借你，当围脖",
+        "光标一闪一闪的，好看",
+        "学长说，先学会坐着",
+        "桌面暖，尾巴更暖",
+        "刚才偷偷摇了下尾巴",
+        "尾巴尖是奶油色的",
+        "冰冰的冰块不能捡",
+        "耳朵灵，键盘声都听得见"
+      ],
+      "land": ["嗷呜！", "尾巴先落地，稳", "咦，尾巴也着地了"],
+      "sleep": ["嗷呜…Zzz", "尾巴盖住鼻子，睡了", "尾巴圈成一个圆"],
+      "wake": ["嗷呜~耳朵先醒", "梦里有条更大的尾巴", "见习继续，嗷呜"],
+      "owner_back": ["嗷呜！你回来啦", "耳朵一动就知道是你", "主人好，尾巴摇给你看"],
+      "come": ["拖着大尾巴来了", "嗷呜，来啦"],
+      "morph": ["嗷呜！轮到狐狸见习", "嗷呜！小狐狸上场"],
+      "morph_variant": ["换好啦，尾巴还在", "毛色换了，手记还在"],
+      "bye": ["嗷呜~回桌外写手记了", "先回桌外，尾巴带走", "手记和尾巴都带走"],
+      "timed": {
+        "morning": ["早安，耳朵上有太阳", "早操：抖耳朵十下"],
+        "afternoon": ["午后桌面亮堂堂", "光标反光，亮晶晶"],
+        "evening": ["傍晚了，尾巴是暖的", "灯亮了，手记看得清"],
+        "late_night": ["夜里我压低耳朵", "小声嗷呜，你忙你的"],
+        "monday": ["周一，尾巴先摇两下", "周一也摇尾巴"],
+        "friday": ["周五，尾巴摇得欢", "周五，尾巴放假半天"],
+        "weekend": ["周末的屏幕边随便坐", "周末，光标也慢悠悠"]
+      },
+      "mood": {
+        "calm": ["尾巴摊着，不着急", "这样待着就很舒服"],
+        "happy": ["嗷呜嗷呜！尾巴停不下来", "开心，尾巴摇成小风车"],
+        "sleepy": ["耳朵耷下来了", "嗷呜…尾巴当被子"],
+        "excited": ["嗷呜！尾巴摇到飞起", "嗷呜！耳朵竖得笔直"],
+        "curious": ["那是什么，亮晶晶", "咦，光标会发光"],
+        "sulking": ["嗷呜…尾巴不摇了", "耳朵先趴一会儿"]
+      },
+      "personality": {
+        "clingy": ["嗷呜，尾巴搭你手边", "你一走，尾巴就停了"],
+        "independent": ["狐狸自己也能待好", "我去桌角转一圈"],
+        "lively": ["嗷呜！尾巴摇出风", "今天尾巴转得快"],
+        "quiet": ["小声嗷呜，不吵你", "蹲在角落里写手记"],
+        "tsundere": ["才没有摇尾巴", "亮晶晶的才不想要"],
+        "direct": ["嗷呜，你回来我高兴", "尾巴分你抱一下"]
+      },
+      "feed": {
+        "love": ["嗷呜！这口最香", "亮晶晶的那颗，再来"],
+        "ok": ["嗯，咽得下去", "还行，记一笔"],
+        "no": ["茸茸不吃这个", "太烫了，吹凉再吃"],
+        "full": ["嗷呜…一口也吃不下了", "肚子圆了，尾巴托着"],
+        "tsundere": ["这口先记着，不吃", "挑一口，不算挑食"],
+        "direct": ["好吃，茸茸不装了", "这口香，尾巴摇了"]
+      }
+    },
+    "en": {
+      "greeting": "Awoo! Trainee Rongrong, reporting in",
+      "idle": [
+        "Awoo~",
+        "Awoo-oo~",
+        "Tail's fluffy today too",
+        "Field notes, item one: show off less",
+        "Something sparkly by the screen",
+        "Saw a shiny cursor. Want it",
+        "Big tail, steady feet",
+        "Tail swept the corner",
+        "Don't step on the senior's keyboard",
+        "That sparkly thing isn't mine",
+        "Ear flick. All awake now",
+        "Wind from beyond the screen today",
+        "My tail makes a fine scarf",
+        "The cursor blinks. Pretty",
+        "Seniors say: learn to sit first",
+        "Warm desk, warmer tail",
+        "My tail wagged. I saw it",
+        "My tail tip is cream",
+        "Bingbing's ice cubes are off limits",
+        "Sharp ears. I hear every key"
+      ],
+      "land": ["Awoo!", "Tail landed first. Steady", "Wait, four feet or five?"],
+      "sleep": ["Awoo... Zzz", "Tail over my nose. Night", "Tail curled in a ring"],
+      "wake": ["Awoo~ ears up first", "I dreamed a bigger tail", "Back to training, awoo"],
+      "owner_back": ["Awoo! You're back!", "My ears knew it was you", "Hi! Look, tail's wagging"],
+      "come": ["Big tail, coming!", "Awoo, on my way"],
+      "morph": ["Awoo! Fox trainee, on duty", "Awoo! Little fox, stepping up"],
+      "morph_variant": ["All set. Tail's still here", "New fur, same old notes"],
+      "bye": [
+        "Awoo~ off to write my notes",
+        "Back beyond the screen. See you",
+        "Taking my notes and tail home"
+      ],
+      "timed": {
+        "morning": ["Morning, sun on my ears", "Warm-up: ten ear flicks"],
+        "afternoon": ["Afternoon desk is all shiny", "The cursor glints. Sparkly"],
+        "evening": ["Evening. My tail's toasty", "Lights on. Notes are clear"],
+        "late_night": ["Late. Ears folded low", "Quiet awoo. You do your thing"],
+        "monday": ["Monday. Tail wags twice first", "Monday, tail still wagging"],
+        "friday": ["Friday! Tail's going strong", "Friday. Tail's off half the day"],
+        "weekend": ["Weekend, screen edge all ours", "Weekend cursor's in slow motion"]
+      },
+      "mood": {
+        "calm": ["Tail flat, no rush", "Sitting like this is just fine"],
+        "happy": ["Awoo awoo! Tail won't stop", "Happy. Tail's a little windmill"],
+        "sleepy": ["Ears are drooping", "Awoo... tail for a blanket"],
+        "excited": ["Awoo! Tail's going wild", "Awoo! Ears standing straight up"],
+        "curious": ["What's that? It's sparkly", "Ooh, the cursor glows"],
+        "sulking": ["Awoo... tail's not wagging", "Ears down for a moment"]
+      },
+      "personality": {
+        "clingy": ["Awoo, tail curled by your hand", "You leave, my tail stops"],
+        "independent": ["A fox can sit fine alone", "Off for a lap around the corner"],
+        "lively": ["Awoo! Tail's making wind", "Tail spinning extra fast today"],
+        "quiet": ["Quiet awoo, I promise", "Notes in the corner"],
+        "tsundere": ["I was not wagging my tail", "Don't want that sparkly thing"],
+        "direct": ["Awoo, glad you're back", "Tail hugs, help yourself"]
+      },
+      "feed": {
+        "love": ["Awoo! Best bite ever", "The shiny one. One more"],
+        "ok": ["Mm, goes down okay", "Not bad. Noting it"],
+        "no": ["Rongrong doesn't eat this", "Too hot. Let it cool first"],
+        "full": ["Awoo... not one bite more", "Round belly, tail propping it up"],
+        "tsundere": ["Noted. Not eating this one", "Picky once. So what"],
+        "direct": ["It's good. Rongrong says so", "Tasty. Tail's wagging"]
+      }
+    }
+  }
+}

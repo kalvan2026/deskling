@@ -13,17 +13,20 @@
 | 加一种动画或表情 | `render/poses.py`，再到角色的绘制函数里处理新的腿型 |
 | 改气泡、输入框的观感 | `render/speech.py`、`ui/fonts.py`，数值同步到 `docs/design/DESIGN.md` |
 | 设置窗口里加减东西 | `ui/settings.py`，配置项本身在 `core/config.py` |
+| 集成在设置里问什么、怎么答 | 集成用 `Setting` 声明；设置窗口「集成」页的零件在 `ui/integrations.py` |
 | 托盘菜单 | `ui/tray.py` |
 | 接入新的模型服务 | `ai/client.py`、`core/config.py` |
 | 处理某个系统的差异 | `platform/<系统>.py` |
 | 改存档里存什么 | `state/store.py` |
 | 改羁绊、心情、陪伴统计的数值 | `behavior/bond.py`、`mood.py`、`stats.py` |
 | 写剧情、定节日 | `behavior/story.py`、`festivals.py`；数据在 `resources/stories/`、`resources/festivals.json` |
-| 给它打扮（衣柜） | `ui/wardrobe.py`；主人挑的记在 `PetSim.outfit`，见[扩展规范](EXTENSION.md) |
+| 给它打扮（衣柜） | `ui/wardrobe.py`；主人挑的记在 `PetSim.outfit`；哪几件挑得了在 `behavior/unlocks.py`，见[扩展规范](EXTENSION.md) |
+| 头一回见面那场领养、以后给它改名 | `ui/onboarding.py`；名字记在存档的 `pet.name`，办没办过记在 `pet.introduced` |
 | 小窗要问「我在哪块屏幕上」 | `ui/screens.py` 的 `screen_of`；不要调 `widget.screen()`，原因见「画面跟着屏幕走」 |
-| 加一种配饰（能戴在身上的） | `characters/accessories.py` 登记一条，画法写在 `render/accessories.py`，见[扩展规范](EXTENSION.md) |
+| 加一种配饰（能戴在身上的） | `characters/accessories.py` 登记一条；用图元拼的（内置的十件在 `characters/wardrobe_items.py`，资源包里写成 JSON）不用写画法，手写的画法放 `render/accessories.py`，见[扩展规范](EXTENSION.md) |
 | 飘雪、蝴蝶、眼神 | `render/accessories.py`、`render/gaze.py` |
 | 陪伴卡 | `ui/companion_card.py` |
+| 让它连上你正在用的东西（在听什么、天气、日历） | `plugins/`：`base.py` 是接口、`host.py` 是宿主，见[扩展规范](EXTENSION.md)的「集成」一节 |
 
 ## 全貌
 
@@ -40,12 +43,15 @@ flowchart LR
         chars["characters/<br/>角色注册表"]
         lines["behavior/lines.py<br/>台词"]
         memory["behavior/bond.py mood.py stats.py<br/>羁绊、心情、陪伴统计"]
+        unlocks["behavior/unlocks.py<br/>配饰怎么到手"]
         story["behavior/story.py<br/>剧情"]
         signals["behavior/signals.py<br/>主人在不在"]
+        world[("behavior/signals.py<br/>外面现在怎么样")]
         festivals["behavior/festivals.py<br/>节日表"]
         sim --> chars
         sim --> lines
         sim --> memory
+        sim --> unlocks
         sim --> story
         signals -- "apply_context" --> sim
     end
@@ -57,6 +63,7 @@ flowchart LR
         upkeep["ui/upkeep.py<br/>每秒与每 20 秒的维护"]
         card["ui/companion_card.py<br/>陪伴卡"]
         wardrobe["ui/wardrobe.py<br/>衣柜（给它打扮）"]
+        adopt["ui/onboarding.py<br/>领养、改名的小窗"]
         win --> sprites
         win --> menu
         win --> upkeep
@@ -64,7 +71,8 @@ flowchart LR
 
     chars --> sprites
     app --> wardrobe
-    wardrobe -- "wear / take_off / outfit" --> sim
+    app --> adopt
+    wardrobe -- "wear / take_off / outfit / owned_accessories" --> sim
     win -- "step(now, bounds, idle)" --> sim
     sim -- "sink.say / sink.call / sink.purr" --> win
     sim -- "事件广播" --> bus["core/events.py<br/>EventBus"]
@@ -90,6 +98,13 @@ flowchart LR
     settings -- "apply_config" --> win
     settings -- "set_autostart" --> platform
     bus -- "pet.state_changed" --> tray
+    plugins["plugins/<br/>集成：把外面的事递给桌宠"]
+    app --> plugins
+    upkeep -- "每一拍先落地" --> plugins
+    plugins -- "fact" --> world
+    world -- "问一句外面现在怎么样" --> sim
+    bus -- "pet.*" --> plugins
+    plugins -- "plugin.<id>.<kind>" --> bus
 ```
 
 ## 一拍是怎么走的
@@ -102,7 +117,9 @@ flowchart LR
    `sink.say(text)`，想叫出声就叫 `sink.call()`，呼噜声的轻重走 `sink.purr(level)`。
 3. 窗口把定时器间隔对齐到 `sim.anim_ms`，把窗口挪到 sim 指定的脚底位置，算出这一拍
    画面上该有什么（发呆小动作、眼神、节日装扮和主人挑的配饰），然后重画。
-4. `ui/upkeep.py` 挂在每一拍上，按自己的节拍做事：每秒拿一次空闲秒数交给
+4. `ui/upkeep.py` 挂在每一拍上，按自己的节拍做事：先把集成递来的东西落地（外面
+   现在怎么样、此刻发生了什么，见[扩展规范](EXTENSION.md)的「集成」一节）；
+   每秒拿一次空闲秒数交给
    `behavior/signals.py`，你的情形变了就发 `owner.context_changed` 并告诉 sim；
    进度有变化最多每 60 秒存一次盘；每 20 秒做一次低频维护——台词文件变了没有、
    今天的新台词生成了没有、记一笔午夜和节日的「第一次」、元旦那天弹一次陪伴卡、
@@ -124,6 +141,7 @@ src/deskling/
 │   ├── i18n.py            界面文案，中英内置，可注册新语言
 │   ├── paths.py           主目录、资源目录、旧版迁移
 │   ├── events.py          事件总线
+│   ├── privacy.py         隐私中心：它知道我什么，想看就导出、想删就删
 │   └── logging_setup.py   日志文件、未捕获异常
 ├── behavior/              行为，不需要窗口
 │   ├── sim.py             PetSim：状态机 + 物理 + 作息 + 出场谢幕
@@ -133,24 +151,39 @@ src/deskling/
 │   ├── stats.py           陪伴统计：按天记陪伴的时间和互动的次数
 │   ├── story.py           剧情：什么时候放、放哪一段、进度
 │   ├── festivals.py       节日表：按日期查配饰、效果、台词
-│   ├── signals.py         主人在不在：只凭空闲秒数分四种情形
+│   ├── unlocks.py         配饰怎么到手：条件判定的纯函数，和跟着存档走的「到过手」那一小段
+│   ├── signals.py         主人在不在：只凭空闲秒数分四种情形；还有「外面现在怎么样」的小本子
+│   ├── respond.py         回应策略：这一刻能不能说话，只在这里答
+│   ├── report.py          每周小报：上一周你们处得怎么样，这一周出不出
 │   ├── idle_actions.py    发呆时的小动作（只换画面，不改行为）
 │   └── particles.py       爱心粒子
 ├── characters/            角色。一个角色一个文件；accessories.py 是配饰登记表（纯数据）
+│   └── wardrobe_items.py  平时能挑的那十件配饰：拿图元拼出来的，每一件是一张清单
 ├── render/                绘制小工具、姿态表、精灵图缓存、气泡；template.py 是资源包用的通用造型模板
 │   ├── accessories.py     配饰和环境小物的画法：圣诞帽、红围巾、头顶的小灯笼、飘雪、小蝴蝶
+│   ├── pieces.py          照着图元清单画配饰（内置的十件和资源包里声明的配饰都走这条路）
+│   ├── compose.py         把影子、角色、道具、配饰合成一帧
+│   ├── dream.py           梦境泡泡：睡着时头顶偶尔冒出今天一起做过的一件小事
 │   ├── gaze.py            眼神跟随：把眼珠的偏移收成格子
 │   └── motion.py          界面动效的时长和曲线（系统要减弱动态效果时收敛）
 ├── audio/                 叫声和呼噜声：合成配方、查找顺序、播放
 ├── ai/                    OpenAI 兼容客户端、对话、每日台词
 ├── platform/              平台差异层：一个门面 + 三个后端
+├── plugins/               集成：随程序带来的小模块，把外面的事递给桌宠。只有内置的
+│   ├── base.py            接口：一条集成能要的能力（权限）、状态，和往里递的事实、时刻
+│   ├── host.py            宿主：一条集成一条线程，递来的东西在界面线程上落地
+│   └── builtin.py         内置名单（写死的；现在一个都还没有）
 ├── state/                 存档
 ├── ui/                    窗口、菜单、输入框、设置窗口、托盘、陪伴卡、衣柜、字体、低频维护
+│   ├── onboarding.py      领养：头一回打开时的那场小仪式，和以后给它改名
+│   ├── integrations.py    设置窗口「集成」页里的零件：每条内置集成一块，下面是它问你什么
+│   └── home.py            小窝：屏幕角上的垫子、食盆和玩具，垫在别的窗口底下
 └── resources/
     ├── i18n/              界面文案（zh.json、en.json）
     ├── lines/             各角色的台词方案，和所有角色共用的 shared.json
     ├── stories/           剧情章节
     ├── festivals.json     内置节日表
+    ├── packs/             随程序发布的内置资源包（小狐狸「茸茸」）
     └── sounds/            随程序发布的叫声录音
 ```
 
@@ -190,10 +223,12 @@ sim 对外有两个出口，用途不同：
   不会影响主循环。现在在听的有：托盘图标听 `pet.state_changed`（切换睁眼和闭眼的图标）、
   换角色和换形态两个事件（换头像）、`pet.focus_changed`（头像上的专注角标）、
   `pet.pomodoro`（菜单里番茄钟那一行的文字）；`app.py` 听 `pet.owner_back` 和
-  `pet.entered`，据此看看有没有「你回来」「刚走进来」时刻该放的剧情；窗口听
+  `pet.entered`，据此看看有没有「你回来」「刚走进来」时刻该放的剧情，头一回见面（还没有
+  存档）也是在这一刻开领养的小窗；窗口听
   `pet.choices`（摆出选项药丸）、`pet.story_ended` / `pet.story_cancelled`（收配角）、
   `pet.item_given`（把福字贴贴到屏幕角上）。
-  完整的事件表见[扩展规范](EXTENSION.md)。
+  完整的事件表见[扩展规范](EXTENSION.md)。集成的线程也会往总线上放事件
+  （`plugin.<id>.<kind>`，「你刚提交了一次」这种时刻），那是在界面线程上发的，见下面。
 
 ### 它记得的东西
 
@@ -208,8 +243,9 @@ sim 对外有两个出口，用途不同：
 | 剧情 | `behavior/story.py` | 看过哪些片段和看的时间、里程碑、你选过哪个选项、它送过你什么 | 一段放完或被跳过；你在选项里点了一个 |
 | 说过的台词 | `behavior/respond.py` | 今天是哪天、今天它主动说过哪些句子 | 每一句主动说的话（同句一天一次） |
 | 记忆 | `behavior/memory.py` | 你说过的称呼、喜好、要做的事，什么时候记的、上次什么时候提起 | 你在对话里说了一句套得上固定句式的话 |
-| 春节的小东西 | `behavior/festivals.py` | 攒到的年货、拆到的红包、哪几天拜过年 | 过节时摸它、跨年那一刻 |
+| 春节的小东西 | `behavior/festivals.py` | 攒到的年货、拆到的红包、哪几天拜过年；陪它过过哪几个节 | 过节时摸它、跨年那一刻；应用开着、节日在档的那一天（每 20 秒看一眼） |
 | 打扮 | `behavior/sim.py`（`outfit`） | 主人在衣柜里给它挑的配饰：哪个位置戴哪一件 | 衣柜里点一下 |
+| 到过手的配饰 | `behavior/unlocks.py`（`Wardrobe`） | 哪几件配饰到过手、可此刻从相处记录里推不出来的 | 升级、头一回做成一件事、陪它过节的那一刻 |
 
 几条共同的规矩：
 
@@ -218,11 +254,16 @@ sim 对外有两个出口，用途不同：
   用完就扔）。没有别的采集。
 - **没有一样会因为它「被冷落」而变坏。** 羁绊只涨不掉；心情几分钟到十几分钟就过去，
   委屈不写进存档；陪伴统计只是记账，不做排名，也不拿来做比较；番茄钟中途停掉
-  没有任何惩罚。
+  没有任何惩罚；到手的配饰只多不少。
 - **影响的是分寸，不是生死。** 这些只改变它怎么称呼你、说什么、走多快、什么时候
   讲故事。心情和你让它记住的事会带进给 AI 的提示词，但那是程序自己拼的一段处境，
   不是聊天记录。
 - 升级时的话和爱心要等它闲下来才出来（不打断正在说的话）。
+
+**外面的事不算它记得的东西。** 集成递来的「外面现在怎么样」（在放音乐、外面在下雨）
+放在 `PetSim.world`（`behavior/signals.py` 的 `WorldSignals`）里：只在内存里，不进存档，
+不导出，每条都有谁放的、什么时候放的，放的人一收工就全收走。sim 只管问一句
+`world.get("music.playing")`，不认识任何一条集成。
 
 ### 什么时候说话，由谁定
 
@@ -252,8 +293,13 @@ sim 对外有两个出口，用途不同：
 身上这一身是两样合起来的：节日要它戴的（`accessories(now)`）加上主人在衣柜里挑的
 （`PetSim.outfit`），由配饰登记表的 `dress()` 合成，挤在同一个位置时节日优先。
 主人自己挑的不受「节日彩蛋」开关影响。
+配饰不是一上来都能挑：每一件写着一个条件（一直都有、熟到某一级、头一回做成一件事、
+陪它过过某个节），`behavior/unlocks.py` 负责判定。sim 在升级、记下「第一次」、记下
+「过过节」之后顺手看一眼有没有新到手的，记进 `Wardrobe`；`PetSim.wear()` 挑一件没到手的
+会直接拒绝。条件只往上走：到手了就是有了，不看连续天数，没有倒计时。
 内置表里春节那几天的日期是按 2027 年写的，换年要改日期。
 
+### 配置和设置
 
 
 `config.json` 里写错的值、不合法的 JSON、不认识的键，都不会让程序起不来，
@@ -273,28 +319,48 @@ sim 对外有两个出口，用途不同：
 Linux 是 `~/.config/deskling`。环境变量 `DESKLING_HOME` 可以指到别处，
 单实例锁也在这个目录里，所以换一个主目录就能再跑一只。
 
+打包版还认便携模式：可执行文件旁边有一个 `PORTABLE.txt`（名字只有 `core/paths.py` 的
+`PORTABLE_FILE` 这一个来源，打包脚本从这里取），主目录就是可执行文件旁边的 `data/`，
+排在 `DESKLING_HOME` 之后、系统默认位置之前。`data/` 写不进去就退回默认位置，
+程序照常启动。源码运行时不认这个文件（那时 `sys.executable` 是 Python 解释器）。
+配置本身还能从设置窗口导出、导入（`core/config.py` 的 `export_settings` / `plan_import`），
+和隐私中心的导出是两回事：这里只有设置，隐私中心那份带着存档和对话。
+
 ### 平台层
 
-应用代码里判断操作系统的地方只有 `core/paths.py` 的 `system()` 一处，其余全走十九个门面函数：
+应用代码里判断操作系统的地方只有 `core/paths.py` 的 `system()` 一处，其余全走二十一个门面函数：
 `idle_seconds()`、`screen_locked()`、`screen_off()`、`pet_window_flags()`、`tune_window()`、
 `play_file()`、`play_file_looping()`、`stop_audio()`、`audio_loops_natively()`、
 `ui_font_family()`、`open_file()`、`autostart_supported()`、`autostart_enabled()`、
 `set_autostart()`、`reduce_motion_enabled()`、`preferred_language()`、`hotkey_supported()`、
-`hotkey_register()`、`hotkey_unregister()`。每个做什么、
+`hotkey_register()`、`hotkey_unregister()`、`home_window_flags()`、`sink_window()`。每个做什么、
 做不到时返回什么，见[扩展规范](EXTENSION.md)的「适配新系统」。
 门面保证永不抛异常，后端拿不到结果就返回「主人在场」「屏幕没锁、亮着」这样的安全值。
 某个平台做不了某件事，应该退化成功能缺失，而不是崩溃。
 `tests/test_platform.py` 里有测试守着两件事：别处不许再出现 `sys.platform`；
-每个后端都得把这十九个函数备齐。
+每个后端都得把这二十一个函数备齐。
+
+### 小窝
+
+`ui/home.py` 是一个独立的小窗：屏幕角上的一块垫子、食盆和玩具。它垫在别的窗口底下
+（`platform.sink_window()`），不挡手头的活；你把桌宠藏进托盘，它也跟着收。
+有没有小窝、放哪块屏哪个角是配置（`home` 段）；垫子此刻摆在哪儿只在内存里，
+窗口层每一拍用 `PetSim.set_home()` 报给行为层。它自己要睡的时候
+（`PetSim._turn_in`）要是小窝就在脚下这块屏上，先走回去，到了垫子上再躺下。
+没有小窝、专注里、小窝在别的屏上，都是原地睡：没有小窝时行为和以前逐拍一样，
+`make trace` 比过。
 
 ### 画面跟着屏幕走
 
 精灵图按屏幕的缩放比例渲染（`devicePixelRatio`），每个比例各有一份缓存；
 活动的范围取桌宠脚下那一块屏的可用区域，换了分辨率、拔了显示器，它会被挪回
-最近的屏幕里。圣诞帽、红围巾、头顶的小灯笼是戴在身上的配饰：有哪些、戴在哪个位置、
+最近的屏幕里。戴在身上的配饰有十三件：圣诞帽、红围巾、头顶的小灯笼，和平时能挑的十件
+（眼镜、领结、发夹、墨镜、小花、皇冠、背包、贝雷帽、草帽、披风）。有哪些、戴在哪个位置、
 跟不跟着头动、每个角色怎么戴，都登记在 `characters/accessories.py`，`render/compose.py`
 的 `draw_pet` 照它把几件一起画上（同一个位置只留层级高的），没登记头顶的角色由渲染时
-量轮廓兜底。窗口顶上那片雪、蝴蝶这些「环境小物」在
+量轮廓兜底。前三件的画法是手写的，在 `render/accessories.py`；后十件是图元清单
+（`characters/wardrobe_items.py`），由 `render/pieces.py` 照着画——资源包里声明的配饰
+也走这条路。窗口顶上那片雪、蝴蝶这些「环境小物」在
 `render/accessories.py`，和角色怎么画互不相干；右上角的灯笼、左上角的福字和配角蜗牛
 是另外三个各管各的小窗口（`ui/decor_window.py`、`ui/npc_window.py`），都无边框、透明、
 置顶、鼠标点不到。界面动效的时长和曲线集中在 `render/motion.py`，系统开了
@@ -328,7 +394,8 @@ PySide6 6.10 里 `widget.screen()` 会顺手把屏幕的包装对象登记成这
 3. **步态同步。** 步行速度 = 4 × 步幅 / 步态周期。`layout.py` 里三个数要一起改，
    不然会出现滑步。`tests/test_sim.py` 里有一条断言守着。
 4. **剧情数据。** `make lint` 里会跑 `scripts/story_check.py`，把内置的剧情按严格模式
-   过一遍。改了 `resources/stories/` 里的东西就跑一遍。
+   过一遍。改了 `resources/stories/` 里的东西就跑一遍；想看一段放出来是什么样，
+   用它的 `preview` 不开程序离屏放（见[写一段剧情](MAKE_STORY.md)）。
 
 ## 现在的局限
 
@@ -357,4 +424,6 @@ PySide6 6.10 里 `widget.screen()` 会顺手把屏幕的包装对象登记成这
   只有替身的测试。Linux 没有这个开关，一律当没开。
 - 读屏软件没有实测过。能保证的只有：托盘图标的提示文字是它的名字，托盘菜单里每一项
   都有文字（`tests/test_tray.py` 守着）；旁白和讲述人念出来是什么样、够不够用，还不知道。
-- 资源包只能是纯数据，没有可执行的插件接口，也没有在线的包市场。
+- 资源包只能是纯数据，没有可执行的插件接口，也没有在线的包市场。集成（`plugins/`）
+  也只认随程序带来的，现在一个都还没带；要不要开放第三方的，没有定。
+- 集成只在 macOS 上跑过测试，线程、锁屏攒下的东西怎么落地，别的系统上没试过。

@@ -1,7 +1,9 @@
-"""目录解析与旧版目录迁移。全部在临时目录里进行。"""
+"""目录解析、便携模式与旧版目录迁移。全部在临时目录里进行。"""
 
 import os
 import wave
+
+import pytest
 
 from deskling.core import paths
 
@@ -98,3 +100,105 @@ def test_frozen_build_finds_resources_next_to_executable(tmp_path, monkeypatch):
     assert paths.resource_dir() == tmp_path / "resources"
     assert paths.resource("sounds") == tmp_path / "resources" / "sounds"
     assert paths.is_frozen()
+
+
+# ---------------------------------------------------------------- 便携模式
+def _portable_folder(tmp_path, monkeypatch, *, marker=True, frozen=True):
+    """假装程序是打包出来的：可执行文件放在临时目录里，旁边带（或不带）标记文件。"""
+    folder = tmp_path / "Deskling-portable"
+    folder.mkdir()
+    exe = folder / "Deskling.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(paths.sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(paths.sys, "executable", str(exe))
+    if marker:
+        (folder / paths.PORTABLE_FILE).write_text("便携版", encoding="utf-8")
+    return folder
+
+
+@pytest.mark.parametrize("kind", ["mac", "windows", "linux"])
+def test_portable_mode_keeps_the_home_beside_the_executable_on_every_platform(
+    tmp_path, monkeypatch, kind
+):
+    """可执行文件旁边有 PORTABLE.txt，主目录就是它所在目录下的 data/。
+    三种系统一个样，不去碰系统默认的位置。"""
+    _no_env(monkeypatch)
+    folder = _portable_folder(tmp_path, monkeypatch)
+
+    def no_default():
+        raise AssertionError("便携模式不该去问系统默认的位置")
+
+    monkeypatch.setattr(paths, "_config_root", no_default)
+    monkeypatch.setattr(paths, "system", lambda: kind)
+    assert paths.portable_marker() == folder / paths.PORTABLE_FILE
+    assert paths.app_home() == folder / "data"
+    assert (folder / "data").is_dir()  # 目录建好了，后面往里写东西才不会落空
+
+
+def test_a_frozen_build_without_the_marker_uses_the_default_place(tmp_path, monkeypatch):
+    """安装版、文件夹版都带着 Deskling.exe，但没有 PORTABLE.txt：照常放系统默认的位置。
+    用过便携版以后把标记文件删了，下次启动也回到这里。"""
+    _no_env(monkeypatch)
+    _portable_folder(tmp_path, monkeypatch, marker=False)
+    monkeypatch.setattr(paths, "_config_root", lambda: tmp_path / "root")
+    assert paths.portable_marker() is None
+    assert paths.app_home() == tmp_path / "root" / "deskling"
+
+
+def test_the_environment_variable_still_wins_over_portable_mode(tmp_path, monkeypatch):
+    """--home 和 DESKLING_HOME 是明说的，比「看见标记文件」大。"""
+    _portable_folder(tmp_path, monkeypatch)
+    monkeypatch.setenv(paths.ENV_HOME, str(tmp_path / "elsewhere"))
+    assert paths.portable_marker() is not None
+    assert paths.app_home() == tmp_path / "elsewhere"
+
+
+def test_running_from_source_ignores_the_marker(tmp_path, monkeypatch):
+    """源码运行时 sys.executable 是 Python 解释器，它旁边放了什么都不算数。"""
+    _no_env(monkeypatch)
+    _portable_folder(tmp_path, monkeypatch, frozen=False)
+    monkeypatch.setattr(paths, "_config_root", lambda: tmp_path / "root")
+    assert paths.portable_marker() is None
+    assert paths.app_home() == tmp_path / "root" / "deskling"
+    assert not (tmp_path / "Deskling-portable" / "data").exists()
+
+
+def test_portable_mode_falls_back_when_nothing_can_be_written_there(tmp_path, monkeypatch):
+    """文件夹写不进去（只读的镜像、没权限的共享目录）：退回默认位置，程序照样能起来。"""
+    _no_env(monkeypatch)
+    _portable_folder(tmp_path, monkeypatch)
+    monkeypatch.setattr(paths, "_config_root", lambda: tmp_path / "root")
+    monkeypatch.setattr(paths, "writable", lambda folder: False)
+    assert paths.portable_home() is None
+    assert paths.app_home() == tmp_path / "root" / "deskling"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 上目录属性不拦着建文件")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root 不受权限位约束")
+def test_a_read_only_folder_really_is_detected(tmp_path, monkeypatch):
+    _no_env(monkeypatch)
+    folder = _portable_folder(tmp_path, monkeypatch)
+    monkeypatch.setattr(paths, "_config_root", lambda: tmp_path / "root")
+    assert paths.app_home() == folder / "data"  # 能写的时候确实用便携目录
+    (folder / "data").rmdir()
+    folder.chmod(0o500)
+    try:
+        assert paths.writable(folder / "data") is False
+        assert paths.app_home() == tmp_path / "root" / "deskling"
+    finally:
+        folder.chmod(0o700)
+
+
+def test_writable_really_creates_a_file_and_leaves_nothing_behind(tmp_path, monkeypatch):
+    folder = tmp_path / "new" / "data"
+    assert paths.writable(folder) is True
+    assert folder.is_dir() and list(folder.iterdir()) == []
+    blocked = tmp_path / "taken"
+    blocked.write_text("这是个文件，不是目录", encoding="utf-8")
+    assert paths.writable(blocked) is False
+
+
+def test_the_packager_and_the_program_agree_on_the_marker_name():
+    """打包脚本往便携包里写的文件名，就是程序启动时找的那个。"""
+    assert paths.PORTABLE_FILE == "PORTABLE.txt"
+    assert paths.PORTABLE_DIR == "data"

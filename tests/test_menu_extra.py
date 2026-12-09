@@ -1,5 +1,5 @@
 """右键菜单里陪伴卡后面那一组：给它打扮、专注模式、番茄钟、节日模式、喂它吃点东西、
-此刻才有的几样、它的小口袋。
+此刻才有的几样、它的小口袋；还有「形态」后面那一项「改名字…」。
 
 哪一项的回调没接，哪一项就不出；接了的，勾和文案都是右键那一刻现问的。
 """
@@ -15,7 +15,7 @@ POCKET = [("🍂", "一片落叶"), ("🐚", "小贝壳")]
 DINNER = [("fish", "一条鱼"), ("tangyuan", "一碗汤圆"), ("dumpling", "一盘饺子")]
 PLAIN_MENU = [
     "角色",
-    "性别",
+    "形态",
     "AI 问答",
     "叫声",
     "说一句话",
@@ -114,11 +114,35 @@ def test_each_mode_needs_its_own_callback(qapp):
         "节日模式": dict(toggle_festivals=noop),
         "它的小口袋": dict(pocket_items=lambda: list(POCKET)),
         "给它打扮": dict(open_wardrobe=noop),
+        "改名字…": dict(rename_pet=noop),
         "喂它吃点东西": dict(feed_items=lambda: list(DINNER), feed=noop),
     }
     for title, extra in only.items():
         shown = set(texts(builder(**extra).build(None, get("cat"), "f", False))) - base
         assert shown == {title}, title
+
+
+# ---------------------------------------------------------------- 改名字
+def test_renaming_sits_right_after_the_variants_and_opens_the_dialog(qapp):
+    """「改名字…」是它叫什么的事，紧跟在「角色」「形态」后面；点一下交给回调。"""
+    calls = []
+    menu = builder(rename_pet=record(calls, "rename")).build(None, get("cat"), "f", False)
+    shown = texts(menu)
+    assert shown[:3] == ["角色", "形态", "改名字…"]
+    rename = action_named(menu, "改名字…")
+    assert not rename.isCheckable() and not rename.icon().isNull()
+    rename.trigger()
+    assert calls == [("rename",)]
+
+
+def test_renaming_speaks_english(qapp):
+    i18n.set_language("en")
+    try:
+        menu = builder(rename_pet=noop).build(None, get("cat"), "f", False)
+        shown = texts(menu)
+        assert shown[:3] == ["Character", "Variant", "Rename it…"]
+    finally:
+        i18n.set_language("zh")
 
 
 # ---------------------------------------------------------------- 接满之后

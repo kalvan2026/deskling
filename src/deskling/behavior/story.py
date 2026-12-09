@@ -27,7 +27,10 @@
         "gap_days": 1,                // 离本章上一个片段至少隔这么多天（排成一连几天的小故事）
         "needs_flag": "first_return", // 需要的里程碑标记
         "forbids_flag": "",           // 有这个标记就不放（互斥分支）
-        "festival": "spring_eve"      // 只在这个节日生效的那几天里排（"" 是主线）
+        "festival": "spring_eve",     // 只在这个节日生效的那几天里排（"" 是主线）
+        "after_beat": "ch1_first_day", // 看过这几段之后才排（接在别的章后面也行）
+        "avoid_festival": false,      // true：有节日在档的那几天不排，让节日的话先说
+        "characters": [],             // 只给这几只放（角色 id）；"except_characters" 反过来
       },
       "scene": [
         {"do": "walk_left", "distance": 60},
@@ -62,6 +65,16 @@
   它说的是钟点，不是日历——晚装的人到了那个钟点照样看得到。
 - ``trigger.min_level``：羁绊到了这一级才讲。
 - ``recap``：这一段讲了什么的一句话。你没看完就跳过去了，下一段开讲前它先补这一句。
+
+还有四个条件管的是「排不排得上」：
+
+- ``trigger.after_beat``：看过这几段之后才排。每一章各排各的，要让它接着另一章的
+  某一段讲（比如下一章的开头），靠它。写的片段得真的看过，没看过就一直等着；
+  同时写了 ``gap_days`` 的话，离那几段里最晚看过的那段也要隔够天数。
+- ``trigger.avoid_festival``：写 ``true`` 的话，有节日在档的那几天不排，让节日的话
+  先说；节过了接着排，不会错过。
+- ``trigger.characters`` / ``trigger.except_characters``：只给哪几只放、不给哪几只放
+  （角色 id）。台词里点了别的角色的名、而那只自己也能当主角的时候用得上。
 
 章末的 ``signal`` 是留着悬念的那几天它偶尔的小动作（只是画面，不说话）::
 
@@ -216,13 +229,26 @@ class Beat:
     moments: Tuple[str, ...] = MOMENTS  # 允许在哪些时刻开讲
     after_minutes: float = 0.0  # 陪着满这么多分钟（0 = 不管）
     after_days: int = 0  # 领养满这么多天（0 = 不管）
-    gap_days: int = 0  # 离本章上一个片段至少隔这么多天（0 = 不管）
+    gap_days: int = 0  # 离本章上一个片段至少隔这么多天（0 = 不管；写了 after_beat 见 _gap_ok）
     needs_flag: str = ""  # 需要的里程碑标记（"" = 不管）
     forbids_flag: str = ""  # 不能有的标记（用于互斥分支）
     festival: str = ""  # 仅在对应节日生效时触发（"" = 主线，不看日历）
     hours: str = ""  # 只在一天里的这段时间开讲（"" = 不管几点）
     min_level: int = 0  # 羁绊到了这一级才讲（0 = 不管）
+    after_beat: Tuple[str, ...] = ()  # 看过这几段之后才排（可以是别的章里的片段）
+    avoid_festival: bool = False  # 有节日在档的那几天不排：让节日的话先说
+    characters: Tuple[str, ...] = ()  # 只给这几只放（角色 id；空 = 都放）
+    except_characters: Tuple[str, ...] = ()  # 这几只不放（空 = 都放）
     recap: str = ""  # 这一段讲了什么的一句话：你跳过了它，下一段开讲前先补这一句
+
+    def for_character(self, character: str) -> bool:
+        """这一段给不给这只桌宠放。``characters`` / ``except_characters`` 都没写就都放；
+        没说是谁（``character`` 是空的）也不按角色筛。"""
+        if not character:
+            return True
+        if self.except_characters and character in self.except_characters:
+            return False
+        return not (self.characters and character not in self.characters)
 
     def due(
         self,
@@ -234,9 +260,11 @@ class Beat:
         active_festivals: Sequence[str] = (),
         now: float = 0.0,
         level: int = 0,
+        seen: Sequence[str] = (),
     ) -> bool:
-        """此刻这个片段该不该放（除「与上一个片段隔几天」之外的条件）。
-        ``hours`` 要看钟点，所以给了 ``now``（大于 0）才判；没给就当不限时间。"""
+        """此刻这个片段该不该放（除「与上一个片段隔几天」和「给不给这只桌宠放」
+        之外的条件）。``hours`` 要看钟点，所以给了 ``now``（大于 0）才判；没给就当不限时间。
+        ``seen`` 是已经看过的片段，``after_beat`` 要用。"""
         if moment not in self.moments:
             return False
         if self.hours and now and not in_day_window(now, self.hours):
@@ -245,13 +273,17 @@ class Beat:
             return False
         if self.festival and self.festival not in active_festivals:
             return False
+        if self.avoid_festival and active_festivals:
+            return False  # 让节日的话先说
         if self.after_minutes and minutes + 1e-6 < self.after_minutes:
             return False
         if self.after_days and days < self.after_days:
             return False
         if self.forbids_flag and self.forbids_flag in flags:
             return False
-        return not (self.needs_flag and self.needs_flag not in flags)
+        if self.needs_flag and self.needs_flag not in flags:
+            return False
+        return not any(bid not in seen for bid in self.after_beat)
 
     @property
     def seasonal(self) -> bool:
@@ -453,6 +485,10 @@ def parse_story(data: object, lang: str = "zh") -> Optional[Story]:
                 festival=str(trigger.get("festival") or "").strip(),
                 hours=str(trigger.get("hours") or "").strip(),
                 min_level=int(_number(trigger.get("min_level"), 0.0)),
+                after_beat=_flag_list(trigger.get("after_beat")),
+                avoid_festival=trigger.get("avoid_festival") is True,
+                characters=_flag_list(trigger.get("characters")),
+                except_characters=_flag_list(trigger.get("except_characters")),
                 recap=_trim(
                     _text(raw.get("recap"), lang), lang, story_id, f"beats[{raw['id']}].recap"
                 ),
@@ -563,6 +599,10 @@ def validate_story(data: object, *, strict: bool = False) -> List[str]:
         "festival",
         "hours",
         "min_level",
+        "after_beat",
+        "avoid_festival",
+        "characters",
+        "except_characters",
     }
     for bi, raw in enumerate(raw_beats):
         prefix = f"beats[{bi}]"
@@ -611,6 +651,21 @@ def validate_story(data: object, *, strict: bool = False) -> List[str]:
                     gap = trigger.get("gap_days")
                     if not isinstance(gap, int) or isinstance(gap, bool) or gap < 0:
                         errors.append(f"{prefix}.trigger.gap_days: 必须是非负整数")
+                for key in ("after_beat", "characters", "except_characters"):
+                    value = trigger.get(key)
+                    if value is not None and not _flag_list(value):
+                        errors.append(f"{prefix}.trigger.{key}: 要写成字符串或字符串数组")
+                if "avoid_festival" in trigger and not isinstance(
+                    trigger.get("avoid_festival"), bool
+                ):
+                    errors.append(f"{prefix}.trigger.avoid_festival: 必须是 true 或 false")
+                if (
+                    str(trigger.get("festival") or "").strip()
+                    and trigger.get("avoid_festival") is True
+                ):
+                    errors.append(
+                        f"{prefix}.trigger: 又写 festival 又写 avoid_festival，这样永远轮不到"
+                    )
         scene = raw.get("scene")
         if not isinstance(scene, list) or not scene:
             errors.append(f"{prefix}.scene: 必须是非空数组")
@@ -922,9 +977,17 @@ class StoryPlayer:
     # ------------------------------------------------------------ 什么时候放
     def _gap_ok(self, beats: Sequence[Beat], index: int, now: float) -> bool:
         """「离上一个片段至少隔几天」满足没有。上一个片段是什么时候看的没有记录
-        （老存档）就不拦。"""
+        （老存档）就不拦。
+
+        片段写了 ``after_beat``（接在别的章后面）的话，隔的是那几段里最晚看过的那段：
+        它说要想想，就真的隔上一天。"""
         beat = beats[index]
-        if not beat.gap_days or index == 0:
+        if not beat.gap_days:
+            return True
+        if beat.after_beat:
+            stamps = [self.seen_at.get(bid) for bid in beat.after_beat]
+            return all(days_since(stamp, now) >= beat.gap_days for stamp in stamps if stamp)
+        if index == 0:
             return True
         stamp = self.seen_at.get(beats[index - 1].id)
         if not stamp:
@@ -940,14 +1003,17 @@ class StoryPlayer:
         active_festivals: Sequence[str] = (),
         now: float = 0.0,
         level: int = 0,
+        character: str = "",
     ) -> Optional[Beat]:
         """此刻有没有该放的片段：按章节、按顺序，第一个没看过又满足条件的那一个。
 
         ``level`` 是现在的羁绊等级（片段可以写 ``min_level``），``now`` 现在几点
-        （片段可以写只在黄昏讲）。
+        （片段可以写只在黄昏讲），``character`` 是这只桌宠的角色 id（片段可以写
+        只给哪几只放；不给就都不按角色筛）。
 
-        主线片段没轮到，就挡住同一章后面的片段；被互斥标记跳过的、以及不在档期里的
-        节日片段不挡——过完年回来，节日的故事让路，主线接着讲。
+        主线片段没轮到，就挡住同一章后面的片段；被互斥标记跳过的、不是给这只
+        桌宠写的、以及不在档期里的节日片段不挡——过完年回来，节日的故事让路，
+        主线接着讲。
         """
         if self._playing is not None:
             return None
@@ -960,6 +1026,8 @@ class StoryPlayer:
                     continue  # 互斥分支：你已经走了另一条路
                 if beat.seasonal and beat.festival not in active_festivals:
                     continue  # 不在节日的档期里：让路，不挡后面的
+                if not beat.for_character(character):
+                    continue  # 不是给这只桌宠写的：让路，不挡后面的
                 if beat.due(
                     moment,
                     minutes=minutes,
@@ -968,6 +1036,7 @@ class StoryPlayer:
                     active_festivals=active_festivals,
                     now=now,
                     level=level,
+                    seen=self.seen,
                 ) and self._gap_ok(beats, index, now):
                     return beat
                 break

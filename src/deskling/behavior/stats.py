@@ -7,12 +7,14 @@
 
     {"days": {"2000-01-01": {"seconds": 3600.0, "pats": 3, "chats": 1, "pomodoros": 2,
                              "night": 1800.0, "feeds": 4}},
-     "shown_new_year": ["2000"]}
+     "shown_new_year": ["2000"], "shown_weeks": ["2000-01-03"]}
 
 ``pomodoros`` 是那天陪你一起专注完成的番茄钟个数，``night`` 是其中深夜（22 点到次日 5 点）
 陪伴的秒数，``feeds`` 是那天喂了它几口。
 
 ``shown_new_year`` 记着哪几年的陪伴卡已经弹过，所以跨年那张卡一年只会出现一次。
+``shown_weeks`` 记着哪几周的小报（``behavior/report.py``）已经出过，记的是那一周周一的日期，
+只留最近几周。
 """
 
 from __future__ import annotations
@@ -78,6 +80,7 @@ class DayStat:
 class CompanionStats:
     days: Dict[str, DayStat] = field(default_factory=dict)
     shown_new_year: Tuple[str, ...] = ()
+    shown_weeks: Tuple[str, ...] = ()  # 出过小报的那几周（周一的日期），旧的先丢
 
     def _today(self, now: float) -> DayStat:
         key = day_key(now)
@@ -165,6 +168,7 @@ class CompanionStats:
         return {
             "days": {k: v.to_dict() for k, v in sorted(self.days.items())},
             "shown_new_year": list(self.shown_new_year),
+            "shown_weeks": list(self.shown_weeks),
         }
 
     @classmethod
@@ -184,7 +188,13 @@ class CompanionStats:
             if isinstance(raw_shown, (list, tuple))
             else ()
         )
-        return cls(days=days, shown_new_year=shown)
+        raw_weeks = data.get("shown_weeks")
+        weeks = (
+            tuple(str(x) for x in raw_weeks if isinstance(x, str))
+            if isinstance(raw_weeks, (list, tuple))
+            else ()
+        )
+        return cls(days=days, shown_new_year=shown, shown_weeks=weeks)
 
 
 def is_night_time(now: float) -> bool:

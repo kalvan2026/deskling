@@ -1,0 +1,94 @@
+{
+  "zh": {
+    "idle": [
+      "桌面今天很挤，我让一让",
+      "刚眯了一下，也算睡过了",
+      "一只小袜子，落在桌角",
+      "杯子里的水喝了一半",
+      "那张涂鸦贴得有点歪",
+      "能坐下就是好事",
+      "你一走开，我就不出声",
+      "桌腿边多了一双小鞋子",
+      "安静的时候，我也放轻",
+      "纸巾抽了一半，挂在盒边",
+      "椅背搭着一件小外套"
+    ],
+    "timed": {
+      "morning": ["早安，今天说得很轻", "窗帘拉开了一条缝"],
+      "afternoon": ["这会儿的屋子最静", "阳光挪到小袜子上了"],
+      "evening": ["灯调暗以后，动作也放慢", "对面的窗户一盏盏亮了"],
+      "late_night": ["屋里很静，只有你的动静", "灯留着，我陪你"],
+      "weekend": ["周末的屋里，脚步声多一些", "屋里的动静，一阵一阵的"]
+    },
+    "mood": {
+      "calm": ["挨着暖和的东西，待着", "这会儿，什么都不急"],
+      "happy": ["高兴，不过只让自己知道", "今天心情亮堂堂"],
+      "sleepy": ["哈欠…靠着什么就睡着了", "困了，先合一会儿眼"],
+      "excited": ["开心得原地转了个圈", "心里有个小铃铛在响"],
+      "curious": ["咦，杯子底下压着一张画", "那张涂鸦画的是谁呀"],
+      "sulking": ["摔了一下，先歇会儿", "哼，靠在书堆上"]
+    },
+    "personality": {
+      "clingy": ["我挑离你最近的位置待"],
+      "independent": ["我去书堆后面待一会儿"],
+      "lively": ["纸屑飘起来，我悄悄盯着"],
+      "quiet": ["把声音调到最小"],
+      "tsundere": ["不是等你，我本来就在这"],
+      "direct": ["你在旁边，我心里踏实"]
+    },
+    "feed": {
+      "love": ["最喜欢这一口"],
+      "ok": ["能吃上东西，就很好"],
+      "no": ["不是这一样，谢谢"],
+      "full": ["饱了，想安静一会儿"],
+      "tsundere": ["收下了，不过不算数"],
+      "direct": ["好吃，我心里记着"]
+    }
+  },
+  "en": {
+    "idle": [
+      "Crowded desk today. I'll make room",
+      "Dozed off a moment. That counts",
+      "One tiny sock, over in the corner",
+      "Half the water in the cup is gone",
+      "That scribble's stuck on a bit crooked",
+      "Getting to sit down is something",
+      "When you step away, I go silent",
+      "A pair of little shoes by the table leg",
+      "It's quiet. I go quieter",
+      "A tissue half-pulled, hanging there",
+      "A little coat over the chair back"
+    ],
+    "timed": {
+      "morning": ["Morning, said very softly", "Curtain's open a crack"],
+      "afternoon": ["The house is quietest in the afternoon", "Sunlight moved onto the tiny socks"],
+      "evening": ["Lamp down low. Movements slow too", "Windows across the way light up slowly"],
+      "late_night": ["So quiet, only your small sounds", "Lamp's on. I'm here with you"],
+      "weekend": ["More footsteps around on weekends", "The house comes in bursts today"]
+    },
+    "mood": {
+      "calm": ["Next to something warm. Staying", "Nothing's urgent right now"],
+      "happy": ["Glad, but only I know it", "Feeling bright today"],
+      "sleepy": ["Yawn… asleep against whatever's near", "Sleepy. Eyes shut a moment"],
+      "excited": ["One quiet spin on the spot", "A tiny bell ringing inside"],
+      "curious": ["Hm, a drawing under the cup", "Who's that in the scribble"],
+      "sulking": ["Took a tumble. Resting a moment", "Hmph. Leaning on the books"]
+    },
+    "personality": {
+      "clingy": ["I pick the spot closest to you"],
+      "independent": ["Off behind the book stack for a bit"],
+      "lively": ["A scrap floats up. Watching quietly"],
+      "quiet": ["Volume turned down to minimum"],
+      "tsundere": ["Wasn't waiting. I was already here"],
+      "direct": ["With you beside me, I'm at ease"]
+    },
+    "feed": {
+      "love": ["This is my favorite"],
+      "ok": ["Getting to eat is good enough"],
+      "no": ["Not this one, thank you"],
+      "full": ["Full. I'd like some quiet now"],
+      "tsundere": ["Taken. But it doesn't count"],
+      "direct": ["Tasty. I'll remember this one"]
+    }
+  }
+}

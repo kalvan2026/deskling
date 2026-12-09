@@ -23,6 +23,7 @@ from deskling.characters import get, penguin, registered
 from deskling.characters.base import TIME_TAGS, load_lines, localized_lines
 from deskling.core import i18n, paths
 from deskling.layout import ANIM_MS, ART_DY, GROUND, WALK_AMP, WALK_FRAMES, walk_speed_for
+from deskling.render import accessories as painting
 from deskling.render import compose
 from deskling.render.accessories import scarf_neck
 from deskling.render.parts import BOW_BLUE, BOW_PINK
@@ -232,7 +233,7 @@ def test_hat_and_festival_scarf_move_exactly_with_the_head(qapp, monkeypatch):
     pivot = get("penguin").head_pivot
     on_head = QPointF(anchor.x() - pivot[0], anchor.y() - pivot[1])  # 头的坐标以头心为原点
     seen = {}
-    real_eye, real_scarf, real_accessory = penguin.eye, penguin._scarf, compose.draw_accessory
+    real_eye, real_scarf, real_painter_of = penguin.eye, penguin._scarf, painting.painter_of
 
     def spy_eye(painter, *args, **kwargs):
         seen["head"] = painter.transform()
@@ -243,13 +244,22 @@ def test_hat_and_festival_scarf_move_exactly_with_the_head(qapp, monkeypatch):
         real_scarf(recorder, pal, o)
         seen["blue"] = recorder.seen[0]
 
-    def spy_accessory(painter, name, ax, ay):
-        seen[name] = painter.transform()
-        return real_accessory(painter, name, ax, ay)
+    def spy_painter_of(item):
+        """compose 向画法登记处要这件配饰的画法：包一层，记下它动笔那一刻画笔的变换。"""
+        painter = real_painter_of(item)
+        if painter is None:
+            return painter
+        name = item.id
+
+        def draw(painter_held, ax, ay, params=None, _draw=painter.draw):
+            seen[name] = painter_held.transform()
+            return _draw(painter_held, ax, ay, params)
+
+        return painter._replace(draw=draw)
 
     monkeypatch.setattr(penguin, "eye", spy_eye)
     monkeypatch.setattr(penguin, "_scarf", spy_scarf)
-    monkeypatch.setattr(compose, "draw_accessory", spy_accessory)
+    monkeypatch.setattr(painting, "painter_of", spy_painter_of)
     for state in STATES:
         for index, pose in enumerate(POSES[state]):
             if pose["lying"]:

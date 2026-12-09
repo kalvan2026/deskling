@@ -1,0 +1,96 @@
+{
+  "zh": {
+    "greeting": "嘎唧…（小声）见习生报到",
+    "idle": [
+      "手记：夜里醒了，也算站岗",
+      "小袜子一双，手记记下了",
+      "站夜班，脚步放轻，嘎唧",
+      "小鞋子在桌腿边列队",
+      "绘本里的企鹅，站得比我稳",
+      "手记：觉是分几段睡的",
+      "门外的儿歌，我记下调子",
+      "嘎唧…我也醒着，一起站",
+      "积木倒了，声音不大，嘎唧",
+      "涂鸦贴在屏幕边，我守着",
+      "手放我背上，我站得稳"
+    ],
+    "timed": {
+      "morning": ["早安，手记写着：轻一点", "早操：摇三下，没出声"],
+      "afternoon": ["午后，站岗也放轻", "扇风口旁边，小声嘎唧"],
+      "evening": ["灯调暗了，手记合上", "天暗了，夜班开始了"],
+      "late_night": ["嘎唧…夜班有我", "站着也能打个盹，嘎唧", "不用出声，我也在"],
+      "weekend": ["嘎唧~手记今天写得慢一点", "手记：绘本，讲到第三本"]
+    },
+    "mood": {
+      "calm": ["站得轻，站得稳", "靠着书堆，不吵"],
+      "happy": ["嘎唧嘎唧！（悄悄收声）", "开心，手记画颗小星星"],
+      "sleepy": ["嘎唧…零碎地睡也行", "眼皮沉，先画个句号"],
+      "excited": ["嘎唧！翅膀拍了一半", "想绕屏幕跑，慢慢摇"],
+      "curious": ["咦，小鞋子摆反了", "咦，绘本里也有企鹅"],
+      "sulking": ["嘎唧…摔在小袜子旁边", "摇劲散了，先站一会儿"]
+    },
+    "personality": {
+      "clingy": ["嘎唧，翅膀贴着你的手"],
+      "independent": ["见习生自己去夜巡"],
+      "lively": ["嘎唧！绕屏幕边慢跑"],
+      "quiet": ["嘎唧写在手记里，不说"],
+      "tsundere": ["谁要把小袜子记下来"],
+      "direct": ["嘎唧，你在，手记写得顺"]
+    },
+    "feed": {
+      "love": ["嘎唧！鱼是凉的，正合适"],
+      "ok": ["嘎唧，手记：味道，一般"],
+      "no": ["这个不吃，悄悄推回去"],
+      "full": ["肚子圆了，站着一动不动"],
+      "tsundere": ["不好吃…再来一小口"],
+      "direct": ["香，手记写了两个字"]
+    }
+  },
+  "en": {
+    "greeting": "Squink… (whisper) trainee, reporting",
+    "idle": [
+      "Notes: up in the night. Still on watch",
+      "One pair of tiny socks. Noted",
+      "Night watch. Steps soft, squink",
+      "Little shoes lined up by the table leg",
+      "Book penguin stands steadier than me",
+      "Notes: sleep came in several parts",
+      "Nursery tune outside. Noting the tune",
+      "Squink… awake too. Right beside you",
+      "Blocks toppled. Not loud. Squink",
+      "Scribble by the screen edge. Guarding",
+      "Hand on my back. I stand steady"
+    ],
+    "timed": {
+      "morning": ["Morning. Notes say: keep it soft", "Warm-up: three silent wobbles"],
+      "afternoon": ["Afternoon watch, on quiet steps", "By the fan exhaust. Tiny squinks"],
+      "evening": ["Lights dimmed. Closing the notes", "Dark out. Night watch begins"],
+      "late_night": ["Squink… night watch has me", "Can doze standing up. Squink", "Words can wait. I'm right here"],
+      "weekend": ["Squink~ notes go slow today", "Notes: third picture book in a row"]
+    },
+    "mood": {
+      "calm": ["Light steps, steady stance", "By the book stack. No noise"],
+      "happy": ["Squink squink! (hushing itself)", "Happy. Star drawn in the notes"],
+      "sleepy": ["Squink… naps in pieces are fine too", "Heavy eyes. Drawing a full stop"],
+      "excited": ["Squink! Flippers half-raised", "Want to lap the screen. Slowly"],
+      "curious": ["Ooh, little shoes on the wrong feet", "Ooh, a penguin in the picture book"],
+      "sulking": ["Squink… fell by the little shoes", "Wobble's gone. Standing a moment"]
+    },
+    "personality": {
+      "clingy": ["Squink, flipper against your hand"],
+      "independent": ["Trainee's off on solo night patrol"],
+      "lively": ["Squink! Slow jog by the screen edge"],
+      "quiet": ["Squink goes in the notes, not out loud"],
+      "tsundere": ["Who said I'd note down the tiny socks"],
+      "direct": ["Squink, with you here the notes flow"]
+    },
+    "feed": {
+      "love": ["Squink! The fish is cold. Just right"],
+      "ok": ["Squink. Notes: flavor, so-so"],
+      "no": ["Not this. Quietly nudging it back"],
+      "full": ["Round belly. Standing very still"],
+      "tsundere": ["Not tasty… one more tiny bite"],
+      "direct": ["Tasty. Two words in the notes"]
+    }
+  }
+}

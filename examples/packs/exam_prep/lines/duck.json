@@ -1,0 +1,123 @@
+{
+  "zh": {
+    "greeting": "嘎~ 鸭鸭来守台灯啦",
+    "idle": [
+      "嘎！这页写满，好消息鸭",
+      "嘎~草稿纸摞得快比我高了",
+      "笔尖跑得比我走路快",
+      "台灯一亮，我就精神嘎",
+      "橡皮屑扫成小山啦",
+      "翻书的声音，嘎嘎好听",
+      "嘎，窗外天蓝得亮堂堂",
+      "便签纸五颜六色，好看嘎",
+      "我在书堆旁边站岗鸭",
+      "嘎~水杯壁上全是小水珠",
+      "嘎~台灯线弯成一个圈"
+    ],
+    "timed": {
+      "morning": ["早安嘎！我先伸个懒腰", "嘎~太阳晒到草稿纸啦", "早安，纸和笔都凉着"],
+      "afternoon": [
+        "晒着太阳，翅膀暖洋洋",
+        "嘎~我打个盹，你忙你的",
+        "嘎~窗玻璃上有太阳的亮片"
+      ],
+      "evening": ["嘎~灯一开，桌面就是白天", "嘎，窗外的天变成紫色了", "晚饭香味飘过来啦嘎"],
+      "late_night": ["嘎（气声）我还在鸭", "嘎~夜里的桌面，我看得住", "嘎~趴一会儿，接着守"],
+      "monday": ["嘎~铅笔削尖了，像新的", "嘎！新的一周，摇两下热身"],
+      "friday": ["嘎~今晚我多守一会儿", "嘎~这周的橡皮用小了一圈"],
+      "weekend": ["嘎！今天连风都走得慢", "嘎~窗外有人遛狗，我看看"]
+    },
+    "mood": {
+      "calm": ["摇摇摆摆，纸声当伴奏", "嘎~这么待着挺舒服"],
+      "happy": ["嘎嘎~开心得直跺脚", "嘎！翅膀都轻了"],
+      "sleepy": ["嘎…头埋进翅膀，眯一会儿", "眼皮打架，先趴为敬"],
+      "excited": ["嘎嘎嘎！笔帽弹起来啦", "嘎！尾巴摇成了小风扇"],
+      "curious": ["嘎？那是什么颜色的笔", "咦，纸背面画了小鸭子"],
+      "sulking": ["嘎…屁股着地了", "摔了一下，甩甩羽毛"]
+    },
+    "personality": {
+      "clingy": ["嘎~你坐下，我就凑近点"],
+      "independent": ["鸭自己能绕书堆走一天"],
+      "lively": ["嘎嘎！绕台灯跑三圈"],
+      "quiet": ["今天用气声嘎"],
+      "tsundere": ["嘎…才不稀罕你的笔"],
+      "direct": ["嘎，你一坐下我就高兴"]
+    },
+    "feed": {
+      "love": ["嘎！面包屑配翻书声"],
+      "ok": ["嘎~小零嘴，意思到了"],
+      "no": ["这个不行，换小虫嘎"],
+      "full": ["肚子鼓了，走不动嘎"],
+      "tsundere": ["嘎…不是馋，是给你面子"],
+      "direct": ["香，嘎嘎香，再说一遍"]
+    }
+  },
+  "en": {
+    "greeting": "Quack~ Duck is on lamp duty",
+    "idle": [
+      "Quack! Page's full. Good news, quack",
+      "Quack~ paper stack's nearly my height",
+      "Pen scurries, I waddle. Quack~",
+      "Lamp on, duck powered up, quack",
+      "Eraser crumbs swept into a hill",
+      "Page-turning sounds so good, quack",
+      "Quack, sky's bright blue out there",
+      "Sticky notes in every color. Pretty!",
+      "Standing guard by the book stack",
+      "Quack~ your cup's all beaded with drops",
+      "Quack~ the lamp cable makes a loop"
+    ],
+    "timed": {
+      "morning": [
+        "Morning, quack! Duck stretches first",
+        "Quack~ sun reached the scratch paper",
+        "Morning. Paper and pen are still cool"
+      ],
+      "afternoon": [
+        "Sunbathing. Wings all toasty",
+        "Quack~ I'll doze. You do your thing",
+        "Quack~ sun glitter on the window glass"
+      ],
+      "evening": [
+        "Quack~ lamp on. Desk is broad daylight",
+        "Quack, the sky's turned purple out there",
+        "Quack, I can smell dinner from here"
+      ],
+      "late_night": [
+        "Quack (a whisper) duck's still here",
+        "Quack~ I've got the night desk covered",
+        "Quack~ a quick lie-down, back on watch"
+      ],
+      "monday": ["Quack~ pencil's sharpened. Good as new", "Quack! New week. Two warm-up wobbles"],
+      "friday": ["Quack~ I'll stand guard extra tonight", "Quack~ the eraser's worn down this week"],
+      "weekend": ["Quack! Even the wind is slow today", "Quack~ someone's out walking a dog"]
+    },
+    "mood": {
+      "calm": ["Waddle waddle, pages keep time", "Quack~ staying like this is nice"],
+      "happy": ["Quack quack~ stomping with joy", "Quack! My wings feel light"],
+      "sleepy": ["Quack… head under a wing, just a bit", "Eyelids are fighting. Lying down first"],
+      "excited": [
+        "Quack quack quack! The pen cap popped up",
+        "Quack! Tail's wagging like a little fan"
+      ],
+      "curious": ["Quack? What color pen is that", "Ooh, a little duck drawn on the back"],
+      "sulking": ["Quack… landed on my tail", "Took a tumble. Shaking it off"]
+    },
+    "personality": {
+      "clingy": ["Quack~ you sit, I scoot right over"],
+      "independent": ["A duck can circle books all day"],
+      "lively": ["Quack quack! Three laps round the lamp"],
+      "quiet": ["Whisper quacks today"],
+      "tsundere": ["Quack… who cares about your pen"],
+      "direct": ["Quack, you sit down, I'm happy"]
+    },
+    "feed": {
+      "love": ["Quack! Crumbs with page-turning sound"],
+      "ok": ["Quack~ a small snack. It's the thought"],
+      "no": ["Not this one. Bugs instead, quack"],
+      "full": ["Belly's round. Can't walk, quack"],
+      "tsundere": ["Quack… not greedy. Being polite"],
+      "direct": ["Tasty. Quack quack tasty. Said twice"]
+    }
+  }
+}

@@ -408,22 +408,26 @@ def test_sweeping_is_only_offered_during_the_season():
 
 
 def test_sweeping_is_drawn_like_any_other_idle_action():
-    def sample(extra, seed=3):
+    def sample(extra, seed=3, close=False):
         sched = IdleActionScheduler(rng=random.Random(seed))
         started, now = [], 0.0
         for _ in range(300):  # 300 次发呆
             for _tick in range(50):  # 每次发呆三秒半
                 now += 0.07
-                _state, action = sched.tick("idle", now, extra)
+                _state, action = sched.tick("idle", now, extra, close)
                 if action:
                     started.append(action)
             now += 1.0
-            sched.tick("walk", now, extra)  # 走两步，下一次发呆重新抽
+            sched.tick("walk", now, extra, close)  # 走两步，下一次发呆重新抽
         return started
 
-    plain = sample(())
+    plain = sample((), close=True)
     assert plain and set(plain) <= set(IDLE_ACTIONS)  # 平时没有扫尘
+    # 刚来的那几天只有三个动作可抽（追蝴蝶要熟络之后才有）：扫尘占三分之一上下
     season = sample(("sweep",))
     swept = season.count("sweep")
-    # 四个动作一视同仁：扫尘占四分之一上下。不是每次发呆都扫，也不会一次都不出
-    assert 0.1 <= swept / len(season) <= 0.4, (swept, len(season))
+    assert 0.15 <= swept / len(season) <= 0.5, (swept, len(season))
+    # 熟了之后四个动作一视同仁：扫尘占四分之一上下。不是每次发呆都扫，也不会一次都不出
+    familiar = sample(("sweep",), close=True)
+    swept = familiar.count("sweep")
+    assert 0.1 <= swept / len(familiar) <= 0.4, (swept, len(familiar))

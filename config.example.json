@@ -27,9 +27,10 @@
     "bedtime_enabled": true,
     "bedtime_weekday": "23:30",
     "bedtime_weekend": "00:30",
-    "memory_enabled": true
+    "memory_enabled": true,
+    "weekly_report": true
   },
-  "_behavior说明": "hourly_line_budget 是它每小时最多主动说几句（0 表示不限）。quiet_hours_start / quiet_hours_end 是免打扰时段，两个都写才生效，可以跨过午夜（比如 22:00 到 08:00）。focus_mode：你连续工作时它自动安静下来。return_ritual：你回来时它迎上来。bedtime_*：深夜作息，周五、周六的晚上按周末算。memory_enabled：记住你在对话里说过的事，只存本地。",
+  "_behavior说明": "hourly_line_budget 是它每小时最多主动说几句（0 表示不限）。quiet_hours_start / quiet_hours_end 是免打扰时段，两个都写才生效，可以跨过午夜（比如 22:00 到 08:00）。focus_mode：你连续工作时它自动安静下来。return_ritual：你回来时它迎上来。bedtime_*：深夜作息，周五、周六的晚上按周末算。memory_enabled：记住你在对话里说过的事，只存本地。weekly_report：每周最多一张小报（上一周你们处得怎么样），关了就不出。",
   "sound": {
     "volume": 1.0
   },
@@ -50,6 +51,13 @@
     "pat": "Ctrl+Alt+Shift+P",
     "chat": "Ctrl+Alt+Shift+C"
   },
+  "_home说明": "home 是屏幕角落里的小窝（一块垫子、食盆和玩具，困了它自己回去睡）。默认没有，想养才打开：enabled 打开才有。这几项都在桌宠右键菜单的「小窝」里改，设置窗口里没有。hidden 是暂时收起来（也从那里找回来）。screen 是放在哪块屏幕上，写那块屏幕的名字，留空是主屏幕；名字找不到（拔掉了）就回主屏幕。corner 是 left（左下角）或 right（右下角）。",
+  "home": {
+    "enabled": false,
+    "hidden": false,
+    "screen": "",
+    "corner": "right"
+  },
   "_update说明": "auto_check 是自动检查新版本。打开后一天最多问一次：两分钟后问第一次，之后离上一次问够 24 小时才再问，重启多少次都不多问；请求里只有程序名和版本号，不带本机信息。关着就不会为这件事联网。",
   "update": {
     "auto_check": false
@@ -57,5 +65,10 @@
   "_packs说明": "资源包放在主目录 packs/ 下，只有列进 enabled 的才会加载。在设置窗口里开关即可，一般不用手改这里。",
   "packs": {
     "enabled": []
+  },
+  "_plugins说明": "集成是让它连上你正在用的东西（随程序带来的小模块）。每一项都要碰你的什么，写在设置窗口「集成」一页里；只有你亲手打开开关、列进 enabled 的才会跑。各条集成自己问的那几样（哪个仓库、哪个城市）存在 settings 里，一条集成一段，在设置窗口里改。一般不用手改这里。",
+  "plugins": {
+    "enabled": [],
+    "settings": {}
   }
 }

@@ -1,4 +1,4 @@
-"""右键菜单：相伴阶段、换角色、换形态、AI 问答、叫声、几个简单指令、退出。
+"""右键菜单：相伴阶段、换角色、换形态、改名字、AI 问答、叫声、几个简单指令、退出。
 
 每项都是可选的：回调没传，那一项就不出现。所以只装了一只最朴素的桌宠时，
 菜单就是原来的样子；有剧情、有陪伴卡，菜单才多出那几项。
@@ -30,6 +30,8 @@ _FEED_ICON = "🥟"
 _FEED_FALLBACK_ICON = "🍽️"  # 吃的没带图标时，摆在它前面的那个小盘子
 _POCKET_ICON = "🎒"
 _WARDROBE_ICON = "🎩"  # 给它打扮：衣柜
+_HOME_ICON = "🏠"  # 小窝：有没有、放哪儿、暂时收起来
+_RENAME_ICON = "✏️"  # 改名字
 
 ExtraItem = Tuple[str, str, Callable[[], None]]
 
@@ -120,6 +122,7 @@ class PetMenuBuilder:
         story_beats: Sequence[Tuple[str, str]] = (),
         show_companion_card: Optional[Callable[[], None]] = None,
         open_wardrobe: Optional[Callable[[], None]] = None,
+        rename_pet: Optional[Callable[[], None]] = None,
         toggle_focus: Optional[Callable[[bool], None]] = None,
         is_focus: Optional[Callable[[], bool]] = None,
         toggle_pomodoro: Optional[Callable[[], None]] = None,
@@ -131,6 +134,7 @@ class PetMenuBuilder:
         feed_items: Optional[Callable[[], Sequence[Sequence[str]]]] = None,
         feed: Optional[Callable[..., None]] = None,
         extra_items: Optional[Callable[[], Sequence[ExtraItem]]] = None,
+        home_menu: Optional[Callable[[QMenu], None]] = None,
     ) -> None:
         """
         ``bond_label``     顶上那行不可点的小字（「相伴阶段：眼熟」）
@@ -141,6 +145,7 @@ class PetMenuBuilder:
         ``replay_story``   回看一段看过的剧情，参数是片段 id；``story_beats`` 是 (id, 标题)
         ``show_companion_card`` 打开陪伴卡
         ``open_wardrobe``    「给它打扮」：打开衣柜；不传就不出这一项
+        ``rename_pet``       「改名字…」：打开改名的小窗；不传就不出这一项
 
         下面几个都靠回调，不传就不出那一项：
         ``toggle_focus``   「专注模式」（可勾选）：``toggle_focus(on)`` 开或关；
@@ -153,6 +158,8 @@ class PetMenuBuilder:
                            两个都接了才出；列表是空的就不出。点哪一样就 ``feed(id, 图标)``，
                            没带图标的吃的是 ``feed(id)``（见 ``feed_menu``）
         ``extra_items``    此刻才有的几样，返回 [(图标, 文字, 点下去做的事), ...]；排在小口袋前面
+        ``home_menu``      「小窝」子菜单：``home_menu(子菜单)`` 往里填小窝的那几项（见
+                           ``ui/home.py`` 的 ``fill_home_menu``）；不传就不出这一项
         """
         self.set_character = set_character
         self.set_variant = set_variant
@@ -175,6 +182,7 @@ class PetMenuBuilder:
         self.story_beats = tuple(story_beats)
         self.show_companion_card = show_companion_card
         self.open_wardrobe = open_wardrobe
+        self.rename_pet = rename_pet
         self.toggle_focus = toggle_focus
         self.is_focus = is_focus
         self.toggle_pomodoro = toggle_pomodoro
@@ -186,6 +194,7 @@ class PetMenuBuilder:
         self.feed_items = feed_items
         self.feed = feed
         self.extra_items = extra_items
+        self.home_menu = home_menu
 
     def build(
         self, parent: Optional[QWidget], character: Character, variant: str, muted: bool
@@ -219,6 +228,8 @@ class PetMenuBuilder:
             vgroup.addAction(act)
             variant_menu.addAction(act)
 
+        if self.rename_pet is not None:
+            menu.addAction(icons.emoji_icon(_RENAME_ICON), i18n.tr("menu_rename"), self.rename_pet)
         if self.chat_enabled:
             menu.addAction(icons.emoji_icon("💬"), i18n.tr("menu_chat"), self.toggle_chat)
         if self.reply_available and self.show_reply is not None:
@@ -274,7 +285,7 @@ class PetMenuBuilder:
         return menu
 
     def _extras(self, menu: QMenu) -> List[QAction]:
-        """专注模式、番茄钟、节日模式、喂它吃点东西、此刻才有的几样、小口袋。
+        """专注模式、番茄钟、节日模式、喂它吃点东西、此刻才有的几样、小口袋、小窝。
         哪一项的回调没接，哪一项就不出。"""
         acts: List[QAction] = []
         if self.toggle_focus is not None:
@@ -306,6 +317,10 @@ class PetMenuBuilder:
         pocket = self._pocket(menu)
         if pocket is not None:
             acts.append(pocket.menuAction())
+        if self.home_menu is not None:
+            nest = menu.addMenu(icons.emoji_icon(_HOME_ICON), i18n.tr("menu_home"))
+            self.home_menu(nest)
+            acts.append(nest.menuAction())
         return acts
 
     def _remaining(self, active: bool) -> int:

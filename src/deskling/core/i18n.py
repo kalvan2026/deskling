@@ -131,8 +131,14 @@ def detected() -> str:
 
 def tr(key: str, **kw) -> str:
     """按当前语言取词。缺词条回退中文，中文也没有就原样返回 key（好发现拼写错误）。"""
+    return translated(key, _current, **kw)
+
+
+def translated(key: str, language: str, **kw) -> str:
+    """按指定的语言取词，不动当前语言。设置窗口的搜索要拿每种语言的文案都比一比：
+    中文界面里打「volume」也能找到「音量」那一行。回退办法和 :func:`tr` 一样。"""
     _ensure_loaded()
-    catalog = _extra.get(_current) or _catalogs.get(_current) or {}
+    catalog = _extra.get(language) or _catalogs.get(language) or {}
     text = catalog.get(key)
     if text is None:
         text = _catalogs.get(ZH, {}).get(key, key)

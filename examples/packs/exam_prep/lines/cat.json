@@ -1,0 +1,116 @@
+{
+  "zh": {
+    "greeting": "喵~ 书桌这个位置我占了",
+    "idle": [
+      "喵，草稿纸又厚了一叠",
+      "笔尖沙沙的，像在下小雨",
+      "喵？这道题长得像小鱼",
+      "光圈边上，我占了个角喵",
+      "荧光笔的味道有点冲喵",
+      "书角被我压平了喵",
+      "橡皮滚过来了，先没收喵",
+      "喵~这一页写满了",
+      "便签贴到屏幕边上了喵",
+      "水杯里晃着一个小小的我喵",
+      "翻页的时候有风，舒服"
+    ],
+    "timed": {
+      "morning": ["喵~我先把窗台晒热了", "早安，桌上有夜里的凉气", "窗外的鸟叫得正欢喵"],
+      "afternoon": ["光斑爬上了键盘，喵", "纸页晒得暖暖的，正好趴", "喵~光斑挪了，我跟着挪"],
+      "evening": ["天暗了，屏幕显得更亮了喵", "草稿纸在灯下更白了", "窗外的路灯一盏盏亮了"],
+      "late_night": ["灯还亮着，我陪着喵", "夜里的笔声特别清楚", "喵…灯我守着，你随意"],
+      "monday": ["草稿纸换新的一摞了喵", "喵~新的一周，我先伸个懒腰"],
+      "friday": ["书签挪到后半本了喵", "喵~今晚尾巴也放松了"],
+      "weekend": ["出门晒太阳的话，我看家", "喵，桌面今天慢悠悠"]
+    },
+    "mood": {
+      "calm": ["灯下暖烘烘的，喵", "趴在书堆旁边不想动"],
+      "happy": ["喵呜~尾巴翘到书页上", "开心，蹭蹭你的手背"],
+      "sleepy": ["哈欠…枕着草稿纸睡", "眼皮沉了，笔声当摇篮曲"],
+      "excited": ["喵！追着橡皮滚了一圈", "喵嗷！光标停在公式上了"],
+      "curious": ["咦，便签上画的是什么", "草稿纸折了角，我看看"],
+      "sulking": ["哼，摔进笔筒旁边了", "尾巴压皱了纸，先不理你"]
+    },
+    "personality": {
+      "clingy": ["挨着你的手边才暖和喵"],
+      "independent": ["书堆后面有我的地盘"],
+      "lively": ["笔尖动，我爪子也痒"],
+      "quiet": ["你写字的时候我不出声"],
+      "tsundere": ["才没在看你写题，喵"],
+      "direct": ["喵，台灯下有你，挺好"]
+    },
+    "feed": {
+      "love": ["小鱼干！你啃面包我吃鱼"],
+      "ok": ["还行，比啃书页强"],
+      "no": ["这个不吃，书页比较香"],
+      "full": ["肚子圆了，趴着消化喵"],
+      "tsundere": ["行吧，看在你喂的份上喵"],
+      "direct": ["好吃，我直说了喵"]
+    }
+  },
+  "en": {
+    "greeting": "Meow~ this desk spot is mine now",
+    "idle": [
+      "Meow, the scratch paper stack grew",
+      "Pen scratches like little rain",
+      "Meow? That problem looks like a fish",
+      "Took a corner of the lamp's circle, meow",
+      "Highlighter smells sharp, meow",
+      "I flattened the book corner, meow",
+      "Eraser rolled over. Confiscated, meow",
+      "Meow~ this page is full",
+      "Sticky notes reached the screen edge",
+      "A tiny me wobbles in your cup",
+      "Turning pages makes a nice breeze"
+    ],
+    "timed": {
+      "morning": [
+        "Meow~ I got the windowsill warm first",
+        "Morning. The desk is still night-cool",
+        "Birds outside are in full voice"
+      ],
+      "afternoon": [
+        "A sun patch climbed onto the keys",
+        "Warm pages. Perfect for lying on",
+        "Meow~ the sun patch moved. So did I"
+      ],
+      "evening": [
+        "Dark out. The screen looks brighter now",
+        "Scratch paper glows under the lamp",
+        "Street lamps lighting up one by one"
+      ],
+      "late_night": [
+        "Lamp's still on. I'm here, meow",
+        "Pen sounds are so clear at night",
+        "Meow… I'll mind the lamp. You do you"
+      ],
+      "monday": ["Meow, a fresh stack of scratch paper", "Meow~ new week. I stretch first"],
+      "friday": ["Bookmark's in the back half now, meow", "Meow~ even my tail's unwinding tonight"],
+      "weekend": ["Off for some sun? I'll hold the fort", "Meow, the desk is slow and easy today"]
+    },
+    "mood": {
+      "calm": ["Warm under the lamp, meow", "Lying by the book stack. Not moving"],
+      "happy": ["Meow-wow~ tail up on the pages", "Happy. Rubbing against your hand"],
+      "sleepy": ["Yawn… napping on the scratch paper", "Heavy eyes. Pen sounds as lullaby"],
+      "excited": ["Meow! Chased the eraser a full lap", "Meow-ouch! Cursor sat on a formula"],
+      "curious": ["Hm, what's drawn on that sticky note", "Corner of the page is folded. Looking"],
+      "sulking": ["Hmph. Landed next to the pen cup", "Tail crumpled a page. Not talking"]
+    },
+    "personality": {
+      "clingy": ["Warmest right beside your hand, meow"],
+      "independent": ["My territory is behind the book stack"],
+      "lively": ["Pen moves, my paws get twitchy"],
+      "quiet": ["No noise from me while you write"],
+      "tsundere": ["Not watching you study. Meow"],
+      "direct": ["You under the lamp. That's nice, meow"]
+    },
+    "feed": {
+      "love": ["Dried fish! You have bread, I have this"],
+      "ok": ["Not bad. Beats chewing pages"],
+      "no": ["Not this. Book pages smell better"],
+      "full": ["Round belly. Lying here to digest"],
+      "tsundere": ["Fine. Since you offered, meow"],
+      "direct": ["Tasty. I said it, meow"]
+    }
+  }
+}

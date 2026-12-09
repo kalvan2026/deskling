@@ -16,7 +16,7 @@
 - **Company, on demand.** For the boring, the tiring, and the stuck moments — it is there. Pet it and it is happy; ignore it and it naps.
 - **Keeps growing.** New tricks, new lines, and new faces every so often. The story moves forward with each [release](https://github.com/kalvan2026/deskling/releases).
 - **A light presence.** It stays quiet while you work, stays silent late at night, and hides from the tray whenever you say so.
-- **Open and extensible.** MIT-licensed and free. A new pet is a single file; its personality and its fate are yours to shape, too.
+- **Open and extensible.** MIT-licensed and free. A new pet or a new story takes no code; its personality and its fate are yours to shape, too.
 
 ## What it is
 
@@ -33,9 +33,10 @@ chat reply is scripted for the demo. Real replies come from the model you config
 
 What it can do today:
 
-- **A cat, a duck, and a penguin**, each in two variants. Every sprite is drawn in code, so there are
-  no image assets. The cat and duck calls are real recordings; anything else (the penguin, the purr,
-  pets built from a template) is synthesized in code.
+- **A cat, a duck, a penguin, and a fox**, each in two variants. The first three are drawn in code and
+  the fox "Rongrong" is built from a resource pack template; there are no image assets. The cat and duck
+  calls are real recordings; anything else (the penguin, the fox, the purr, pets built from a template)
+  is synthesized in code.
 - **Its own daily rhythm.** It walks, pauses, and naps on its own. While it daydreams it may stretch or
   chase a butterfly, and its eyes flick toward your mouse. Leave the mouse resting on it for a moment
   and it twitches an ear; click and it squashes a little and springs back. Stop touching the keyboard
@@ -45,7 +46,8 @@ What it can do today:
 - **It gets to know you.** While you are at the computer it quietly builds companionship, through six
   stages from a first meeting to family, and changes how it addresses you along the way. The first line
   of the right-click menu shows the current stage, and the companion card counts the days you have been
-  together. Ignoring it never costs you any of this.
+  together. Ignoring it never costs you any of this. In a new week it may quietly mention how many
+  days you spent together in the last one.
 - **It has moods.** Being petted makes it happy and your return excites it; a long fall leaves it sulking
   for a moment, and one pat clears it up.
 - **A temperament grows on it.** Depending on how the two of you get along it drifts a little: lots of
@@ -55,8 +57,14 @@ What it can do today:
   trinket, kept in its collection. Right-click to feed it: it has favorites and dislikes, and the
   in-between ones follow its temperament. Neither has
   a hunger bar; nothing happens if you never do it.
-- **You can dress it up.** Right-click and open its wardrobe: click to put a Santa hat or a scarf on it,
-  click again to take it off. Nothing to buy and nothing to unlock, and it is just as fine wearing nothing.
+- **The first launch is a small adoption.** It walks in from the edge of the screen, and a little window
+  opens beside it, "Bring it home": pick one, give it a name, tap a starting temperament. A minute at
+  most, and "Skip for now" on every page skips nothing you need. Once it has a name, that is what it
+  calls itself; right-click → "Rename it…" any time.
+- **You can dress it up.** Right-click and open its wardrobe: click to put something on, click again to
+  take it off. There are twelve pieces. The Santa hat and the scarf are always there; the other ten come
+  with time — a first chat, a first New Year together, and so on. Nothing to buy, no countdown, no
+  nagging, and it is just as fine wearing nothing.
 - **Pet, hold, talk to it.** Click to pet, press and hold and it purrs, drag to pick it up (it falls when
   you let go), right-click for the menu.
 - **When you come back.** Depending on how long you were away, it nods, mentions what it got up to while
@@ -73,7 +81,9 @@ What it can do today:
   changes its greeting. A few days before Little New Year, right through to Lantern Festival, it wears a
   red scarf and gets ready for the holiday with you: stocking up, the New Year's Eve dinner, red envelopes,
   paying visits. On Lantern Festival it poses riddles and eats tangyuan; on Valentine's Day it writes you a
-  little note.
+  little note; on April Fools' Day it plays two harmless pranks.
+- **It has a little home.** A small mat in a corner of the screen, with a food bowl and a toy; when it
+  is sleepy it walks back there to sleep. Off by default; turn it on from "Little home" in the right-click menu.
 - **It works alongside you.** After you have been working steadily for a while it goes quiet by itself and
   settles in a corner of the screen with a book. Start a Pomodoro timer and it keeps you company, then
   reminds you to get up and drink some water when time is up.
@@ -83,6 +93,15 @@ What it can do today:
 - **A settings window and a tray icon.** Start at login, daily rhythm, sounds, and AI all live in the
   settings, and the interface comes in three text sizes. Hide it from the tray when you don't want it
   on screen.
+- **Settings you can find and take with you.** A search box at the top of the settings sidebar finds
+  a setting in Chinese or English across every page. Export your settings to a file and import them
+  on another computer. The Windows portable build keeps its settings and save data right next to the
+  program, so the whole folder travels on a USB stick. See the configuration guide
+  (`docs/CONFIGURATION.md`, in Chinese).
+- **A place reserved for "integrations".** Later it will be able to connect to things you already use:
+  what is playing, the weather, the meetings on your calendar. None are on by default and this release
+  ships none yet; each one's switch, and what it may touch, will live on the "Integrations" page of
+  the settings.
 - **You can see what it knows about you.** The privacy center lists everything about you it keeps on
   this machine, category by category, and lets you delete any of it.
 - **Your own words, sounds, and pets.** Edit a text file to change what it says. Drop in a wav to change
@@ -108,8 +127,9 @@ Download from [Releases](https://github.com/kalvan2026/deskling/releases/latest)
 | System | File | How |
 |---|---|---|
 | macOS 13+ (Apple Silicon) | `Deskling-<version>-macos-arm64.dmg` | Open it and drag the app to Applications |
+| Windows 10 / 11 | `Deskling-<version>-win-x64-setup.exe` | Installer: installs into your own user folder, no administrator password needed. It shows up in the Start menu and uninstalls like any other program |
 | Windows 10 / 11 | `Deskling-<version>-win-x64.zip` | Unzip and run `Deskling.exe` |
-| Windows 10 / 11 | `Deskling-<version>-win-x64-portable.zip` | Single file: unzip to get `Deskling.exe`. The first start takes a few seconds |
+| Windows 10 / 11 | `Deskling-<version>-win-x64-portable.zip` | Portable, single file: unzip to get `Deskling.exe`, `licenses/`, and `PORTABLE.txt`, and it runs from anywhere. Settings and save data live in a `data/` folder right there, so the whole folder travels on a USB stick. The first start takes a few seconds. See the build guide (`docs/BUILD.md`, in Chinese) |
 
 **macOS says it "can't be opened".** The app is not notarized by Apple. Go to
 System Settings → Privacy & Security and click "Open Anyway". **Windows SmartScreen**: click
@@ -140,7 +160,7 @@ There is a Linux backend, but no packages yet and it has not been verified on a 
 | Click | Hearts, a line, and a call. Clicking wakes it if it is asleep |
 | Press and hold | It closes its eyes and purrs, louder the longer you hold; hearts keep coming |
 | Drag it | It kicks in protest, falls to the bottom of the screen when you let go, and squawks |
-| Right-click | Stage, switch pet, switch variant, dress it up, feed it, AI chat, sound, commands, companion card, replay stories, settings, quit |
+| Right-click | Stage, switch pet, switch variant, rename it, dress it up, feed it, AI chat, sound, commands, companion card, replay stories, little home, settings, quit |
 | Feed it | It bends down for a bite and chews. A favorite delights it; something it dislikes gets a head shake; an in-between one follows its temperament. Six bites a day at most |
 | Come back after a while | Depending on how long you were away: a nod, a word about what it did without you, a heart, or a hug |
 | Leave the computer for five minutes | It falls asleep and waits. When you come back it wakes and says hello |
@@ -154,6 +174,8 @@ AI chat needs a key for an OpenAI-compatible endpoint. Right-click → Settings 
 click "test connection", then save. The provider list presets Zhipu, DeepSeek, Moonshot, Qwen, and
 OpenAI, and any compatible provider works. A local Ollama or LM Studio server works too, with no key
 needed; in that case nothing leaves your machine. Everything else works without a key.
+To pause AI for a while, turn off "Enable AI chat" at the top of the same page; you don't have to
+remove the key.
 
 **Global hotkeys** are experimental: on the "Shortcuts" page of the settings, assign a key combination each
 for "Call it over", "Pat it", and "Chat with it". Off by default. Only tried on macOS; not
@@ -163,14 +185,17 @@ available on Linux.
 login item the first time; allow it under System Settings → General → Login Items. On Windows it can be
 turned off again at any time in Task Manager → Startup apps.
 
-You can also edit the config file by hand. Every setting is described in the configuration guide
-(`docs/CONFIGURATION.md`, in Chinese).
+Every setting can be changed in the settings window, and the search box at the top of the sidebar
+finds the page for you. The "Advanced" page exports your settings to a file and imports them on
+another computer. You can also edit the config file by hand. Every setting is described in the
+configuration guide (`docs/CONFIGURATION.md`, in Chinese).
 
 ## What it knows about you
 
 A program that lives on your desktop owes you a straight answer here. All it can tell is how long ago
 you last touched the keyboard or mouse, whether the screen is locked, what time it is, where the mouse is
-at this moment (used and then discarded), how you interact with it, and what you yourself tell it. Global
+at this moment (used and then discarded), how you interact with it, the name you gave it, and what you
+yourself tell it. Global
 hotkeys (off by default) recognize only the few combinations you wrote down in the settings. It
 does not log keystrokes, read the screen, or look at window titles. All data stays in the home directory.
 Nothing is sent anywhere unless you configure an AI provider. "Check for updates automatically" is an
@@ -186,10 +211,24 @@ The three easiest things, none of which need code:
 - **Change its rhythm.** A few numbers in the settings: how long a nap lasts, how long before it sleeps
   when you are away, how often it calls out.
 
-Going further: a new pet is a single file. See [`examples/characters/mochi.py`](examples/characters/mochi.py)
-for a complete one. Animations, synthesized sounds, and subscribing to its events are covered in the
-extension guide (`docs/EXTENSION.md`, in Chinese). Packs are pure data: one JSON file plus a few wavs,
-dropped into the home directory. Stories and festivals are just JSON files too.
+For a few ready-made lines: there are two official line packs, one for exam season and one for
+parents. Download them into the home directory's `packs/` folder; see the
+pack index (`docs/PACKS.md`, in Chinese).
+
+Going further takes no code either. Packs are pure data: one JSON file plus a few wavs, dropped into
+the home directory.
+
+- **Shape a new pet.** Follow "Make a new pet" (`docs/MAKE_CHARACTER.md`, in Chinese), one picture per
+  step; you end up with the sample pack's "Pebble". The fox that ships with the app was made the
+  same way.
+- **Write a story.** Follow "Write a story" (`docs/MAKE_STORY.md`, in Chinese).
+- **Change what it says.** Write a line pack following the
+  [line pack notes](examples/packs/README.md) (in Chinese).
+
+Going further with code: animations, synthesized sounds, and subscribing to its events are covered in
+the extension guide (`docs/EXTENSION.md`, in Chinese), and [`examples/characters/mochi.py`](examples/characters/mochi.py)
+is a complete pet written in Python. Stories and festivals are just JSON files too. Made something
+you want to share? Submission and licensing are in `docs/COMMUNITY.md` (in Chinese).
 
 <p align="center">
   <img src="docs/assets/hero.png" alt="A cream-colored cat says 'the keyboard is warm' and a duck says 'let's do our best today'" width="640">
@@ -214,7 +253,8 @@ asks at most once a day and sends only the app's name and version number.
 **Does it watch my screen?**
 
 No. All it sees is how long since you last touched the keyboard or mouse, whether the screen is locked,
-what time it is, where the mouse is right now, how you interact with it, and what you have told it yourself.
+what time it is, where the mouse is right now, how you interact with it, the name you gave it, and what
+you have told it yourself.
 No keystroke logging, no screen reading, no window titles. Details in the [privacy note](docs/PRIVACY.md).
 
 ## Contributing
@@ -231,6 +271,7 @@ Help especially wanted now:
 - Real-world testing on Windows.
 - Running it on a real Linux desktop (there is a backend, but nobody has verified it yet).
 - More stories and festivals: a little scene or a single line is pure data, no code needed.
+- Make a new pet or a line pack and submit it; see `docs/COMMUNITY.md` (in Chinese).
 
 ## License and credits
 

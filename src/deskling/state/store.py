@@ -1,4 +1,4 @@
-"""存档：当前角色和形态、静音、领养时间，以及它慢慢攒下的东西。文件是主目录下的 pet.json。
+"""存档：当前角色和形态、名字、静音、领养时间，以及它慢慢攒下的东西。文件是主目录下的 pet.json。
 
 格式（schema 2）::
 
@@ -6,7 +6,8 @@
       "schema_version": 2,
       "adopted_at": "2000-01-01T00:00:00",      第一次运行的时间，「领养纪念日」
       "updated_at": "2000-01-01T01:00:00",
-      "pet":    {"character": "cat", "variant": "f"},
+      "pet":    {"character": "cat", "variant": "f",
+                 "name": "皮皮"},               你给它起的名字，没有就不写这一项
       "sound":  {"muted": false},
       "bond":   {...},                          羁绊
       "mood":   {...},                          心情
@@ -19,7 +20,12 @@
       "personality": {"day": "...", ...},       性格：结算到哪一天了、三根轴上的偏移
       "collection": {"items": {...}},          它叼回来的小东西
       "outfit":  {"head": "santa_hat"}         你给它挑的配饰 {位置: 配饰 id}
+      "wardrobe": {"granted": ["backpack"]}   到过手、可此刻算不出来的配饰（相处记录清掉后还在）
     }
+
+pet 里还有一项 ``"introduced": false``：领养那一场小仪式还没办过时才写，办过就不写了
+（所以老存档里没有这一项，一律当作办过）。领养时你给它挑的性子落在 personality 那一段，
+和相处攒出来的是同一份偏移，不另开字段。
 
 后面几段都是有了才写。全部只存在这一份本地文件里，不上传、不联网。
 
@@ -44,6 +50,7 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 2
 DEFAULT_VARIANT = "f"  # 默认形态（猫是奶油猫妹妹，鸭是小黄鸭妹妹）
+NAME_LIMIT = 16  # 名字最多这么多个字符（手改存档也照这个截断；界面上另有一道按显示宽度的规矩）
 
 
 def _iso(ts: float) -> str:
@@ -68,6 +75,8 @@ class PetState:
     muted: bool = False
     adopted_at: Optional[str] = None  # 领养时间（本地时间，ISO 8601）
     updated_at: Optional[str] = None
+    name: str = ""  # 你给它起的名字；空着就还按形态叫
+    introduced: bool = True  # 领养那一场办过没有。老存档没有这一项，一律当作办过
     bond: Dict[str, object] = field(default_factory=dict)
     mood: Dict[str, object] = field(default_factory=dict)
     stats: Dict[str, object] = field(default_factory=dict)
@@ -79,13 +88,20 @@ class PetState:
     collection: Dict[str, object] = field(default_factory=dict)
     # 你给它挑的配饰 {位置: 配饰 id}。节日要它戴的不记在这儿（按日期算得出来）
     outfit: Dict[str, str] = field(default_factory=dict)
+    # 配饰里「有过、可此刻算不出来」的那几件（behavior/unlocks.py 的 Wardrobe）
+    wardrobe: Dict[str, object] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
+        pet = {"character": self.character, "variant": self.variant}
+        if self.name:
+            pet["name"] = self.name
+        if not self.introduced:  # 只有「还没办过领养」才写，办过以后这一项就没了
+            pet["introduced"] = False
         data: dict = {
             "schema_version": SCHEMA_VERSION,
             "adopted_at": self.adopted_at,
             "updated_at": self.updated_at,
-            "pet": {"character": self.character, "variant": self.variant},
+            "pet": pet,
             "sound": {"muted": self.muted},
         }
         if self.bond:
@@ -96,7 +112,7 @@ class PetState:
             data["stats"] = dict(self.stats)
         if self.story:
             data["story"] = dict(self.story)
-        for name in ("respond", "memory", "festivals", "personality", "collection"):
+        for name in SECTIONS:
             section = getattr(self, name)
             if section:
                 data[name] = dict(section)
@@ -124,17 +140,29 @@ class PetState:
             muted=bool(sound.get("muted", data.get("muted", False))),
             adopted_at=(str(data.get("adopted_at")) if data.get("adopted_at") else None),
             updated_at=(str(data.get("updated_at")) if data.get("updated_at") else None),
+            name=_name(pet.get("name")),
+            # 只有明明白白写成 false 才算「还没办过领养」；别的一律当作办过
+            introduced=pet.get("introduced", True) is not False,
             bond=dict(data["bond"]) if isinstance(data.get("bond"), Mapping) else {},
             mood=dict(data["mood"]) if isinstance(data.get("mood"), Mapping) else {},
             stats=dict(data["stats"]) if isinstance(data.get("stats"), Mapping) else {},
             story=dict(data["story"]) if isinstance(data.get("story"), Mapping) else {},
-            **{
-                name: dict(data[name])
-                for name in ("respond", "memory", "festivals", "personality", "collection")
-                if isinstance(data.get(name), Mapping)
-            },
+            **{name: dict(data[name]) for name in SECTIONS if isinstance(data.get(name), Mapping)},
             outfit=_outfit(data.get("outfit")),
         )
+
+
+# 有一样才写的几段（里面各有自己的样子，原样存、原样读）
+SECTIONS = ("respond", "memory", "festivals", "personality", "collection", "wardrobe")
+
+
+def _name(raw: object) -> str:
+    """存档里的名字：只收字符串，空白收成一个空格、首尾去掉，太长的截断。
+
+    界面上起名的时候有更紧的一道（领养小窗里）；这里是防手改存档。
+    """
+    text = " ".join(raw.split()) if isinstance(raw, str) else ""
+    return text[:NAME_LIMIT]
 
 
 def _outfit(raw: object) -> Dict[str, str]:

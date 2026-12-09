@@ -1,5 +1,6 @@
-"""第 2 章「来信」、第 3 章「回声」和春节篇的内容验收：几段、几句、选了之后记不记得、
-纪念物、叙事红线，以及剧情校验器（scripts/story_check.py）查得出常见的错误。
+"""第 2 章「来信」、春节篇、第 4 章「回声之后」和「见习小日常」的内容验收：几段、几句、
+前一章留的钩子接不接得上、选了之后记不记得、纪念物、叙事红线，以及剧情校验器
+（scripts/story_check.py）查得出常见的错误。
 
 内容写在 resources/stories/*.json 里；这里既按文件查，也真的放一遍看它说了什么。
 """
@@ -95,7 +96,7 @@ def _story(story_id: str):
     return next(s for s in load_stories(lang="zh") if s.id == story_id)
 
 
-def _make(story, now: float, festivals=None):
+def _make(story, now: float, festivals=None, character=None):
     clk = Clock(now)
     stage = Stage()
     sim = PetSim(
@@ -105,6 +106,7 @@ def _make(story, now: float, festivals=None):
         clock=clk,
         story=story,
         festivals=festivals,
+        character=character,
     )
     sim.adopted_at = "2020-01-01T09:00:00"  # 领养很久了：只看别的条件
     return sim, clk, stage
@@ -156,7 +158,14 @@ def _assert_short(beat, spoken: int) -> None:
 
 def test_every_builtin_story_passes_strict_validation():
     files = sorted(STORY_DIR.glob("*.json"))
-    assert [path.name for path in files] == ["ch1.json", "ch2.json", "ch3.json", "spring.json"]
+    assert [path.name for path in files] == [
+        "ch1.json",
+        "ch2.json",
+        "ch3.json",
+        "ch4.json",
+        "ch4_daily.json",
+        "spring.json",
+    ]  # 按文件名排序读入：小日常的文件名让它排在第 4 章后面
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert story_check.validate_story(data, strict=True) == [], path.name
@@ -553,3 +562,261 @@ def test_spring_keepsakes_are_named_in_both_languages():
         zh = parse_story(_raw("spring.json"), "zh").items[item_id].pocket("zh")
         en = parse_story(_raw("spring.json"), "en").items[item_id].pocket("en")
         assert zh[0] and zh[1] and en[1] and en[1] != zh[1]
+
+
+# ---------------------------------------------------------------- 第 4 章「回声之后」
+
+# 第 3 章三段各是哪天看的。最后一段看完，第 4 章隔一天的黄昏才开口
+CH3_SEEN_ON = {
+    beat: f"2027-03-{day:02d}T18:00:00"
+    for beat, day in zip(("ch3_left", "ch3_name", "ch3_secret"), (5, 6, 7))
+}
+THE_DAY_AFTER = _moment(2027, 3, 8, 18)
+
+
+def _after_ch3(flags=()):
+    """第 3 章看完了的一只，钟停在第二天的黄昏。``flags`` 是你在前面怎么选的。"""
+    player = StoryPlayer(
+        [_story("ch3"), _story("ch4"), _story("spring")],
+        progress={
+            "seen": list(CH3_SEEN_ON),
+            "seen_at": dict(CH3_SEEN_ON),
+            "flags": dict.fromkeys(flags, 0.0),
+        },
+    )
+    sim, clk, stage = _make(player, THE_DAY_AFTER)
+    return sim, clk, stage, player
+
+
+def test_ch4_picks_up_what_ch3_left_open_at_the_next_dusk():
+    ch4 = _story("ch4")
+    assert [beat.id for beat in ch4.beats] == ["ch4_truth", "ch4_stay"]
+    assert ch4.beats[0].after_beat == ("ch3_secret",), "接着第 3 章最后一段讲，不是排到就讲"
+    sim, clk, stage, player = _after_ch3()
+
+    # 第 3 章看完的那天不再讲；第二天中午也不讲，等到黄昏
+    assert sim.story_due("rest", _moment(2027, 3, 7, 20)) is None
+    assert sim.story_due("rest", _moment(2027, 3, 8, 12)) is None
+    assert player.waiting(), "说开之前，它还朝着那边听：第 3 章留的悬念还在"
+
+    truth = sim.story_due("rest", clk())
+    assert truth is not None and truth.id == "ch4_truth"
+    assert sim.start_scene(truth, clk())
+    _play(sim, clk, stage)
+    lines = _pet_lines_of(stage)
+    assert lines[0] == "想说的话，我想好了", "它说过「等我想好了，第一个告诉你」"
+    for answer in (  # 有人喊的「阿回」是谁、那边要它做什么
+        "阿回，是我的名字",
+        "学满一百天，得回去交手记",
+        "那边，是在喊我回去",
+    ):
+        assert answer in lines, answer
+    _assert_short(truth, len(lines))
+    assert not player.waiting(), "说开了，不再只是听着"
+
+    # 第二天黄昏接着讲它怎么选；讲完了不再来
+    assert sim.story_due("rest", _moment(2027, 3, 8, 20)) is None
+    assert sim.story_due("rest", _moment(2027, 3, 9, 12)) is None
+    stay = sim.story_due("rest", _next_day(sim, clk))
+    assert stay is not None and stay.id == "ch4_stay"
+    stage.reset()
+    assert sim.start_scene(stay, clk())
+    _play(sim, clk, stage, choose="stay")
+    assert player.seen[-2:] == ["ch4_truth", "ch4_stay"]
+    assert sim.story_due("rest", _moment(2027, 4, 1, 18)) is None
+
+
+def test_ch4_truth_answers_the_way_you_left_ch3():
+    secret = _story("ch3").beats[-1]
+    ask = next(step for step in secret.steps if step.choices)
+    answers = {  # 你在第 3 章最后怎么选的 → 它这时候先回你哪一句
+        "ask": ("你问过的，这就说", "你等着的，我记着呢"),
+        "wait": ("你等着的，我记着呢", "你问过的，这就说"),
+    }
+    assert {choice.id for choice in ask.choices} == set(answers)
+    for choice in ask.choices:
+        heard, not_heard = answers[choice.id]
+        sim, clk, stage, _player = _after_ch3([choice.flag])
+        assert sim.start_scene(sim.story_due("rest", clk()), clk())
+        _play(sim, clk, stage)
+        lines = _pet_lines_of(stage)
+        assert heard in lines and not_heard not in lines, (choice.id, lines)
+        _assert_short(secret, len(lines))
+
+    # 当时没选：两句都不提，别的照说
+    sim, clk, stage, _player = _after_ch3()
+    assert sim.start_scene(sim.story_due("rest", clk()), clk())
+    _play(sim, clk, stage)
+    lines = _pet_lines_of(stage)
+    assert "你问过的，这就说" not in lines and "你等着的，我记着呢" not in lines
+    assert "阿回，是我的名字" in lines
+
+
+NEW_YEAR = {  # 春节篇里你怎么选的 → 第 4 章见到你时的第一句
+    "spring_stay": "过年你说留下，我留下了",
+    "spring_visit": "过年回去，我又回来了",
+    None: "喊了这么多天，我没应声",  # 没赶上春节篇，或者当时没选
+}
+
+
+def test_ch4_greets_you_differently_depending_on_how_you_spent_the_new_year():
+    ch4, spring = _story("ch4"), _story("spring")
+    stay = ch4.beats[1]
+    offered = {choice.flag for step in spring.beats[0].steps for choice in step.choices}
+    assert offered == {"spring_stay", "spring_visit"}, "第 4 章认的是春节篇真会记下的标记"
+    for flag, greeting in NEW_YEAR.items():
+        player = StoryPlayer([ch4, spring])
+        if flag:
+            player.note(flag, 0.0)
+        sim, clk, stage = _make(player, _moment(2027, 3, 10))
+        assert sim.start_scene(stay, clk())
+        _play(sim, clk, stage, choose="stay")
+        lines = _pet_lines_of(stage)
+        assert lines[0] == greeting, (flag, lines)
+        for other, text in NEW_YEAR.items():
+            if other != flag:
+                assert text not in lines, text
+        # 汇合以后谁都一样：真相说开了，它选择留下
+        assert lines[1:] == [
+            "那边喊我，我没回去",
+            "我还没学完",
+            "其实，是想留在这里",
+            "好，这话我记下了",
+            "往后，换我替你搭把手",
+            "好了，我就在老地方",
+        ]
+        _assert_short(stay, len(lines))
+
+
+@pytest.mark.parametrize(
+    "choice, flag, reply, other",
+    [
+        ("stay", "ch4_welcome", "好，这话我记下了", "ch4_one_of_us"),
+        ("home", "ch4_one_of_us", "那我更不走了", "ch4_welcome"),
+    ],
+)
+def test_whatever_you_say_when_it_stays_is_remembered_and_costs_nothing(choice, flag, reply, other):
+    ch4 = _story("ch4")
+    stay = ch4.beats[1]
+    player = StoryPlayer([ch4])
+    sim, clk, stage = _make(player, _moment(2027, 3, 10))
+    bond_before = sim.bond.points
+    assert sim.start_scene(stay, clk())
+    _play(sim, clk, stage, choose=choice)
+
+    assert player.choices_made["ch4_stay"] == choice
+    assert flag in player.flags and other not in player.flags
+    assert reply in _pet_lines_of(stage)
+    assert sim.mood.current(clk()) != "sulking"
+    assert sim.bond.points >= bond_before
+    restored = StoryPlayer([ch4], progress=player.progress())
+    assert restored.choices_made["ch4_stay"] == choice and flag in restored.flags
+    # 你说的这句话不改变后面的剧情：这一章里没有一步看这两个标记
+    gates = {name for step in stay.steps for name in step.if_flag + step.if_not_flag}
+    assert not gates & {flag, other}
+
+
+def test_saying_nothing_when_it_stays_is_fine_too():
+    ch4 = _story("ch4")
+    stay = ch4.beats[1]
+    player = StoryPlayer([ch4])
+    sim, clk, stage = _make(player, _moment(2027, 3, 10))
+    assert sim.start_scene(stay, clk())
+    _play(sim, clk, stage)  # 一直不选：等够了接着往下放
+    lines = _pet_lines_of(stage)
+    assert "好，这话我记下了" not in lines and "那我更不走了" not in lines
+    assert lines[-2:] == ["往后，换我替你搭把手", "好了，我就在老地方"]
+    assert "ch4_stay" in player.seen and not player.choices_made and not player.flags
+
+
+def test_skipping_a_ch4_beat_leaves_a_recap_for_the_next_one():
+    ch4 = _story("ch4")
+    truth, stay = ch4.beats
+    assert truth.recap == "阿回是我，满百天得回去"
+    assert stay.recap == "我没回去，我想留在这里"
+    player = StoryPlayer([ch4])
+    assert player.recap_for(stay) == (), "好好看完的：不用补"
+    player.note_skipped("ch4_truth")
+    assert player.recap_for(stay) == (truth.recap,), "跳过了真相，它留下来了也说得通"
+
+
+# ---------------------------------------------------------------- 「见习小日常」
+
+DAILY = {
+    "ch4_daily_note": ["冰冰问：陪伴先学什么", "我回了：先学会待着", "待着这件事，跟你学的"],
+    "ch4_daily_self": ["学长问：手记写到哪儿了", "我写了：在学怎么待着", "这一课，是跟你学的"],
+}
+CH4_SEEN_ON = ("2027-03-06T18:00:00", "2027-03-07T18:00:00")  # 第 4 章两段是哪两天看的
+
+
+def _after_ch4(character=None, festivals=None):
+    """第 4 章讲完了的一只，钟停在第二天中午。"""
+    player = StoryPlayer(
+        [_story("ch4"), _story("ch4_daily")],
+        progress={
+            "seen": ["ch4_truth", "ch4_stay"],
+            "seen_at": dict(zip(["ch4_truth", "ch4_stay"], CH4_SEEN_ON)),
+        },
+    )
+    sim, clk, stage = _make(player, _moment(2027, 3, 8, 12), festivals, character=character)
+    return sim, clk, stage, player
+
+
+def test_daily_notes_are_two_or_three_lines_with_nothing_to_click():
+    daily = _story("ch4_daily")
+    assert [beat.id for beat in daily.beats] == list(DAILY)
+    for beat in daily.beats:
+        assert [step.say for step in beat.steps if step.say] == DAILY[beat.id]
+        assert 2 <= len(DAILY[beat.id]) <= 3
+        assert beat.after_beat == ("ch4_stay",) and beat.gap_days >= 1, "垫在第 4 章后面，隔一天"
+        assert beat.avoid_festival and not beat.seasonal, "不是节日篇，但让节日的话先说"
+        assert not (beat.hours or beat.min_level or beat.needs_flag), "平常日子就能放"
+        assert not any(step.choices or step.give for step in beat.steps), "不问、不送东西"
+        mine = beat.id == "ch4_daily_note"
+        assert beat.for_character("cat") is mine  # 别的角色收到冰冰的条子
+        assert beat.for_character("penguin") is not mine  # 冰冰自己收到的是另一段
+        assert beat.for_character("fox") is mine  # 后来见习的小狐狸是企鹅的同学，也收条子
+
+
+def test_daily_notes_wait_for_ch4_and_let_the_festivals_speak_first():
+    engine = FestivalEngine(enabled=True)
+    sim, clk, stage, _player = _after_ch4(festivals=engine)
+    note = sim.story_due("rest", clk())
+    assert note is not None and note.id == "ch4_daily_note", "第 4 章讲完隔一天就放，不看钟点"
+    pi_day = _moment(2027, 3, 14, 12)
+    assert any(ev.id == "pi_day" for ev in engine.active(pi_day)), "这一天确实有节日在档"
+    assert sim.story_due("rest", pi_day) is None, "有节日在档：让节日的话先说"
+    assert sim.story_due("rest", _moment(2027, 3, 15, 12)) is note, "节过了接着排，不会错过"
+    assert sim.story_due("rest", _moment(2027, 3, 7, 12)) is None, "第 4 章才讲完的当天不放"
+    assert sim.start_scene(note, clk())
+    _play(sim, clk, stage)
+    assert _pet_lines_of(stage) == DAILY["ch4_daily_note"]
+
+
+@pytest.mark.parametrize(
+    "character, mine, theirs",
+    [
+        ("cat", "ch4_daily_note", "ch4_daily_self"),
+        ("duck", "ch4_daily_note", "ch4_daily_self"),
+        ("penguin", "ch4_daily_self", "ch4_daily_note"),
+    ],
+)
+def test_each_pet_only_hears_the_note_written_for_it(character, mine, theirs):
+    sim, clk, stage, player = _after_ch4(character=character)
+    due = sim.story_due("rest", clk())
+    assert due is not None and due.id == mine
+    assert sim.start_scene(due, clk())
+    _play(sim, clk, stage)
+    assert _pet_lines_of(stage) == DAILY[mine]
+    assert player.replayable()[-1] is due, "回看故事里有它"
+    # 另一段不是给这只写的：让路，不挡着，也不算看过
+    assert sim.story_due("rest", _moment(2027, 4, 1, 12)) is None
+    assert theirs not in player.seen
+    # 换了一只，第二天另一段轮到它
+    assert sim.set_character("penguin" if character != "penguin" else "duck", clk())
+    other = sim.story_due("rest", _next_day(sim, clk))
+    assert other is not None and other.id == theirs
+    stage.reset()  # 变身时它说了句别的，从这里起只记这一段的
+    assert sim.start_scene(other, clk())
+    _play(sim, clk, stage)
+    assert _pet_lines_of(stage) == DAILY[theirs]

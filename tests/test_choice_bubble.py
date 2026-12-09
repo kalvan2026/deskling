@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtGui import QFontMetricsF
 from PySide6.QtWidgets import QWidget
 
 from deskling import platform
@@ -215,3 +216,32 @@ def test_errors_inside_qt_callbacks_are_contained(qtbot, clock, monkeypatch):
     assert [name for name, _ in choice_bubble.guard_errors()][-1] == "paintEvent"
     w.cancel()
     choice_bubble._GUARD_ERRORS.clear()
+
+
+# 从窄到宽的字母，一句一句往后加一个：真宽度的小数部分什么都碰得到
+LADDER = "iljfrtxyzceahvksunmwgo"
+
+
+def test_a_label_that_fits_is_not_cut_by_rounding(qtbot, clock):
+    """药丸按这一组里最宽的一句定宽度，再按这个宽度裁字。真宽度带着小数：四舍五入成整数，
+    有时比真宽度还窄不到一个像素，而裁字一点不让——真宽度 72.16 的「I think so」就被裁成了
+    「I think …」。放得下的字必须一个不少。只在字宽带小数的字体上量得出来，量不出来就跳过。"""
+    w = make(qtbot, clock)
+    w.offer(QPoint(400, 600), OPTIONS, screen_rect=SCREEN)
+    metrics = QFontMetricsF(w.buttons[0].font())
+    pad = 2 * choice_bubble.scaled(choice_bubble.PILL_PAD_X) + 2
+    cap = choice_bubble.scaled(PILL_MAX_W) - pad
+    floor = choice_bubble.scaled(PILL_MIN_W) - pad
+    rounded_down = []
+    for end in range(1, len(LADDER) + 1):
+        label = LADDER[:end]
+        width = metrics.horizontalAdvance(label)
+        if floor < width <= cap and round(width) < width:
+            rounded_down.append(label)
+    if not rounded_down:
+        pytest.skip("这台机器上的字宽都是整数像素，量不出这个毛病")
+    for label in rounded_down:
+        w.offer(QPoint(400, 600), [("a", label)], screen_rect=SCREEN)
+        shown = w.buttons[0].text()
+        assert shown == label, f"「{label}」放得下，却被省略成「{shown}」"
+    assert w.showing

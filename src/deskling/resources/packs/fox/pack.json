@@ -1,0 +1,11 @@
+{
+  "_说明": "随程序发布的角色包：小狐狸茸茸。和放进主目录 packs/ 里的包是同一种写法，照着 docs/MAKE_CHARACTER.md 就能做一只一样的出来。",
+  "schema_version": 1,
+  "id": "fox",
+  "name": "小狐狸",
+  "names": {"en": "Fox"},
+  "description": "从桌外来见习的小狐狸，耳朵尖，尾巴大。",
+  "emoji": "🦊",
+  "author": "Deskling 项目",
+  "license": "MIT"
+}

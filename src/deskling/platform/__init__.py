@@ -7,6 +7,8 @@
     screen_off()                显示器是不是息屏了；拿不到就返回 False（同上）
     pet_window_flags(Qt)        桌宠窗口的 Qt 窗口标志
     tune_window(widget)         窗口 show() 之后的平台调校，返回是否成功
+    home_window_flags(Qt)       小窝窗口的 Qt 窗口标志（不置顶、不抢焦点）
+    sink_window(widget)         把小窝窗口垫到别的窗口底下，返回调没调成
     play_file(path, volume)     异步播放一个 wav，返回是否成功
     play_file_looping(path, volume)
                                 循环播放一个 wav（呼噜声），返回是否成功
@@ -119,6 +121,28 @@ def tune_window(widget) -> bool:
         return bool(current().tune_window(widget))
     except Exception:  # noqa: BLE001
         log.exception("窗口调校失败")
+        return False
+
+
+def home_window_flags():
+    """小窝窗口的 Qt 窗口标志：无边框、不置顶、不抢焦点。取不到就退回通用的一套。"""
+    from PySide6.QtCore import Qt
+
+    try:
+        return current().home_window_flags(Qt)
+    except Exception:  # noqa: BLE001 - 小窝只是个垫子，取不到标志也别拦着应用启动
+        log.exception("取小窝窗口标志失败，退回通用的一套")
+        return Qt.FramelessWindowHint | Qt.Window | Qt.WindowDoesNotAcceptFocus
+
+
+def sink_window(widget) -> bool:
+    """把窗口垫到别的窗口底下（小窝用），窗口的句柄建出来之后调用：露面之前一次，
+    露面之后再压一次。返回调没调成；垫不到底下的调用方就该把它收起来——一块挡事的
+    小垫子不如没有。不抛异常。"""
+    try:
+        return bool(current().sink_window(widget))
+    except Exception:  # noqa: BLE001
+        log.exception("窗口贴底失败")
         return False
 
 

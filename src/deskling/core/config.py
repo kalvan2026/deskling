@@ -2,7 +2,10 @@
 
 配置文件在应用主目录下（位置见 paths.app_home，默认 macOS 是
 ``~/Library/Application Support/deskling/config.json``）。
-样例见仓库根目录的 ``config.example.json``。改完重启生效。
+样例见仓库根目录的 ``config.example.json``。
+
+每一项都能在设置窗口里改，改了立刻生效；设置窗口里还能把配置导出成一份同种写法的
+文件、再导入回来（见文末「配置带得走」）。手改文件的话，改完要重启才生效。
 
 环境变量：
 
@@ -12,6 +15,9 @@
 
 from __future__ import annotations
 
+import codecs
+import contextlib
+import copy
 import json
 import logging
 import math
@@ -19,7 +25,7 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional
 
 from deskling.ai import providers
 from deskling.core import paths
@@ -66,14 +72,17 @@ KNOWN_KEYS = {
         "bedtime_weekday",
         "bedtime_weekend",
         "memory_enabled",
+        "weekly_report",
     },
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "ui": {"language", "text_size", "high_contrast"},
     "hotkeys": {"enabled", "come", "pat", "chat"},
     "update": {"auto_check"},
     "packs": {"enabled"},
+    "plugins": {"enabled", "settings"},
     "sound": {"volume"},
     "pomodoro": {"work_min", "break_min"},
+    "home": {"enabled", "hidden", "screen", "corner"},
 }
 # 0.1 之前的配置是平铺的，这些键现在归到 ai 段。
 LEGACY_FLAT_KEYS = {
@@ -145,8 +154,8 @@ class AIConfig:
     model: str = DEFAULT_MODEL
     api_key: str = ""
     # 单次回复的 token 预算。默认不设（None）：按台词长度自动推（字数×2+800，
-    # 思考型模型的思考也计在内，余量给足免得正文被思考吃光）。想手动控制的
-    # 高级用户在 config.json 里写 max_tokens（64 到 8192），设置面板不管它。
+    # 思考型模型的思考也计在内，余量给足免得正文被思考吃光）。想手动控制的在设置
+    # 窗口「高级」里填一个数（64 到 8192）；文件里写 null（或者不写）就是自动。
     max_tokens: Optional[int] = None
     # 模型一次最多说多少个字（提示词和截断都跟着它走）。气泡只显示前三行，
     # 更长的内容用右键「复制上一句话」拿全文。
@@ -202,6 +211,7 @@ class BehaviorConfig:
     bedtime_weekend: str = "00:30"  # 周末就寝时间（周五、周六晚上）
     # ---- 记忆 ----
     memory_enabled: bool = True  # 记住主人说过的事（只存本地）
+    weekly_report: bool = True  # 每周最多一张小报（上一周你们处得怎么样）
 
 
 @dataclass(frozen=True)
@@ -265,6 +275,40 @@ class PacksConfig:
     enabled: tuple = ()
 
 
+# 小窝能放的两个角：屏幕的左下角、右下角（它只沿着屏幕下沿走）
+HOME_CORNERS = ("left", "right")
+_HOME_SCREEN_MAX = 80  # 配置里屏幕名字的最大长度：只是认屏幕用的，不用长篇大论
+
+
+@dataclass(frozen=True)
+class HomeConfig:
+    """小窝：屏幕角落里的垫子、食盆和玩具，困了自己回去睡。默认没有——想养才点一下。
+
+    enabled 是有没有小窝；hidden 是暂时收起来（设置都留着，从右键菜单里找回来）。
+    screen 是那块屏幕的名字（空串 = 主屏幕；名字找不到就回主屏幕）。
+    corner 是左下角（left）还是右下角（right）。在右键菜单里改，不进设置窗口。"""
+
+    enabled: bool = False
+    hidden: bool = False
+    screen: str = ""
+    corner: str = "right"
+
+
+@dataclass(frozen=True)
+class PluginsConfig:
+    """集成（plugins/）的开关：只有列在 enabled 里的才会起来，默认一个都没有——
+    集成要碰你的东西（读文件夹、联网、问系统），每一项都得你亲手打开才算数。"""
+
+    enabled: tuple = ()
+    # 各条集成自己问的那几样：{集成 id: {键: 值}}。这里只管形状（见 _plugin_settings），
+    # 哪一项是什么意思、合不合法，由那条集成按自己的声明洗一遍（plugins/base.py）
+    settings: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+
+    def values_for(self, plugin_id: str) -> Dict[str, Any]:
+        """某一条集成的设置原样拿出来（没写过就是空的）。"""
+        return dict(self.settings.get(plugin_id, {}))
+
+
 @dataclass(frozen=True)
 class AppConfig:
     ai: AIConfig = field(default_factory=AIConfig)
@@ -273,9 +317,11 @@ class AppConfig:
     ui: UIConfig = field(default_factory=UIConfig)
     update: UpdateConfig = field(default_factory=UpdateConfig)
     packs: PacksConfig = field(default_factory=PacksConfig)
+    plugins: PluginsConfig = field(default_factory=PluginsConfig)
     sound: SoundConfig = field(default_factory=SoundConfig)
     pomodoro: PomodoroConfig = field(default_factory=PomodoroConfig)
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
+    home: HomeConfig = field(default_factory=HomeConfig)
     source: str = "<defaults>"  # 配置文件路径；没找到文件时是 <defaults>
     warnings: tuple = ()  # 加载时发现的问题
 
@@ -283,7 +329,9 @@ class AppConfig:
 def settings_values(cfg: AppConfig) -> dict:
     """设置面板里管的那几项，按配置文件的层级摆好。给 write_config 用。
 
-    不含 api_key：它可能来自环境变量，不该被随手写进文件，由设置面板按需单独加。
+    不含 api_key 和 extra_body：api_key 可能来自环境变量，不该被随手写进文件；
+    extra_body 没写时是按服务商自动带的，照抄进文件就等于把它钉死了。
+    这两项由设置面板在你动过那个框之后单独加（见 full_values）。
     """
     return {
         "sleep": {
@@ -305,12 +353,16 @@ def settings_values(cfg: AppConfig) -> dict:
             "bedtime_weekday": cfg.behavior.bedtime_weekday,
             "bedtime_weekend": cfg.behavior.bedtime_weekend,
             "memory_enabled": cfg.behavior.memory_enabled,
+            "weekly_report": cfg.behavior.weekly_report,
         },
         "ai": {
+            "enabled": cfg.ai.enabled,
             "provider": cfg.ai.provider,
             "api_base": cfg.ai.api_base,
             "model": cfg.ai.model,
             "reply_max_chars": cfg.ai.reply_max_chars,
+            "timeout_sec": cfg.ai.timeout_sec,
+            "max_tokens": cfg.ai.max_tokens,
             "daily_lines_enabled": cfg.ai.daily_lines_enabled,
             "daily_lines_count": cfg.ai.daily_lines_count,
         },
@@ -331,6 +383,16 @@ def settings_values(cfg: AppConfig) -> dict:
         "packs": {
             "enabled": list(cfg.packs.enabled),
         },
+        "plugins": {
+            "enabled": list(cfg.plugins.enabled),
+            "settings": {
+                plugin_id: {
+                    key: list(value) if isinstance(value, list) else value
+                    for key, value in values.items()
+                }
+                for plugin_id, values in cfg.plugins.settings.items()
+            },
+        },
         "sound": {
             "volume": cfg.sound.volume,
         },
@@ -339,6 +401,33 @@ def settings_values(cfg: AppConfig) -> dict:
             "break_min": cfg.pomodoro.break_min,
         },
     }
+
+
+def full_values(cfg: AppConfig) -> dict:
+    """配置里的每一项：settings_values 再加上 api_key 和 extra_body，按配置文件的层级摆好。
+
+    导出和导入用它：带走的、盖进来的都是「程序真正认下来的值」。
+    """
+    values = settings_values(cfg)
+    values["ai"]["api_key"] = cfg.ai.api_key
+    values["ai"]["extra_body"] = dict(cfg.ai.extra_body)
+    # 小窝在右键菜单里改，设置窗口不写它；导出和导入照常带上
+    values["home"] = {
+        "enabled": cfg.home.enabled,
+        "hidden": cfg.home.hidden,
+        "screen": cfg.home.screen,
+        "corner": cfg.home.corner,
+    }
+    return values
+
+
+def persisted_keys() -> frozenset:
+    """会存进 config.json 的全部配置项，``(段, 键)`` 的集合。
+
+    设置窗口拿它对账：每一项要么在窗口里有个控件，要么在「在别处改」的表里
+    （见 ui/settings.py 的 CHANGED_ELSEWHERE），不能只剩手改 JSON 这一条路。
+    """
+    return frozenset((section, key) for section, keys in KNOWN_KEYS.items() for key in keys)
 
 
 def _section(raw: Mapping, name: str) -> dict:
@@ -392,12 +481,25 @@ def _behavior_config(raw: Mapping) -> BehaviorConfig:
         bedtime_weekday=_hhmm(sec.get("bedtime_weekday"), "23:30"),
         bedtime_weekend=_hhmm(sec.get("bedtime_weekend"), "00:30"),
         memory_enabled=_bool(sec.get("memory_enabled"), True),
+        weekly_report=_bool(sec.get("weekly_report"), True),
     )
 
 
 def _sound_config(raw: Mapping) -> SoundConfig:
     sec = _section(raw, "sound")
     return SoundConfig(volume=round(min(max(_float(sec.get("volume"), 1.0), 0.0), 1.0), 2))
+
+
+def _home_config(raw: Mapping) -> HomeConfig:
+    sec = _section(raw, "home")
+    corner = str(sec.get("corner") or "").strip().lower()
+    screen = str(sec.get("screen") or "").strip()[:_HOME_SCREEN_MAX]
+    return HomeConfig(
+        enabled=_bool(sec.get("enabled"), False),
+        hidden=_bool(sec.get("hidden"), False),
+        screen=screen,
+        corner=corner if corner in HOME_CORNERS else "right",
+    )
 
 
 def _pomodoro_config(raw: Mapping) -> PomodoroConfig:
@@ -461,6 +563,66 @@ def _packs_config(raw: Mapping) -> PacksConfig:
     return PacksConfig(enabled=tuple(seen))
 
 
+def _plugins_config(raw: Mapping) -> PluginsConfig:
+    sec = _section(raw, "plugins")
+    enabled = sec.get("enabled")
+    seen = []
+    if isinstance(enabled, (list, tuple)):  # 写得不像一份名单：一条都不开
+        for item in enabled:
+            plugin_id = str(item).strip()
+            if plugin_id and plugin_id not in seen:
+                seen.append(plugin_id)
+    # 开关写坏了只是一条都不开；你答过的那几样照常留着
+    return PluginsConfig(enabled=tuple(seen), settings=_plugin_settings(sec.get("settings")))
+
+
+_PLUGIN_TEXT_MAX = 1024  # 集成的一项设置是一段文字时最长这么多
+_PLUGIN_ITEMS_MAX = 64  # 一条集成最多存这么多项；一串文字最多这么长
+_PLUGIN_IDS_MAX = 32  # 最多给这么多条集成存设置
+
+
+def _plugin_settings(raw: Any) -> Dict[str, Dict[str, Any]]:
+    """各条集成自己问的那几样（``plugins.settings.<集成 id>``）。这里只管形状，不认内容：
+    一层集成 id、一层键，值是一段文字、一个数，或者一串文字；别的丢掉。文字的两头空白去掉、
+    太长的截掉。合不合法由那条集成自己按声明洗（plugins/base.py 的 values_of）。"""
+    out: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(raw, Mapping):
+        return out
+    for plugin_id, section in raw.items():
+        if len(out) >= _PLUGIN_IDS_MAX:
+            break
+        if not isinstance(section, Mapping):
+            continue
+        values: Dict[str, Any] = {}
+        for key, value in section.items():
+            if len(values) >= _PLUGIN_ITEMS_MAX:
+                break
+            name = str(key).strip()[:32]
+            if not name:
+                continue
+            if isinstance(value, str):
+                values[name] = value.strip()[:_PLUGIN_TEXT_MAX]
+            elif isinstance(value, (bool, int, float)):
+                values[name] = value
+            elif isinstance(value, (list, tuple)):
+                items = [
+                    item.strip()[:_PLUGIN_TEXT_MAX]
+                    for item in value
+                    if isinstance(item, str) and item.strip()
+                ]
+                values[name] = items[:_PLUGIN_ITEMS_MAX]
+        wanted = plugin_id.strip()[:32] if isinstance(plugin_id, str) else ""
+        if wanted and values:
+            out[wanted] = values
+    return out
+
+
+def auto_extra_body(api_base: str) -> dict:
+    """没显式写 extra_body 时跟着地址自动带的那份：只对智谱带上关闭深度思考的参数。
+    设置窗口靠它分清「文件里自己写的」和「按服务商自动带的」。"""
+    return {"thinking": {"type": "disabled"}} if "bigmodel.cn" in api_base else {}
+
+
 def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
     sec = _section(raw, "ai")
     # 选了哪家预设：没写地址和模型就填预设的。没写预设（老配置文件）就从地址认
@@ -471,10 +633,7 @@ def _ai_config(raw: Mapping, env: Mapping) -> AIConfig:
     model = str(sec.get("model") or fallback_model).strip()
     api_key = str(sec.get("api_key") or "").strip()
     extra = sec.get("extra_body")
-    extra_body = dict(extra) if isinstance(extra, Mapping) else None
-    if extra_body is None:
-        # 没显式配置：只对智谱自动带上关闭深度思考的参数
-        extra_body = {"thinking": {"type": "disabled"}} if "bigmodel.cn" in api_base else {}
+    extra_body = dict(extra) if isinstance(extra, Mapping) else auto_extra_body(api_base)
 
     api_key = str(env.get(ENV_API_KEY) or api_key)
     api_base = str(env.get(ENV_API_BASE) or api_base)
@@ -507,6 +666,7 @@ _FLAT_EXTRA_KEYS = {
     "bedtime_weekday": ("behavior", "bedtime_weekday"),
     "bedtime_weekend": ("behavior", "bedtime_weekend"),
     "memory_enabled": ("behavior", "memory_enabled"),
+    "weekly_report": ("behavior", "weekly_report"),
     "volume": ("sound", "volume"),
     "pomodoro_work_min": ("pomodoro", "work_min"),
     "pomodoro_break_min": ("pomodoro", "break_min"),
@@ -526,7 +686,7 @@ def config_from_values(**values) -> AppConfig:
     daily_lines_enabled、
     daily_lines_count、auto_min、auto_max、idle_sleep_sec、nap_chance、
     random_call_interval、festivals_enabled、language、update_auto_check、packs_enabled、
-    provider、
+    plugins_enabled、plugins_settings、provider,
     以及 ``_FLAT_EXTRA_KEYS`` 里的那些（hourly_line_budget、quiet_hours_start、
     focus_mode、bedtime_weekday、volume、pomodoro_work_min……）。没传的用默认值。
     """
@@ -558,6 +718,10 @@ def config_from_values(**values) -> AppConfig:
         },
         "packs": {
             "enabled": values.get("packs_enabled", ()),
+        },
+        "plugins": {
+            "enabled": values.get("plugins_enabled", ()),
+            "settings": values.get("plugins_settings", {}),
         },
     }
     for name, (section, key) in _FLAT_EXTRA_KEYS.items():
@@ -609,9 +773,11 @@ def config_from_dict(
         ui=_ui_config(raw),
         update=_update_config(raw),
         packs=_packs_config(raw),
+        plugins=_plugins_config(raw),
         sound=_sound_config(raw),
         pomodoro=_pomodoro_config(raw),
         hotkeys=_hotkeys_config(raw),
+        home=_home_config(raw),
         source=source,
         warnings=warnings,
     )
@@ -653,9 +819,21 @@ def load_config(home: Optional[Path] = None, env: Optional[Mapping] = None) -> A
     return read_config_file(home / paths.CONFIG_FILE, env=env)
 
 
+class Whole(dict):
+    """深合并时整个换掉的一小块。
+
+    配置文件里有的项是用户自己写的一整个对象（请求的额外字段 extra_body）：框里写什么
+    文件里就是什么。要是不加记号、照常一层层合并，删掉一个字段以后旧的还留在文件里，
+    清空更是清不掉（空对象合并不动任何东西）。只有这种「整体」的值才包一层；
+    别的段照旧深合并，文件里不归面板管的键、注释都留着。
+    """
+
+
 def _deep_merge(target: dict, changes: Mapping) -> None:
     for key, value in changes.items():
-        if isinstance(value, Mapping) and isinstance(target.get(key), dict):
+        if isinstance(value, Whole):
+            target[key] = dict(value)  # 整个换掉，不和旧的层层合并
+        elif isinstance(value, Mapping) and isinstance(target.get(key), dict):
             _deep_merge(target[key], value)
         else:
             target[key] = value
@@ -693,3 +871,217 @@ def write_config(path: Path, changes: Mapping) -> bool:
     except OSError:
         log.exception("配置写入失败: %s", path)
         return False
+
+
+# ---------------------------------------------------------------- 配置带得走：导出、导入
+# 导出的文件和 config.json 是同一种写法。它和隐私中心的导出是两回事：那边是
+# 「它本地存了你的什么」的留底（存档、对话、配置都有），这边只带设置，为的是换电脑、
+# 重装、备份一份自己调好的参数。两个导出并存，各有各的用处。
+#
+# 打码不另起一套，用的就是 core/privacy.py 里那几个函数。那边在模块顶层 import 了
+# 这里，所以这里只能等到真要导出的时候再反过来拿（延迟导入）。
+
+# 一份配置文件最大也就几 KB。拿来导入的文件比这大得多，多半是选错了。
+IMPORT_MAX_BYTES = 256 * 1024
+
+# 导出的都是 UTF-8。手改过的文件可能是带 BOM 的，或者老一点的记事本存成了 GBK。
+_FALLBACK_ENCODINGS = ("utf-8-sig",)
+try:  # 极个别精简过的 Python 没带 GBK
+    codecs.lookup("gb18030")
+    _FALLBACK_ENCODINGS = _FALLBACK_ENCODINGS + ("gb18030",)
+except LookupError:  # pragma: no cover - 看打包环境
+    pass
+
+
+class ConfigImportError(ValueError):
+    """拿来的配置文件用不了。``code`` 说的是哪一种用不了，界面照它说人话：
+    ``empty`` 是空的、``unreadable`` 读不出来、``too_big`` 大得不像一份配置、
+    ``bad_json`` 不是合法的 JSON、``not_object`` 顶层不是对象。``line`` 是解析器报错的
+    行号，没有就是 0。
+    """
+
+    def __init__(self, code: str, line: int = 0):
+        super().__init__(code, line)
+        self.code = code
+        self.line = line
+
+
+@dataclass(frozen=True)
+class ImportPlan:
+    """一份拿来导入的配置文件读过、校过之后的东西。"""
+
+    changes: Mapping[str, Any] = field(default_factory=dict)  # 要盖到 config.json 上的内容
+    unknown: tuple = ()  # 文件里写了、这里不认识的键：没有导入
+    corrected: tuple = ()  # 写得不对、已经改正的键（按取值范围或默认值来了）
+    masked_key: bool = False  # 文件里的 Key 是打码的或空的：现在的 Key 原样留着
+
+
+def _same_as_file(written: Any, loaded: Any) -> bool:
+    """文件里写的值和程序认下来的值是不是一回事：45 和 45.0、列表和元组算一样。
+    其余对不上的（超出范围、类型不对、写反了被换回来）导入时要告诉用户「改正过了」。"""
+    if isinstance(written, bool) or isinstance(loaded, bool):
+        return written is loaded
+    if isinstance(written, (int, float)) and isinstance(loaded, (int, float)):
+        return float(written) == float(loaded)
+    if isinstance(written, (list, tuple)) and isinstance(loaded, (list, tuple)):
+        return len(written) == len(loaded) and all(
+            _same_as_file(a, b) for a, b in zip(written, loaded)
+        )
+    if isinstance(written, Mapping) and isinstance(loaded, Mapping):
+        return dict(written) == dict(loaded)
+    return written == loaded
+
+
+def _real_key(value: Any) -> bool:
+    """文件里的 api_key 是不是一个真 Key：不是打码的记号，不是空的，不是样例值。"""
+    from deskling.core import privacy
+
+    if not isinstance(value, str):
+        return False
+    text = value.strip()
+    return bool(text) and text != privacy.MASK and not is_placeholder(text)
+
+
+def export_settings(
+    config_path: Path, cfg: AppConfig, *, include_key: bool = False, env: Optional[Mapping] = None
+) -> str:
+    """设置窗口「导出配置」写出来的文本（config.json 的写法）。
+
+    内容就是 config.json 原样，你自己加的注释也在；还没有这个文件、或者它坏了，
+    就按现在的配置现拼一份。
+
+    **API Key 默认打码**：文件里写的是 ``***``，别处出现的、长得像密钥的串也换掉。
+    打码的办法和隐私中心的导出是同一套。``include_key=True`` 才写明文，
+    这一步只能由用户自己选。
+    """
+    env = os.environ if env is None else env
+    raw: dict = {}
+    if Path(config_path).is_file():
+        try:
+            stored = json.loads(read_import_file(config_path))
+        except (ConfigImportError, ValueError, RecursionError):
+            stored = None  # 现有的文件坏了：导出现用的这一份，别把坏文件带出去
+        raw = dict(stored) if isinstance(stored, dict) else {}
+    if not raw:
+        raw = full_values(cfg)
+
+    # 和 privacy.export_data 一个次序：先记下密钥的值（等会儿按值在整份里找），再按字段名清掉
+    raw = copy.deepcopy(raw)
+    secrets: list = [cfg.ai.api_key, str(env.get(ENV_API_KEY) or "")]
+    from deskling.core import privacy
+
+    privacy._secret_values(raw, secrets)
+    secrets = [s for s in secrets if s]
+    privacy._mask_by_name(raw)
+    out = privacy._scrub(raw, secrets)
+
+    key = str(cfg.ai.api_key or "").strip()
+    has_key = bool(key) and not is_placeholder(key)
+    if has_key:
+        ai = out.get("ai")
+        if not isinstance(ai, dict):
+            ai = {}
+            out["ai"] = ai
+        ai["api_key"] = key if include_key else privacy.MASK
+    return json.dumps(out, ensure_ascii=False, indent=2) + "\n"
+
+
+def read_import_file(path: Path) -> str:
+    """把拿来导入的文件读成文字。读不出来、大得不像配置，抛 ConfigImportError。"""
+    try:
+        with open(str(path), "rb") as f:
+            data = f.read(IMPORT_MAX_BYTES + 1)
+    except OSError:
+        raise ConfigImportError("unreadable") from None
+    if len(data) > IMPORT_MAX_BYTES:
+        raise ConfigImportError("too_big")
+    return decode_config_text(data)
+
+
+def decode_config_text(data: bytes) -> str:
+    """配置文件的字节转成文字：UTF-8（带不带 BOM 都行）、UTF-16，最后试 GBK。"""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            raise ConfigImportError("unreadable") from None
+    for encoding in _FALLBACK_ENCODINGS:
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ConfigImportError("unreadable")
+
+
+def plan_import(text: str) -> ImportPlan:
+    """校验一份拿来导入的配置，算出要盖到 config.json 上的内容。不写任何文件。
+
+    文件坏了（空的、读不出来、不是 JSON、顶层不是对象）抛 ConfigImportError。能读的文件
+    一定能导入，也不会让程序起不来：不认识的键只是不带进来，写得不对的值按取值
+    范围改正，这两样都记下来告诉用户，不挡着。
+    """
+    if not text.strip():
+        raise ConfigImportError("empty")  # 空文件说成「第 1 行写坏了」不像人话
+    try:
+        raw = json.loads(text)
+    except ValueError as e:
+        raise ConfigImportError("bad_json", getattr(e, "lineno", 0)) from None
+    except RecursionError:
+        raise ConfigImportError("bad_json") from None
+    if not isinstance(raw, dict):
+        raise ConfigImportError("not_object")
+    raw = _normalize(dict(raw))  # 平铺的旧键归位；顶层是新建的字典，不动调用方的
+    loaded = config_from_dict(raw, env={})
+    full = full_values(loaded)
+    changes: dict = {}
+    corrected = []
+    for section, key in sorted(persisted_keys()):
+        given = raw.get(section)
+        if not isinstance(given, Mapping) or key not in given:
+            continue
+        value = full[section][key]
+        if not _same_as_file(given[key], value):
+            corrected.append(f"{section}.{key}")
+            if key == "extra_body" and not isinstance(given[key], Mapping):
+                # 写得不像个对象：当作没写。别把按服务商自动带的那份钉进文件
+                continue
+        # 额外字段是拿来导入的人自己写的一整个对象：整个换掉，不和现在的层层合并
+        changes.setdefault(section, {})[key] = Whole(value) if key == "extra_body" else value
+
+    masked_key = False
+    ai = changes.get("ai")
+    if ai is not None and "api_key" in ai and not _real_key(raw["ai"]["api_key"]):
+        # 打码的（***）、空的、样例值：都不拿来盖现在的 Key。把它删掉以后
+        # write_config 深合并时就不会碰这一项
+        del ai["api_key"]
+        masked_key = True
+        if not ai:
+            changes.pop("ai")
+    return ImportPlan(
+        changes=changes,
+        unknown=tuple(_unknown_keys(raw)),
+        corrected=tuple(corrected),
+        masked_key=masked_key,
+    )
+
+
+def apply_import(config_path: Path, plan: ImportPlan) -> bool:
+    """把导入的内容盖到配置文件上：文件里写了的项才改，没写的、注释、不认识的键都原样留着。
+    返回是否写成功（失败只记日志）。"""
+    return write_config(config_path, plan.changes)
+
+
+def write_export(path: Path, text: str) -> None:
+    """把导出的配置写到 ``path``：先写临时文件再换名，文件只让本人读
+    （写法和隐私中心的导出一样）。写不进去抛 OSError，不留下一半的文件。"""
+    from deskling.core import privacy
+
+    tmp = Path(str(path) + ".tmp")
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        privacy._write_text(tmp, text)
+        os.replace(str(tmp), str(path))
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(str(tmp))
+        raise

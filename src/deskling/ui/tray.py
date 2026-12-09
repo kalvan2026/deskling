@@ -2,6 +2,7 @@
 
 图标就是当前桌宠自己的头像，睡着的时候换成闭眼的，换了角色跟着换。点一下弹出菜单。
 它在专注模式里安静陪你的时候，头像左下角多一枚小圆标（一本翻开的小书）。
+鼠标停在上头看到的提示语是「应用名 · 它的名字」；你给它起过名，这里就是那个名。
 """
 
 from __future__ import annotations
@@ -150,6 +151,7 @@ class TrayIcon(QSystemTrayIcon):
         quit_app: Callable[[], None],
         character: Optional[str] = None,
         variant: Optional[str] = None,
+        pet_name: Optional[Callable[[], str]] = None,
         toggle_focus: Optional[Callable[[bool], None]] = None,
         is_focus: Optional[Callable[[], bool]] = None,
         toggle_pomodoro: Optional[Callable[[], None]] = None,
@@ -170,6 +172,7 @@ class TrayIcon(QSystemTrayIcon):
         ``toggle_festivals`` / ``festivals_enabled`` 「节日模式」（可勾选）
         ``feed_items`` / ``feed``                  「喂它吃点东西」子菜单，语义同右键菜单
         ``extras``                                 此刻才有的几样：[(图标, 文字, 点下去做的事), ...]
+        ``pet_name``                                它叫什么，每次现问；提示语里带上，空的就是没起名
 
         勾选状态、吃的和剩余时间每次弹出菜单时现问；也可以不等它问，状态一变就调
         :meth:`set_focus` / :meth:`set_pomodoro` / :meth:`set_festivals` 推过来。
@@ -199,6 +202,7 @@ class TrayIcon(QSystemTrayIcon):
         self._feed_items = feed_items
         self._feed = feed
         self._extras = extras
+        self._pet_name = pet_name
         self._pomodoro: Tuple[bool, int] = (False, 0)  # (进行中, 还剩几秒)
         self._festivals = False
         self._update: Optional[Tuple[str, str]] = None  # (版本号, Release 页地址)
@@ -264,11 +268,26 @@ class TrayIcon(QSystemTrayIcon):
         return make_icon(self._awake, self._character, self._variant)
 
     def _refresh_tooltip(self) -> None:
-        """提示语：平时就是名字；专注模式里多说一句它在安静陪着。"""
+        self.setToolTip(self._tooltip_text())
+
+    def refresh_tooltip(self) -> None:
+        """它改了名：提示语跟着换（头像不用动）。"""
+        self._refresh_tooltip()
+
+    def pet_name(self) -> str:
+        """它叫什么（你给它起的名）。没接回调、或者还没起名，就是空的。"""
+        if self._pet_name is None:
+            return ""
+        return str(self._pet_name() or "").strip()
+
+    def _tooltip_text(self) -> str:
+        """提示语：应用名、它的名字；专注模式里再带上它在安静陪着那一句。"""
+        parts = [APP_NAME]
+        if self.pet_name():
+            parts.append(self.pet_name())
         if self._focus:
-            self.setToolTip(f"{APP_NAME} · {i18n.tr('tray_focus_tip')}")
-        else:
-            self.setToolTip(APP_NAME)
+            parts.append(i18n.tr("tray_focus_tip"))
+        return " · ".join(parts)
 
     def _ask_focus(self, pushed: bool) -> bool:
         """现在是不是专注模式：接了 ``is_focus`` 就以它为准，否则看推过来的值。"""

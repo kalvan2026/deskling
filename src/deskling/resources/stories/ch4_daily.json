@@ -1,0 +1,104 @@
+{
+  "_说明": "「见习小日常」：垫在「回声之后」和下一章「同行」之间的一小段日常，两三句就完，没有选项、不送东西。接在第 4 章最后一段后面（trigger.after_beat），再隔一天（gap_days）；不看钟点、不挂档期，你歇下来或者刚回来的时候就能放。有节日在档的那几天不排（trigger.avoid_festival），让节日的话先说，节过了接着排。台词里点了企鹅冰冰的名，而冰冰自己也能当主角：所以写了两个片段，按角色分（characters / except_characters）——别的角色收到冰冰的条子，冰冰自己收到学长的问候，每一只都只看到属于自己的那一段。文件名让它排在前一章和下一章之间。每句台词不超过 14 个字。",
+  "id": "ch4_daily",
+  "title": {
+    "zh": "见习小日常",
+    "en": "Trainee notes"
+  },
+  "beats": [
+    {
+      "id": "ch4_daily_note",
+      "title": {
+        "zh": "冰冰的条子",
+        "en": "A note from Bingbing"
+      },
+      "recap": {
+        "zh": "冰冰问陪伴先学什么，我回了",
+        "en": "Bingbing asked. I answered"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_beat": "ch4_stay",
+        "gap_days": 1,
+        "avoid_festival": true,
+        "except_characters": [
+          "penguin"
+        ]
+      },
+      "scene": [
+        {
+          "do": "read",
+          "say": {
+            "zh": "冰冰问：陪伴先学什么",
+            "en": "Bingbing asks: what to learn first"
+          }
+        },
+        {
+          "do": "nod",
+          "say": {
+            "zh": "我回了：先学会待着",
+            "en": "I said: first, learn to stay"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "待着这件事，跟你学的",
+            "en": "That one I learned from you"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch4_daily_self",
+      "title": {
+        "zh": "学长的问候",
+        "en": "A word from my senior"
+      },
+      "recap": {
+        "zh": "学长问手记写到哪儿了",
+        "en": "Senior asked about my notes"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_beat": "ch4_stay",
+        "gap_days": 1,
+        "avoid_festival": true,
+        "characters": [
+          "penguin"
+        ]
+      },
+      "scene": [
+        {
+          "do": "read",
+          "say": {
+            "zh": "学长问：手记写到哪儿了",
+            "en": "Senior asks: how are the notes?"
+          }
+        },
+        {
+          "do": "nod",
+          "say": {
+            "zh": "我写了：在学怎么待着",
+            "en": "I wrote: learning how to stay"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "这一课，是跟你学的",
+            "en": "That lesson I learned from you"
+          }
+        }
+      ]
+    }
+  ]
+}

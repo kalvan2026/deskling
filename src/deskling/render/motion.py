@@ -151,6 +151,32 @@ def settle_pop(elapsed: float, *, reduced_motion: bool = False) -> Tuple[float, 
     return (round(s, 4), round(s, 4))
 
 
+FOOL_FLIP_LIFT_PX = 14.0  # 翻个面：离地这么高
+FOOL_FLIP_HOLD = (0.3, 0.7)  # 「减弱动态效果」时：这一段里它是倒着的（不转，只换个样子）
+
+
+def fool_flip(elapsed: float, duration: float, *, reduced_motion: bool = False):
+    """愚人节翻个面：此刻的 (纵向缩放, 离地像素)。
+
+    像锅里的小饼被轻轻颠了一下：离地、绕着身体正中翻一整圈、落回原处。纵向缩放就是翻到
+    哪儿了：1 是正面，-1 是四脚朝天，回到 1 是翻完了一整圈。起落都缓入缓出，
+    转得最快的时候它在半空里。``elapsed`` 不在 0 到 ``duration`` 之间返回 (1.0, 0.0)：
+    和平时画的完全是同一张图。
+    ``reduced_motion`` 时不离地也不转：中间那一段直接是倒着的，前后都和平时一样。
+    """
+    if elapsed < 0.0 or elapsed >= duration or duration <= 0.0:
+        return (1.0, 0.0)
+    p = elapsed / duration
+    if reduced_motion:
+        return (-1.0, 0.0) if FOOL_FLIP_HOLD[0] <= p < FOOL_FLIP_HOLD[1] else (1.0, 0.0)
+    turn = math.pi * (1.0 - math.cos(math.pi * p))  # 缓入缓出：0 → 一整圈
+    # 纵向缩放正好是 0 的那一帧画笔会退化成一条线：留一点点厚度
+    return (
+        max(0.02, abs(math.cos(turn))) * (1.0 if math.cos(turn) >= 0 else -1.0),
+        FOOL_FLIP_LIFT_PX * math.sin(math.pi * p),
+    )
+
+
 def combine_scale(a: Tuple[float, float], b: Tuple[float, float]) -> Tuple[float, float]:
     """两段缩放同时进行时乘在一起（比如落地回弹还没完又换了状态）。"""
     return (round(a[0] * b[0], 4), round(a[1] * b[1], 4))

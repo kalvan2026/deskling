@@ -1,0 +1,103 @@
+{
+  "zh": {
+    "greeting": "嘎（很小声）鸭鸭来了",
+    "idle": [
+      "嘎~来一小会儿也算数",
+      "嘎~小袜子够我塞一只脚",
+      "我把嘎咽回去一半",
+      "茶凉了？我也喝凉的鸭",
+      "绘本上的颜色真多嘎",
+      "积木搭到我脚边了",
+      "嘎~跟着儿歌摇了两下",
+      "桌腿上贴了一张小贴纸",
+      "小鞋子一只是鸭子黄的嘎",
+      "嘎~想笑的话，笑出声也行",
+      "嘎~我去桌角打个盹"
+    ],
+    "timed": {
+      "morning": ["早安，嘎压成了气声", "小袜子在窗台上晒太阳"],
+      "afternoon": ["嘎~午后的光斑很好踩", "嘎~我睡我的，你去忙你的"],
+      "evening": ["天一暗，嘎就调小一半", "嘎~翅膀收好，准备安静"],
+      "late_night": ["嘎…夜里鸭也醒着", "夜里的叫声，我用气声", "嘎~想眯就眯，我守着"],
+      "weekend": ["嘎~积木搭得高，我绕着走", "嘎~桌上有半块小饼干"]
+    },
+    "mood": {
+      "calm": ["摇摇摆摆，脚步放轻", "嘎~这样待着挺好"],
+      "happy": ["嘎嘎~心里在放小烟花", "嘎！翅膀悄悄拍两下"],
+      "sleepy": ["嘎…头埋翅膀里，眯一会儿", "嘎~靠着积木，眼皮就重了"],
+      "excited": ["嘎嘎嘎！（马上压低）", "嘎！想转圈，慢慢转"],
+      "curious": ["嘎？小袜子怎么只剩一只", "咦，小鞋子里塞了积木"],
+      "sulking": ["嘎…摔了个屁股墩儿", "摔了一下，甩甩羽毛"]
+    },
+    "personality": {
+      "clingy": ["嘎~挨着你的胳膊坐"],
+      "independent": ["鸭自己去玩具筐那边转转"],
+      "lively": ["嘎嘎！伸长脖子够橡皮"],
+      "quiet": ["嘎（只有口型）"],
+      "tsundere": ["嘎…谁要一直坐你旁边"],
+      "direct": ["嘎，你来一会儿我就高兴"]
+    },
+    "feed": {
+      "love": ["嘎！这口香，小声说"],
+      "ok": ["嘎~填个肚子，够了"],
+      "no": ["嘎（摇头）这个不来"],
+      "full": ["嘎…嗝（很小声的嗝）"],
+      "tsundere": ["嘎…勉强咽下去，给你面子"],
+      "direct": ["香，嘎（气声）"]
+    }
+  },
+  "en": {
+    "greeting": "Quack (very softly) Duck is here",
+    "idle": [
+      "Quack~ a short visit still counts",
+      "Quack~ that sock fits one of my feet",
+      "I swallowed half my quack",
+      "Tea's cold? I drink mine cold too",
+      "So many colors in that picture book",
+      "Blocks have crept up to my feet",
+      "Quack~ swayed along to the nursery tune",
+      "A little sticker on the table leg",
+      "One little shoe is duck-yellow, quack",
+      "Quack~ laughing out loud is allowed too",
+      "Quack~ off for a doze in the desk corner"
+    ],
+    "timed": {
+      "morning": ["Morning. Quack pressed to a whisper", "Tiny socks sunning on the windowsill"],
+      "afternoon": ["Quack~ light patches. Fun to stomp", "Quack~ I'll nap. You do your thing"],
+      "evening": ["Sky's dark. Quack turned down by half", "Quack~ wings tucked. Quiet mode"],
+      "late_night": [
+        "Quack… duck's awake at night too",
+        "Night quacks come out as whispers",
+        "Quack~ nap if you like. I've got this"
+      ],
+      "weekend": ["Quack~ tall block tower. Walking round", "Quack~ half a cookie on the desk"]
+    },
+    "mood": {
+      "calm": ["Waddle waddle, steps gone soft", "Quack~ staying like this is nice"],
+      "happy": ["Quack quack~ little fireworks inside", "Quack! Wings give two quiet flaps"],
+      "sleepy": [
+        "Quack… head under a wing, just a bit",
+        "Quack~ by the blocks, eyelids get heavy"
+      ],
+      "excited": ["Quack quack quack! (right away: softer)", "Quack! Want to spin. Spinning slowly"],
+      "curious": ["Quack? Why is there just one sock", "Ooh, a block tucked in a little shoe"],
+      "sulking": ["Quack… landed flat on my tail", "Took a tumble. Shaking it off"]
+    },
+    "personality": {
+      "clingy": ["Quack~ sitting by your arm"],
+      "independent": ["Off to the toy basket on my own"],
+      "lively": ["Quack quack! Stretching for the eraser"],
+      "quiet": ["Quack (mouth only)"],
+      "tsundere": ["Quack… who wants to sit by you all day"],
+      "direct": ["Quack, a little while with you is good"]
+    },
+    "feed": {
+      "love": ["Quack! Tasty. Said in a whisper"],
+      "ok": ["Quack~ fills the belly. Good enough"],
+      "no": ["Quack (headshake) not this one"],
+      "full": ["Quack… burp (a very small burp)"],
+      "tsundere": ["Quack… swallowing it to be nice, OK"],
+      "direct": ["Tasty. Quack (a breath of a quack)"]
+    }
+  }
+}

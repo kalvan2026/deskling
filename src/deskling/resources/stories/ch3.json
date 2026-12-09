@@ -134,7 +134,7 @@
               "id": "yes",
               "label": {
                 "zh": "好像听过",
-                "en": "Sounds familiar"
+                "en": "I think so"
               },
               "flag": "ch3_familiar",
               "reply": {
@@ -209,7 +209,7 @@
               "id": "wait",
               "label": {
                 "zh": "等你想说再说",
-                "en": "Tell me when you're ready"
+                "en": "No rush"
               },
               "flag": "ch3_waited",
               "reply": {

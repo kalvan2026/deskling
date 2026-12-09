@@ -1,0 +1,19 @@
+{
+  "_说明": "小石头身上的一株小草：图元的坐标都相对落点（右、下为正）。包里声明的配饰进衣柜，每只角色都能挑：pieces 给没单独画过的角色，characters 里给自己的角色量一次落点。",
+  "id": "pebble_sprout",
+  "slot": "head",
+  "follow": "head",
+  "z": 15,
+  "zh": "一株小草",
+  "en": "Little sprout",
+  "icon": "🌱",
+  "offset": [-10, 4],
+  "pieces": [
+    {"kind": "line", "points": [[0, 1], [0.6, -6.5]], "stroke": "green_dark", "width": 2.0},
+    {"kind": "ellipse", "at": [-4.2, -8.0], "r": [4.4, 2.6], "rotate": -28, "fill": "green"},
+    {"kind": "ellipse", "at": [4.6, -9.8], "r": [4.2, 2.5], "rotate": 24, "fill": "green"}
+  ],
+  "characters": {
+    "pebble": {"anchor": [48, 54.5]}
+  }
+}

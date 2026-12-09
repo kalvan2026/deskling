@@ -32,7 +32,7 @@ test-fast:  ## 只跑不依赖 Qt 的那部分测试，最快
 	$(PYTHON) -m pytest tests/test_config.py tests/test_paths.py tests/test_events.py \
 		tests/test_sim.py tests/test_companion_sim.py tests/test_festival_scene.py \
 		tests/test_respond.py tests/test_signals.py tests/test_pomodoro.py \
-		tests/test_memory.py tests/test_story.py tests/test_state.py
+		tests/test_memory.py tests/test_story.py tests/test_story_tools.py tests/test_state.py
 
 lint:  ## 静态检查 + 敏感信息扫描 + 剧情校验（CI 的标准）
 	$(PYTHON) -m ruff check .

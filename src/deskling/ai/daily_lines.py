@@ -250,11 +250,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--character", default="cat", help="角色 id（默认 cat）")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    from deskling.characters import get
+    from deskling import packs
+    from deskling.characters import find
 
     home = paths.app_home()
     config = load_config(home)
-    lines = run(home, config, get(args.character), demo=args.demo, force=True)
+    packs.apply(home, config.packs.enabled)  # 包里的角色（随程序发布的、设置里启用的）也要认得
+    character = find(args.character)
+    if character is None:
+        print(f"没有 {args.character!r} 这个角色（都有谁，见 --check 输出的「角色」一行）")
+        return 1
+    lines = run(home, config, character, demo=args.demo, force=True)
     if lines is None:
         print("没有生成台词（看上面的日志，或检查 API Key）")
         return 1

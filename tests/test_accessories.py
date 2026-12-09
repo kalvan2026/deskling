@@ -28,6 +28,8 @@ from deskling.characters.accessories import (
     FOLLOW_HEAD,
     FOLLOW_NECK,
     FOLLOW_NONE,
+    SLOT_BACK,
+    SLOT_FACE,
     SLOT_HEAD,
     SLOT_NECK,
     Accessory,
@@ -249,9 +251,12 @@ def party_hat():
 
 # ==================================================================== 登记表
 def test_the_builtin_accessories_are_what_they_were_before():
+    """节日那三件还是原来的样子：登记在最先，往后添的都排在它们后面。"""
     hat, scarf, lantern = (registry.find(name) for name in BUILTINS)
-    assert registry.all()[-3:] == (hat, scarf, lantern), "内置的三件在登记表里"
-    assert [item.id for item in registry.wardrobe()] == ["santa_hat", "red_scarf"], "小灯笼不进衣柜"
+    assert registry.all()[:3] == (hat, scarf, lantern), "节日的那三件在登记表的最前头"
+    assert [item.id for item in registry.wardrobe()][:2] == ["santa_hat", "red_scarf"], (
+        "小灯笼不进衣柜"
+    )
     assert (hat.slot, hat.z, hat.follow) == (SLOT_HEAD, 20, FOLLOW_HEAD)
     assert (scarf.slot, scarf.z, scarf.follow) == (SLOT_NECK, 10, FOLLOW_NECK)
     assert (lantern.slot, lantern.z, lantern.follow, lantern.festival_only) == (
@@ -269,9 +274,21 @@ def test_the_builtin_accessories_are_what_they_were_before():
     assert (scarf.zh, scarf.en) == ("红围巾", "Red scarf")
     assert (lantern.zh, lantern.en) == ("小灯笼", "Little lantern")
     assert not any(item.worn_lying for item in registry.all()), "趴着一律不戴"
-    assert registry.by_slot() == {SLOT_HEAD: (hat,), SLOT_NECK: (scarf,)}
-    assert registry.by_slot(registry.all()) == {SLOT_HEAD: (hat, lantern), SLOT_NECK: (scarf,)}
-    assert (SLOT_HEAD, SLOT_NECK) == ("head", "neck"), "位置的名字存档里在用，不能随手改"
+    # 按位置归拢：位置按 head / face / neck / back 的先后来（跟登记的先后无关），组里保持给的先后
+    assert [[item.id for item in group] for group in registry.by_slot().values()] == [
+        ["santa_hat", "star_clip", "flower", "crown", "beret", "straw_hat"],
+        ["glasses", "sunglasses"],
+        ["red_scarf", "bow_tie"],
+        ["backpack", "cape"],
+    ]
+    beret = registry.find("beret")
+    assert registry.by_slot((beret, lantern, scarf, hat)) == {
+        SLOT_HEAD: (beret, lantern, hat),
+        SLOT_NECK: (scarf,),
+    }
+    assert (SLOT_HEAD, SLOT_FACE, SLOT_NECK, SLOT_BACK) == ("head", "face", "neck", "back"), (
+        "位置的名字存档里在用，不能随手改"
+    )
 
 
 def test_the_numbers_are_the_ones_that_were_hard_coded():

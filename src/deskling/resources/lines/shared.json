@@ -1,5 +1,5 @@
 {
-  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。性格台词（personality，按偏向分栏，键见 behavior/personality.py 的 TRAITS）、投喂台词（feed，按爱吃程度分栏：love / ok / no / full；tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）、叼着东西回来时说的那几句（found）和猜灯谜时说的那两句（riddle：right 猜对了、wrong 猜错了，{answer} 换成正确答案）也在这里；角色自己的方案里写了同名的一节，就先说角色的。",
+  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。性格台词（personality，按偏向分栏，键见 behavior/personality.py 的 TRAITS）、投喂台词（feed，按爱吃程度分栏：love / ok / no / full；tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）、叼着东西回来时说的那几句（found）和猜灯谜时说的那两句（riddle：right 猜对了、wrong 猜错了，{answer} 换成正确答案）也在这里；角色自己的方案里写了同名的一节，就先说角色的。关系阶段的话风（stages，按等级号分栏：键是 behavior/bond.py 里 LEVELS 的等级号，到了哪一级，闲逛时偶尔就多说出那一栏里的话）和拿出每周小报时说的（report）也在这里。",
   "zh": {
     "timed": {
       "morning": ["早安，屏幕亮啦", "刚开机，键帽还凉着"],
@@ -25,6 +25,44 @@
       "5": "你一抬手我就懂",
       "6": "这里就是我家啦"
     },
+    "stages": {
+      "2": [
+        "今天也见到你啦",
+        "我梦见你了，真的",
+        "你的键盘声，我认得",
+        "这块桌面，我记熟了",
+        "又见面，真好呀"
+      ],
+      "3": [
+        "这儿我熟，随便躺",
+        "你忙你的，我看着",
+        "屏幕角上，我占了个座",
+        "别客气，都是熟人啦",
+        "追只蝴蝶给你看"
+      ],
+      "4": [
+        "老搭档，我在呢",
+        "跟你待着，心里踏实",
+        "今天想听你说说",
+        "有你在，这儿像家",
+        "老搭档，辛苦啦"
+      ],
+      "5": [
+        "你回来啦，我算准了",
+        "掐着表等你呢",
+        "你一坐下，我就知道",
+        "不用开口，我懂得",
+        "这个点，刚好好"
+      ],
+      "6": [
+        "你就是我的家人",
+        "哪儿都不去，就这儿好",
+        "一家人，不说两家话",
+        "回家看到你，真好",
+        "往后也一起待着吧"
+      ]
+    },
+    "report": ["上一周的小报，来啦", "给你留了张小报"],
     "bye": ["下次见啦~"],
     "care": {
       "bedtime": ["这么晚了，早点睡吧", "夜深啦，眼睛歇一歇", "我先打个哈欠，你早点睡"],
@@ -81,6 +119,44 @@
       "5": "One gesture and I get you",
       "6": "This place is home now"
     },
+    "stages": {
+      "2": [
+        "Seeing you again today",
+        "I dreamed about you, truly",
+        "I know your typing sound",
+        "This desk feels known now",
+        "Good to see you again"
+      ],
+      "3": [
+        "I know this place, I lounge",
+        "You work, I'll watch",
+        "This corner seat is mine",
+        "No need to be formal, friend",
+        "Watch me chase a butterfly"
+      ],
+      "4": [
+        "Old pal, I'm right here",
+        "Being with you feels safe",
+        "Want to hear about your day",
+        "With you here, it feels home",
+        "Nice work today, old pal"
+      ],
+      "5": [
+        "You're back, right on time",
+        "I was keeping time for you",
+        "You sat down, I knew",
+        "No words needed, I get you",
+        "This hour, it feels just right"
+      ],
+      "6": [
+        "You are my family",
+        "Nowhere else I'd rather be",
+        "Family means no formalities",
+        "Coming home to you is good",
+        "Let's stay together, always"
+      ]
+    },
+    "report": ["Last week's little report", "I kept a report for you"],
     "bye": ["See you next time~"],
     "care": {
       "bedtime": ["It's late — sleep soon?", "Late night… rest those eyes", "Yawn… I'll wait, sleep early"],

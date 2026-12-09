@@ -1,0 +1,12 @@
+{
+  "_说明": "台词包：只换它说的话，不含任何代码，不联网。lines_overlay 表示 lines/ 里只写想换的栏目，没写的用角色原来的。写法见 examples/packs/README.md。",
+  "schema_version": 1,
+  "id": "parenting",
+  "name": "育儿版",
+  "names": {"en": "Parenting"},
+  "description": "陪着带娃的大人：知道时间是被切碎的，说话轻一点，不评价，不给建议。",
+  "emoji": "🧸",
+  "author": "Deskling 项目",
+  "license": "MIT",
+  "lines_overlay": true
+}

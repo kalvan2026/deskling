@@ -16,6 +16,7 @@ from deskling.behavior.story import (
     StoryPlayer,
     load_stories,
     parse_story,
+    stamp_of,
     validate_story,
 )
 from deskling.core.config import config_from_dict
@@ -1122,3 +1123,226 @@ class TestHoursLevelAndRecap:
         # trigger 里的未知字段两种模式都报（和原来一样）；片段自己多出来的字段只有严格模式管
         assert validate_story(_story(beat)) == ["beats[0].trigger.note: 不认识的字段"]
         assert "beats[0].summary: 不认识的字段" in validate_story(_story(beat), strict=True)
+
+
+# ---------------------------------------------------------------- 接在别的章后面、让节日先说、只给哪几只放
+def _two_chapters(**next_trigger):
+    """上一章两段；下一章开头接着上一章的最后一段讲（它的 trigger 可以用 ``next_trigger`` 改），
+    后面还有一段。"""
+    earlier = parse_story(_story(_beat("old1", [_line("从前")]), _beat("old2", [_line("后来")])))
+    trigger = {"after_beat": "old2", **next_trigger}
+    later = parse_story(
+        {
+            "id": "next",
+            "title": "下一章",
+            "beats": [
+                _beat("next1", [_line("接上")], **trigger),
+                _beat("next2", [_line("再往后")]),
+            ],
+        }
+    )
+    return earlier, later
+
+
+def _watched(player, *beats, now=NOON):
+    """把这几段记成 ``now`` 那天好好看完的。"""
+    for beat in beats:
+        player.seen.append(beat.id)
+        player.seen_at[beat.id] = stamp_of(now)
+
+
+class TestAfterBeat:
+    def test_a_beat_waits_for_a_beat_in_another_chapter(self):
+        earlier, later = _two_chapters()
+        old1, old2, next1, next2 = earlier.beats[0], earlier.beats[1], *later.beats
+        player = StoryPlayer([later, earlier])  # 文件名排在前面的章，也要等后面那一章
+
+        def due():
+            return player.due("rest", minutes=0, days=0, now=NOON)
+
+        assert due() is old1, "下一章的开头在等：先把上一章讲完"
+        _watched(player, old1)
+        assert due() is old2
+        _watched(player, old2)
+        assert due() is next1, "上一章讲完了，它接着讲"
+        _watched(player, next1)
+        assert due() is next2
+
+    def test_waiting_for_another_chapter_holds_up_the_rest_of_this_chapter(self):
+        _earlier, later = _two_chapters()
+        player = StoryPlayer([later])
+        assert player.due("rest", minutes=0, days=0) is None, "要等的那一段没看过：这一章不开口"
+
+    def test_it_waits_for_every_beat_listed(self):
+        earlier, later = _two_chapters(after_beat=["old1", "old2"])
+        next1, _next2 = later.beats
+        player = StoryPlayer([later, earlier])
+        _watched(player, earlier.beats[0])
+        assert player.due("rest", minutes=0, days=0) is earlier.beats[1], "两段只看过一段：还等"
+        _watched(player, earlier.beats[1])
+        assert player.due("rest", minutes=0, days=0) is next1, "两段都看过才讲"
+
+    def test_gap_days_counts_from_the_latest_of_those_beats(self):
+        earlier, later = _two_chapters(after_beat=["old1", "old2"], gap_days=1)
+        next1, next2 = later.beats
+        player = StoryPlayer([later, earlier])
+        _watched(player, earlier.beats[0], now=NOON - 5 * DAY)
+        _watched(player, earlier.beats[1])  # 最后一段今天才看完
+        assert player.due("rest", minutes=0, days=0, now=NOON) is None, "它说要想想：当天不讲"
+        _watched(player, earlier.beats[1], now=NOON - DAY)
+        assert player.due("rest", minutes=0, days=0, now=NOON) is next1, "离最晚那段隔够一天了"
+        _watched(player, next1)
+        assert player.due("rest", minutes=0, days=0, now=NOON) is next2, "本章的下一段照旧排队"
+
+    def test_an_old_save_without_stamps_does_not_hold_it_up(self):
+        earlier, later = _two_chapters(gap_days=1)
+        player = StoryPlayer([later, earlier], {"seen": ["old1", "old2"]})
+        assert player.due("rest", minutes=0, days=0) is later.beats[0], "老存档没记是哪天看的：不拦"
+
+    def test_chapters_do_not_queue_up_behind_each_other(self):
+        stuck = parse_story(_story(_beat("held", [_line("等一个标记")], needs_flag="never_set")))
+        free = parse_story(
+            {"id": "u", "title": "另一章", "beats": [_beat("free", [_line("不等谁")])]}
+        )
+        assert StoryPlayer([stuck, free]).due("rest", minutes=0, days=0) is free.beats[0], (
+            "前一章卡住了，不挡别的章"
+        )
+        first = parse_story(_story(_beat("a", [_line("甲")]), _beat("a2", [_line("甲二")])))
+        second = parse_story({"id": "u", "title": "另一章", "beats": [_beat("b", [_line("乙")])]})
+        player = StoryPlayer([first, second])
+        assert player.due("rest", minutes=0, days=0).id == "a", "两章都够条件：排在前面的章先放"
+        _watched(player, first.beats[0])
+        assert player.due("rest", minutes=0, days=0).id == "a2", "前一章还没讲完：还是它先"
+        _watched(player, first.beats[1])
+        assert player.due("rest", minutes=0, days=0).id == "b"
+
+
+class TestWhoHearsItAndWhen:
+    def _chapter(self):
+        return _story(
+            _beat("for_penguin", [_line("只有企鹅听得到")], characters=["penguin"]),
+            _beat("not_for_penguin", [_line("别的都听得到")], except_characters="penguin"),
+            _beat("for_everyone", [_line("谁都听得到")]),
+            _beat("not_on_festivals", [_line("过节就不讲")], avoid_festival=True),
+        )
+
+    def test_a_beat_can_be_for_one_pet_only_and_the_others_are_not_held_up(self):
+        story = parse_story(self._chapter())
+        player = StoryPlayer([story])
+        for_penguin, not_for_penguin, for_everyone, not_on_festivals = story.beats
+
+        def due(character, **when):
+            return player.due("rest", minutes=0, days=0, character=character, **when)
+
+        assert due("duck") is not_for_penguin, "不是给它的：让路，不挡后面的"
+        assert due("cat") is not_for_penguin
+        assert due("penguin") is for_penguin
+        assert due("") is for_penguin, "没说是谁（老的调用方式）：不按角色筛"
+        _watched(player, for_penguin, not_for_penguin)
+        assert due("penguin") is for_everyone and due("duck") is for_everyone
+        _watched(player, for_everyone)
+        assert due("duck") is not_on_festivals
+        assert due("duck", active_festivals=("pi_day",)) is None, "有节日在档：让节日的话先说"
+        assert due("duck", active_festivals=("pi_day", "spring_eve")) is None
+        assert due("duck", active_festivals=()) is not_on_festivals, "节过了接着排"
+
+    def test_on_the_pet_the_character_you_wear_decides(self):
+        sim, player, stage, clk = _pet(self._chapter(), character="duck")
+        assert sim.story_due("rest", clk()).id == "not_for_penguin"
+        assert sim.set_character("penguin", clk())
+        assert sim.story_due("rest", clk()).id == "for_penguin", "换成企鹅：写给它的那一段排最前"
+        assert sim.start_scene(player.find("for_penguin"), clk())
+        _play(sim, clk)
+        assert stage.said[-1] == "只有企鹅听得到", "变身时那句寒暄之后，接着讲这一段"
+        assert sim.story_due("rest", clk()).id == "for_everyone", "下一段不是给企鹅写的：让路"
+
+    def test_a_missing_flag_holds_up_the_chapter_a_forbidden_one_steps_aside(self):
+        story = parse_story(
+            _story(
+                _beat(
+                    "ask",
+                    [
+                        _line(
+                            "茶还是咖啡？",
+                            choices=[
+                                {"id": "tea", "label": "茶", "flag": "tea"},
+                                {"id": "coffee", "label": "咖啡", "flag": "coffee"},
+                            ],
+                        )
+                    ],
+                ),
+                _beat("tea_again", [_line("还是茶")], forbids_flag="coffee"),
+                _beat("coffee_again", [_line("还是咖啡")], forbids_flag="tea"),
+                _beat("after", [_line("喝完了")], needs_flag="tea"),
+            )
+        )
+        ask, tea_again, coffee_again, after = story.beats
+
+        def due():
+            return player.due("rest", minutes=0, days=0)
+
+        # 当时没选：两个标记都没有，互斥的两段先后都放
+        player = StoryPlayer([story])
+        assert due() is ask
+        _watched(player, ask)
+        assert due() is tea_again
+        _watched(player, tea_again)
+        assert due() is coffee_again
+        _watched(player, coffee_again)
+        assert due() is None, "needs_flag 的标记没有：等在原地，后面的跟着等"
+        player.note("tea", NOON)
+        assert due() is after
+
+        # 选了咖啡：茶那一段让路
+        player = StoryPlayer([story])
+        _watched(player, ask)
+        player.note("coffee", NOON)
+        assert due() is coffee_again
+        _watched(player, coffee_again)
+        assert due() is None
+
+    @pytest.mark.parametrize(
+        "trigger, message",
+        [
+            ({"after_beat": 7}, "beats[0].trigger.after_beat: 要写成字符串或字符串数组"),
+            ({"after_beat": ["  "]}, "beats[0].trigger.after_beat: 要写成字符串或字符串数组"),
+            (
+                {"characters": {"duck": True}},
+                "beats[0].trigger.characters: 要写成字符串或字符串数组",
+            ),
+            (
+                {"except_characters": 0},
+                "beats[0].trigger.except_characters: 要写成字符串或字符串数组",
+            ),
+            ({"avoid_festival": "true"}, "beats[0].trigger.avoid_festival: 必须是 true 或 false"),
+            ({"avoid_festival": 1}, "beats[0].trigger.avoid_festival: 必须是 true 或 false"),
+            (
+                {"festival": "spring_eve", "avoid_festival": True},
+                "beats[0].trigger: 又写 festival 又写 avoid_festival，这样永远轮不到",
+            ),
+        ],
+    )
+    def test_mistakes_in_the_new_trigger_fields_are_pointed_out(self, trigger, message):
+        assert validate_story(_story(_beat("b1", [_line("一")], **trigger))) == [message]
+
+    def test_the_new_trigger_fields_are_read(self):
+        story = parse_story(
+            _story(
+                _beat(
+                    "b1",
+                    [_line("一")],
+                    after_beat=[" old1 ", "old1", "old2"],
+                    avoid_festival=True,
+                    characters="penguin",
+                    except_characters=["cat", "duck"],
+                ),
+                _beat("b2", [_line("二")], after_beat=5, avoid_festival="yes", characters={"a": 1}),
+            )
+        )
+        beat, broken = story.beats
+        assert beat.after_beat == ("old1", "old2"), "去了空格、去重"
+        assert beat.avoid_festival is True
+        assert beat.characters == ("penguin",) and beat.except_characters == ("cat", "duck")
+        assert (
+            broken.after_beat == () and broken.avoid_festival is False and broken.characters == ()
+        )

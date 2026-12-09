@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence, Tuple
 
 IDLE_ACTIONS = ("stretch", "groom", "chase")
+FRIEND_ACTIONS = ("chase",)  # 这些要熟络之后才有（行为/sim 那边按羁绊等级放行）：刚来那几天还不敢追
 
 ACTION_CHANCE = 0.2  # 每次发呆有多大概率做一个小动作
 ACTION_SEC = 2.4  # 一个小动作放多久
@@ -29,7 +30,8 @@ class IdleActionScheduler:
     用自己的随机数发生器，不碰 sim 的——不然会把它后面抽的台词、爱心数全推移。
 
     ``tick`` 的 ``extra`` 是「只在某段时间有」的动作（比如年味期的扫尘）：
-    每次发呆开始时看一眼，和平时那几个一起抽。
+    每次发呆开始时看一眼，和平时那几个一起抽。``close`` 是「跟主人熟了」：熟了才有
+    ``FRIEND_ACTIONS`` 里那几个，没熟就抽不到。
     """
 
     rng: random.Random = None  # type: ignore[assignment]
@@ -48,7 +50,11 @@ class IdleActionScheduler:
         return self._current
 
     def tick(
-        self, sim_state: str, now: float, extra: Sequence[str] = ()
+        self,
+        sim_state: str,
+        now: float,
+        extra: Sequence[str] = (),
+        close: bool = False,
     ) -> Tuple[str, Optional[str]]:
         """推进调度器。不是在发呆的话，一切立刻作废。
 
@@ -66,7 +72,12 @@ class IdleActionScheduler:
             self._current = None
             self._pending = None
             if self.rng.random() < ACTION_CHANCE:
-                pool = IDLE_ACTIONS + tuple(a for a in extra if a and a not in IDLE_ACTIONS)
+                base = (
+                    IDLE_ACTIONS
+                    if close
+                    else tuple(a for a in IDLE_ACTIONS if a not in FRIEND_ACTIONS)
+                )
+                pool = base + tuple(a for a in extra if a and a not in IDLE_ACTIONS)
                 self._pending = self.rng.choice(pool)
                 self._start_at = now + ACTION_DELAY_SEC
         if self._current is not None:

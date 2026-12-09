@@ -19,7 +19,8 @@ manual 手动长睡；night 凌晨两点以后它自己先睡、天亮再醒。
 
 除了状态机，sim 还替几样「慢慢积累的东西」记账：羁绊（behavior/bond.py）、
 心情（behavior/mood.py）、陪伴统计（behavior/stats.py）、性格（behavior/personality.py）、
-它叼回来的收藏（behavior/collection.py），放剧情时也由它执行每一步（behavior/story.py）。
+它叼回来的收藏（behavior/collection.py）、哪几件配饰到了手（behavior/unlocks.py），
+放剧情时也由它执行每一步（behavior/story.py）。
 这些都不需要窗口，也都能从存档恢复。
 
 它什么时候说话由回应策略说了算（behavior/respond.py）：你找它永远回应；
@@ -34,9 +35,9 @@ import random
 import time
 from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
-from deskling.behavior.bond import BondTracker
+from deskling.behavior.bond import BondTracker, pace_days
 from deskling.behavior.collection import Collection
-from deskling.behavior.festivals import Riddle
+from deskling.behavior.festivals import Fool, Riddle, garbled
 from deskling.behavior.foods import EMPTY_FOODS, FoodBook
 from deskling.behavior.lines import LineBook, active_time_tags, shared_lines
 from deskling.behavior.memory import MemoryStore
@@ -44,6 +45,7 @@ from deskling.behavior.mood import MoodTracker, mood_lines_for, prompt_hint
 from deskling.behavior.particles import Heart
 from deskling.behavior.personality import Personality
 from deskling.behavior.pomodoro import PomodoroEvent, PomodoroTimer
+from deskling.behavior.report import take_weekly
 from deskling.behavior.respond import (
     KIND_AUTO,
     KIND_EVENT,
@@ -55,8 +57,10 @@ from deskling.behavior.respond import (
     classify_return,
     return_summary_key,
 )
+from deskling.behavior.signals import WorldSignals
 from deskling.behavior.stats import CompanionStats, day_key, is_night_time
 from deskling.behavior.story import POSE_STEPS, Beat, StoryPlayer, days_since
+from deskling.behavior.unlocks import Wardrobe, is_unlocked, newly_granted
 from deskling.characters import accessories as registry
 from deskling.characters import get as get_character
 from deskling.characters.base import Character, Lines, localized_lines
@@ -286,6 +290,8 @@ class PetSim:
 
     # ---- 性格、收藏、投喂、灯谜 ----
     TRAIT_LINE_CHANCE = 0.3  # 脾气偏向明显的时候，随口说的话里这么多是那个脾气的
+    STAGE_LINE_CHANCE = 0.25  # 眼熟之后，随口说的话里这么多是「到了这个阶段才会说的」
+    REPORT_PROBE_SEC = 60.0  # 每周的小报：隔这么久看一次这周出没出
     PERSONALITY_TICK_SEC = 60.0  # 多久看一次「性格今天结算了没有」
     FETCH_PROBE_SEC = 12.0  # 它发着呆的时候，隔这么久看一次「要不要叼个东西回来」
     FETCH_CHANCE = 0.05  # 每次看的时候有这么大的概率（活泼的它更大）
@@ -299,6 +305,25 @@ class PetSim:
     SIGNAL_SEC = 3.2
     SIGNAL_A_DAY = 3  # 一天最多这么多次，隔开半小时以上
     SIGNAL_GAP_SEC = 1800.0
+
+    # ---- 节日闲话（behavior/festivals.py 的 chatter）----
+    CHATTER_PROBE_SEC = 5.0  # 有话没说完的那天，隔这么久看一次要不要说下一句
+    CHATTER_SETTLE_SEC = 8.0  # 别的话刚说完先等一等：不抢话
+    DOZE_DELAY_SEC = 6.0  # 最后一句说完，隔这么久打个哈欠、眯一觉
+    DOZE_WAIT_SEC = 30.0  # 到点了手头还有个小动作，最多等它这么久
+
+    # ---- 愚人节的小玩笑（behavior/festivals.py 的 fools）----
+    FOOL_PROBE_SEC = 5.0  # 有玩笑没开的那天，隔这么久看一次要不要开
+    FOOL_WARMUP_SEC = 180.0  # 露面后先等这么久：一打开就乱码，真像出了毛病
+    FOOL_CHANCE = 0.05  # 每次看的时候有这么大的概率
+    FOOL_GAP_SEC = 900.0  # 两个玩笑之间至少隔这么久
+    FOOL_SETTLE_SEC = 20.0  # 别的话刚说完先等一等：玩笑要挑空档开，比闲话等得久
+    FOOL_GARBLE_SEC = 3.0  # 「乱码」装这么久
+    FOOL_FLIP_SEC = 1.2  # 翻个面的工夫
+    FOOL_LAUGH_DELAY_SEC = 2.6  # 交代完那句，隔这么久笑出声
+    FOOL_HEARTS = 3  # 笑的时候冒几颗爱心
+    # ---- 小窝（屏幕角落里的垫子，位置由窗口层每一拍报过来）----
+    HOME_ARRIVE_PX = 14  # 离垫子中心这么近就算到了（和「过来」停步的判定一样）
 
     def __init__(
         self,
@@ -320,10 +345,12 @@ class PetSim:
         respond: Optional[object] = None,
         memory: Optional[object] = None,
         festivals: Optional[object] = None,
+        world: Optional[WorldSignals] = None,
         personality: Optional[object] = None,
         collection: Optional[object] = None,
         foods: Optional[object] = None,
         outfit: Optional[Mapping[str, str]] = None,
+        wardrobe: Optional[object] = None,
     ) -> None:
         cfg = config or AppConfig()
         self._rng = rng
@@ -440,19 +467,24 @@ class PetSim:
         self._focus_enabled = cfg.behavior.focus_mode
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
+        self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
         self.pomodoro = PomodoroTimer(cfg.pomodoro.work_min, cfg.pomodoro.break_min)
         self.memory: MemoryStore = (
             memory if isinstance(memory, MemoryStore) else MemoryStore.from_dict(memory)
         )
         self.festivals = festivals
+        # 外面的事实（在放音乐、外面在下雨）：你亲手打开的集成放进来的，见 behavior/signals.py
+        self.world: WorldSignals = world if isinstance(world, WorldSignals) else WorldSignals()
 
         # ---- 性格、收藏、平时吃的东西：同样能从存档恢复 ----
         self.personality: Personality = _restore(Personality, personality)
         self.collection: Collection = _restore(Collection, collection)
         self.foods: FoodBook = _food_book(foods)
         self._outfit: Dict[str, str] = _outfit(outfit)  # 主人挑的配饰 {位置: 配饰 id}
+        self.wardrobe: Wardrobe = _restore(Wardrobe, wardrobe)  # 有过、此刻推不出来的那几件
         self._frng = random.Random(0xF37C4)  # 叼东西、投喂用：自己的流，不碰主随机流
         self._last_trait_line: Optional[str] = None
+        self._last_stage_line: Optional[str] = None
         self._personality_probe = 0.0
         self._ready_at = self._last  # 从这一刻起算「什么时候可以叼东西回来」
         self._fetch_probe = 0.0
@@ -465,18 +497,34 @@ class PetSim:
         self._focus_read_until = 0.0
         self._away_since: Optional[float] = None  # 主人是什么时候走开的
         self._last_active = self._last
-        self._come_purpose = "come"  # come | return_hearts | return_hug
+        self._come_purpose = "come"  # come | return_hearts | return_hug | home
         self._followups: List[_Follow] = []
+        # ---- 小窝 ----
+        # 垫子上脚底中点的屏幕坐标；None = 没有小窝
+        self._home: Optional[Tuple[int, int]] = None
+        # 正走着回去睡的那一觉：(睡法, 躺下时说不说话)
+        self._trip: Optional[Tuple[str, bool]] = None
         self._return_summary: Tuple[str, Dict[str, int]] = ("", {})
         self._overlay: Optional[Tuple[str, float]] = None  # 画面层的小动作（名字, 到期）
         self._night_wake_until = 0.0
         self._last_yawn = 0.0
         self._bedtime_probe = 0.0
         self._last_recall = 0.0
+        self._chatter_probe = 0.0
+        self._report_probe = self._last  # 露面后先待一分钟，再想小报的事
+        self._doze_at: Optional[float] = None  # 闲话说完要打的那个盹什么时候开始（None 是不用打）
+        self._dozing = False  # 哈欠打过了，下回该躺下了
+        self._doze_since = 0.0  # 最后一句闲话是什么时候说的：这之后你摸了它，这一觉就不睡了
         self._hops_left = 0  # 节日小动效：第一下落地之后还要蹦几下
         self._hops_until = 0.0
+        self._fool_probe = 0.0
+        self._fool: Optional[Tuple[Fool, float, float]] = (
+            None  # 正开着的玩笑：(哪一个, 从何时, 到何时)
+        )
+        self._fool_at = float("-inf")  # 上一个玩笑是什么时候开的
         self._cursor: Optional[Callable[[], Optional[Tuple[int, int]]]] = None
         self._paused = False
+        self._settle_wardrobe()  # 老存档里条件早就满了的，补记成「有过」
 
     def _t(self, now: Optional[float]) -> float:
         """省略 now 时用当前时间，并记住它给事件盖时间戳。"""
@@ -635,6 +683,7 @@ class PetSim:
         self._focus_enabled = cfg.behavior.focus_mode
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
+        self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
         if not self._focus_enabled and self.policy.focus_mode:
             # 把专注模式整个关掉了：托盘上强制的也好、自动判断也好，都现在就安静地退出来
             self.policy.set_manual_focus(None, self._now)
@@ -783,7 +832,7 @@ class PetSim:
         if line is None:
             if not self.lines:
                 return
-            line = self._with_trait(self._rng.choice(self.lines))
+            line = self._with_stage(self._with_trait(self._rng.choice(self.lines)))
         if len(pool) > 1 and line in pool and line == self._last_spoken:
             line = pool[(pool.index(line) + 1) % len(pool)]
         self._say(line, kind, now)
@@ -811,10 +860,27 @@ class PetSim:
         pool = self._trait_pool()
         if len(pool) < 2 or self._vrng.random() >= self.TRAIT_LINE_CHANCE:
             return line
+        self._last_trait_line = self._another(pool, self._last_trait_line)
+        return self._last_trait_line
+
+    def _stage_pool(self) -> Tuple[str, ...]:
+        """到了这个关系阶段才会多说的那几句（``resources/lines/shared.json`` 的 stages）。"""
+        return shared_lines(self._lang).stage_lines(self.bond.level.level)
+
+    def _with_stage(self, line: str) -> str:
+        """闲逛的一句，偶尔换成这个关系阶段才会说的（``STAGE_LINE_CHANCE``）。
+        刚认识（初遇）没有阶段话：原句照说，也不抽随机数。"""
+        pool = self._stage_pool()
+        if len(pool) < 2 or self._vrng.random() >= self.STAGE_LINE_CHANCE:
+            return line
+        self._last_stage_line = self._another(pool, self._last_stage_line)
+        return self._last_stage_line
+
+    def _another(self, pool: Sequence[str], last: Optional[str]) -> str:
+        """从池里挑一句，尽量不连着说同一句。调用方已经抽过「换不换」的骰子。"""
         picked = self._vrng.choice(pool)
-        if picked == self._last_trait_line:
+        if picked == last:
             picked = pool[(pool.index(picked) + 1) % len(pool)]
-        self._last_trait_line = picked
         return picked
 
     def _say_from(
@@ -845,6 +911,7 @@ class PetSim:
     # ---------------------------------------------------------------- 记账：羁绊 / 心情 / 统计
     def _level_up_check(self, now: float) -> None:
         """羁绊点数变了之后看一眼：升级了就安排一句「我们更熟了」。"""
+        self._settle_wardrobe()  # 熟到某一级才有的配饰，这时候到手
         level = self.bond.level
         if level.level == self._bond_level.level:
             return
@@ -852,6 +919,7 @@ class PetSim:
         self._bond_level = level
         if not rose:  # 点数只会涨；真掉下去了（存档被手改）就安安静静的
             return
+        self.bond.note_level(level.level, now)  # 小报要写「那一周你到了第几级」
         lines = shared_lines(self._lang).bond_lines(level.level)
         if lines:
             self._level_line = (now + self.LEVEL_LINE_DELAY_SEC, self._rng.choice(lines))
@@ -916,6 +984,8 @@ class PetSim:
         类别 id 和隐私中心的一样（bond / mood / stats / story / respond / memory / festivals /
         personality / collection）。不认识的、不归它管的（对话记录、日志、缓存）直接跳过。"""
         cats = {str(cat) for cat in categories}
+        if cats & {"bond", "festivals"}:
+            self._settle_wardrobe()  # 清掉之前先把到手了的记牢：相处记录没了，配饰还在
         if "bond" in cats:
             self.bond = BondTracker()
             self._bond_level = self.bond.level
@@ -950,6 +1020,49 @@ class PetSim:
         if self.bond.award_first(milestone):
             self._touch_progress()
             self._level_up_check(now)
+
+    def note_festival(self, festival_ids: Sequence[str], now: Optional[float] = None) -> bool:
+        """陪它过了一个节（在档的那几个，节日表 ``active`` 给的 id）。过过的节只往上走：
+        配饰靠它到手（``behavior/unlocks.py``）。返回有没有新记下的。"""
+        now = self._t(now)
+        eng = self.festivals
+        changed = eng.visit(festival_ids) if eng is not None else False
+        if self._settle_wardrobe():
+            changed = True
+        if changed:
+            self._touch_progress()
+        return changed
+
+    def _settle_wardrobe(self) -> bool:
+        """条件已经满了的配饰记成「有过」。之后相处记录被清掉，它们也不退回去。"""
+        eng = self.festivals
+        fresh = newly_granted(
+            registry.wardrobe(),
+            level=self.bond.level.level,
+            firsts=self.bond.firsts,
+            visited=eng.visited if eng is not None else (),
+            granted=self.wardrobe.granted,
+        )
+        changed = False
+        for accessory_id in fresh:
+            changed |= self.wardrobe.grant(accessory_id)
+        if changed:
+            self._touch_progress()
+        return changed
+
+    def owned_accessories(self) -> Tuple[str, ...]:
+        """此刻挑得了的配饰 id，按登记的先后（节日专属的不算在内）。"""
+        eng = self.festivals
+        state = dict(
+            level=self.bond.level.level,
+            firsts=self.bond.firsts,
+            visited=eng.visited if eng is not None else (),
+        )
+        return tuple(
+            item.id
+            for item in registry.wardrobe()
+            if is_unlocked(item, granted=self.wardrobe.granted, **state)
+        )
 
     def mood_prompt(self) -> str:
         """给 AI 的提示词里带上它此刻的心情。"""
@@ -1027,8 +1140,15 @@ class PetSim:
     def _away_sec(self) -> float:
         return self._idle_sleep_sec if self._idle_sleep_sec > 0 else self.AWAY_SEC
 
-    def _companion_tick(self, now: float, idle_now: Callable[[], float]) -> None:
-        """每秒一次：主人在电脑前就累加陪伴时间。只用空闲检测已有的那个数字。"""
+    def _companion_tick(
+        self,
+        now: float,
+        idle_now: Callable[[], float],
+        bounds: Optional[Bounds] = None,
+    ) -> None:
+        """每秒一次：主人在电脑前就累加陪伴时间。只用空闲检测已有的那个数字。
+
+        ``bounds`` 是它脚下那块屏：这里面要是自己睡了，得知道小窝在不在同一块屏上。"""
         if now - self._last_companion_tick < self.COMPANION_TICK_SEC:
             return
         # 隔了很久才来一次（电脑睡着了）：中间那段不算陪伴，最多补 5 秒
@@ -1059,10 +1179,13 @@ class PetSim:
             self._touch_progress()
         self._followup_tick(now)
         self._reaction_tick(now)
-        self._night_tick(now)
+        self._night_tick(now, bounds)
         self._pomodoro_tick(now)
         self._care_tick(now, idle_now)
+        self._chatter_tick(now, idle_now, bounds)
+        self._fool_tick(now, idle_now)
         self._fetch_tick(now, idle_now)
+        self._report_tick(now, idle_now)
         self._personality_tick(now)
 
     def _personality_tick(self, now: float) -> None:
@@ -1070,6 +1193,7 @@ class PetSim:
         if now - self._personality_probe < self.PERSONALITY_TICK_SEC:
             return
         self._personality_probe = now
+        self.personality.pace = pace_days(self.bond.points)  # 处得越久，脾气越站得住
         if self.personality.settle(self.stats, now):
             self._touch_progress()
 
@@ -1113,7 +1237,7 @@ class PetSim:
         self._hops_left -= 1
         self.command("jump", now)
 
-    def _night_tick(self, now: float) -> None:
+    def _night_tick(self, now: float, bounds: Optional[Bounds] = None) -> None:
         """凌晨两点以后它先睡（睡到早上七点，或者被你摸醒）；天亮了自己起来。"""
         if (
             self._in_scene
@@ -1145,7 +1269,7 @@ class PetSim:
         if sleeping or now < self._night_wake_until:
             return
         if self.state in ("idle", "walk") and self.come_x is None:
-            self.set_state("sleep", kind="night", now=now, announce=False)
+            self._turn_in("night", now, bounds, announce=False)
 
     def _care_tick(self, now: float, idle_now: Callable[[], float]) -> None:
         """隔一会儿看一次：夜深了要不要劝你睡，要不要提一句你说过的事，要不要往屏幕
@@ -1205,6 +1329,196 @@ class PetSim:
         self._hops_left = 0
         self.dir, self.flip = -1, True
         self._set_overlay("listen", now + self.SIGNAL_SEC, now)
+
+    def _report_tick(self, now: float, idle_now: Callable[[], float]) -> None:
+        """每周一张的小报（behavior/report.py）：这一周里头一回「它发着呆、你在电脑前」
+        的时候拿出来，说一句、发一个事件，卡片由界面去画。一周只出一次；上一周没怎么
+        见面就不出，也不提。关掉了就什么都不做。"""
+        if not self._weekly_report or now - self._report_probe < self.REPORT_PROBE_SEC:
+            return
+        self._report_probe = now
+        if not self._free_for_chatter(now):
+            return
+        try:
+            present = idle_now() < self._away_sec()
+        except Exception:
+            present = True
+        if not present:
+            return
+        report = take_weekly(self.stats, self.bond, self.personality, now)
+        if report is None:
+            return
+        self._touch_progress()
+        if self._bus is not None:
+            self._bus.emit("pet.weekly_report", now, report=report)
+        self._line(shared_lines(self._lang).report, KIND_EVENT, now, rng=self._vrng)
+
+    def _chatter_tick(
+        self,
+        now: float,
+        idle_now: Callable[[], float],
+        bounds: Optional[Bounds] = None,
+    ) -> None:
+        """节日闲话（圆周率日它背数字）：那天它发着呆、你在电脑前，就隔一会儿说下一句。
+        整组一天只说一遍，说到第几句记在节日引擎里，中途退出回来接着往下说。
+        标了打盹的（节日表的 ``doze``），最后一句说完打个哈欠、眯一觉：和平时散着步
+        打个盹一样，摸一下就醒，到点自己起来。它不算「自己想说的话」，不占那份额度。
+        不抽随机数：哪一句、隔多久都是定好的。"""
+        eng = self.festivals
+        if eng is None:
+            return
+        if self._doze_at is not None:
+            self._doze_tick(now, bounds)
+            return
+        if now - self._chatter_probe < self.CHATTER_PROBE_SEC:
+            return
+        self._chatter_probe = now
+        if (
+            self._overlay is not None
+            or not self._free_for_chatter(now)
+            or now - self._spoken_at < self.CHATTER_SETTLE_SEC
+        ):
+            return
+        try:
+            present = idle_now() < self._away_sec()
+        except Exception:
+            present = True
+        if not present:
+            return  # 你不在电脑前，不对着空椅子背
+        taken = eng.take_chatter(now, self._lang)
+        if taken is None:
+            return
+        text, doze = taken
+        self._say(text, KIND_EVENT, now)
+        self._touch_progress()  # 说到第几句要落盘，不然重启又从头背
+        if doze:
+            self._doze_at = now + self.DOZE_DELAY_SEC
+            self._doze_since = now
+            self._dozing = False
+
+    @property
+    def fool(self) -> Optional[Tuple[str, str, float, float]]:
+        """正开着的玩笑：(id, 花样 garble / flip, 从何时, 到何时)。没在开是 None。
+        只给画面看：翻个面画到哪儿了、「乱码」那句要不要留在头顶，都从这儿算。"""
+        if self._fool is None or self._now >= self._fool[2]:
+            return None
+        return (self._fool[0].id, self._fool[0].act, self._fool[1], self._fool[2])
+
+    def _fool_tick(self, now: float, idle_now: Callable[[], float]) -> None:
+        """愚人节的小玩笑（节日表的 ``fools``）：那天它发着呆、你在电脑前，隔一会儿开一个，
+        按节日表里的先后，两个之间至少隔 ``FOOL_GAP_SEC``。刚露面先等一阵：一打开就乱码，
+        真像出了毛病。也挑空档：别的话刚说完、手头有小动作、闲话说完要打盹的时候都不开，
+        专注里、免打扰时段、夜深了更不开。
+        每个一年只开一回，一开就记账落盘：中途退出也不重来。随机数走 ``_vrng``。"""
+        eng = self.festivals
+        if eng is None:
+            return
+        fool = self._fool
+        if fool is not None:
+            if now >= fool[2]:
+                self._fool = None
+                self._fool_laugh(fool[0], now)
+            return
+        if now - self._fool_probe < self.FOOL_PROBE_SEC:
+            return
+        self._fool_probe = now
+        pending = eng.fools_pending(now)
+        if (
+            not pending
+            or self._doze_at is not None
+            or now - self._ready_at < self.FOOL_WARMUP_SEC
+            or now - self._fool_at < self.FOOL_GAP_SEC
+            or self.state != "idle"
+            or self._overlay is not None
+            or now - self._spoken_at < self.FOOL_SETTLE_SEC
+            or not self._free_for_chatter(now)
+        ):
+            return
+        try:
+            present = idle_now() < self._away_sec()
+        except Exception:
+            present = True
+        if not present or self._vrng.random() >= self.FOOL_CHANCE:
+            return
+        picked = pending[0]  # 按节日表里的先后
+        how_long = self.FOOL_GARBLE_SEC if picked.act == "garble" else self.FOOL_FLIP_SEC
+        fool = (picked, now, now + how_long)
+        eng.note_fool(now, fool[0].id)
+        self._fool_at = now
+        self._fool = fool
+        self._hops_left = 0
+        self._touch_progress()  # 开过了就记下：中途退出也不再开第二回
+        log.info("愚人节的小玩笑：%s", fool[0].id)
+        if self._bus is not None:
+            self._bus.emit("pet.fool", now, fool=fool[0].id, act=fool[0].act)
+        if fool[0].act == "garble":
+            self._say(garbled(fool[0], self._lang, self._vrng), KIND_EVENT, now)
+        else:
+            self.state_until = fool[2] + 0.6  # 这一下工夫它不走开
+            self._set_overlay("flip", fool[2], now)
+
+    def _fool_laugh(self, fool: Fool, now: float) -> None:
+        """玩笑开完：交代一句，隔一下笑出声（节日表的 ``laugh``，再冒几颗爱心）。
+        交代不出口（你开始专注了）就悄悄算了：对不想被打扰的人笑不合时宜。"""
+        if not self._say(fool.reveal(self._lang), KIND_EVENT, now):
+            return
+        eng = self.festivals
+        laugh = eng.laugh_for(now, self._lang) if eng is not None else ""
+        if laugh:
+            self._follow(laugh, KIND_EVENT, now, delay=self.FOOL_LAUGH_DELAY_SEC)
+        for _ in range(self.FOOL_HEARTS):
+            self.hearts.append(Heart(BODY_SPOT[0], BODY_SPOT[1], self._vrng))
+        if self.mood.set("happy", now):
+            self._touch_progress()
+
+    def _free_for_chatter(self, now: float) -> bool:
+        """此刻说不说得了节日闲话、打不打得了那个盹：发着呆或散着步，没在忙别的，
+        也不在你不愿被打扰的时候（专注里、免打扰时段、夜深了）。画面上的小动作
+        （伸懒腰、侧耳听）不归这儿管，由调用的地方自己看。"""
+        return (
+            self.state in ("idle", "walk")
+            and self.come_x is None
+            and self._entrance_target is None
+            and not self.jump_pending
+            and self._hops_left == 0
+            and not self._in_scene
+            and self._riddle is None
+            and not self._exiting
+            and not self._followups
+            and self._fool is None
+            and not self._quiet_mode()
+            and not self.policy.is_past_bedtime(now)
+            and self.policy.allows(KIND_EVENT, now).allow
+        )
+
+    def _doze_tick(self, now: float, bounds: Optional[Bounds] = None) -> None:
+        """闲话说完之后的那觉：先打个哈欠，哈欠打完还闲着就躺下。最后一句之后你摸了它、
+        按着它、叫了它，或者它自己插了一句别的话，这一觉就不睡了；你开始专注、到了
+        免打扰的钟点也一样。手头正好有个小动作（侧耳听、伸懒腰）就等它做完，等太久就算了。"""
+        if self._spoken_at > self._doze_since or self._purr_started > self._doze_since:
+            self._doze_at = None
+            return
+        if now < self._doze_at:
+            return
+        if not self._free_for_chatter(now):
+            self._doze_at = None
+            return
+        overlay = self._overlay
+        mid_yawn = self._dozing and overlay is not None and overlay[0] == "yawn"
+        if overlay is not None and not mid_yawn:
+            if now < self._doze_at + self.DOZE_WAIT_SEC:
+                return  # 等这个小动作做完
+            self._doze_at = None
+            return
+        if not self._dozing:
+            self._dozing = True
+            self._doze_at = now + self.YAWN_SEC
+            self._set_overlay("yawn", now + self.YAWN_SEC, now)
+            return
+        self._doze_at = None
+        self._dozing = False
+        self._hops_left = 0
+        self._turn_in("nap", now, bounds, announce=False)
 
     def _fetch_tick(self, now: float, idle_now: Callable[[], float]) -> None:
         """隔一会儿看一次：要不要叼个小东西回来给你。只在它发着呆、你也在的时候，
@@ -1437,6 +1751,10 @@ class PetSim:
             "last_landed_at",
             "_ready_at",
             "_fetch_probe",
+            "_chatter_probe",
+            "_fool_probe",
+            "_fool_at",
+            "_report_probe",
             "_personality_probe",
             "_signal_at",
             "_spoken_at",
@@ -1450,6 +1768,8 @@ class PetSim:
         if self._level_line is not None:
             self._level_line = (self._level_line[0] + shift, self._level_line[1])
         self._followups = [f.shifted(shift) for f in self._followups]
+        if self._fool is not None:
+            self._fool = (self._fool[0], self._fool[1] + shift, self._fool[2] + shift)
         if self._overlay is not None and self._overlay[1] != FOREVER:
             self._overlay = (self._overlay[0], self._overlay[1] + shift)
         self.policy.resync(shift)
@@ -1513,6 +1833,7 @@ class PetSim:
         if self._exiting:
             return
         self._abort_scene()
+        self._leave_trip(now, night_wake=True)
         if self.state == "sleep" and announce:
             self._say(self._rng.choice(self._local.wake), KIND_REACT, now)
         self._woke_up()
@@ -1524,7 +1845,113 @@ class PetSim:
         if self._exiting:
             return
         self._abort_scene()
+        self._leave_trip(now)
         self.set_state("sleep", kind="manual", now=now)
+
+    # ---------------------------------------------------------------- 小窝
+    def set_home(self, spot: Optional[Tuple[int, int]]) -> None:
+        """告诉它小窝在哪：垫子上脚底中点的屏幕坐标；``None`` 是此刻没有小窝
+        （没开、收起来了、桌宠藏着、屏幕锁着）。窗口层每一拍报一次。
+
+        位置只是此刻摆在那儿的一个点，不存盘、不进任何记录。正走着回去睡的时候
+        小窝挪了，就接着走向新的位置；小窝没了，这一趟下一拍就不走了。"""
+        if spot == self._home:
+            return
+        self._home = spot
+        if self._trip is not None and self._come_purpose == "home":
+            self.come_x = None if spot is None else spot[0]
+
+    @property
+    def going_home(self) -> bool:
+        """它正走回小窝去睡（还没有躺下）。"""
+        return self._trip is not None
+
+    def _home_reachable(self, bounds: Bounds, home: Tuple[int, int]) -> bool:
+        """小窝是不是在它脚下这一块屏上。它不过屏：小窝在别的屏上就原地睡。"""
+        return bounds.left <= home[0] <= bounds.right and home[1] == bounds.bottom + 1
+
+    def _turn_in(
+        self,
+        kind: str,
+        now: Optional[float],
+        bounds: Optional[Bounds],
+        announce: bool = True,
+    ) -> None:
+        """它自己要睡了：发呆睡去、夜深了、等你回来、闲话说完的那个盹，都从这里躺下。
+
+        没有小窝就原地睡，和以前一模一样。有小窝、而且就在脚下这块屏上：先走回去，
+        到了垫子上再躺下——这一觉睡多久、睡前说不说话都留到躺下那一刻再定，
+        走的这一路不抽随机数。专注里不走动、小窝在别的屏上、或者它已经站在垫子上：
+        都是原地睡。"""
+        home = self._home
+        if (
+            home is None
+            or self._quiet_mode()
+            or bounds is None
+            or not self._home_reachable(bounds, home)
+            or abs(home[0] - self.x) < self.HOME_ARRIVE_PX
+        ):
+            self.set_state("sleep", kind=kind, now=now, announce=announce)
+            return
+        self._trip = (kind, announce)
+        self.come_x = home[0]
+        self._come_purpose = "home"
+        if self.state != "walk":
+            self.set_state("walk", now=now)
+
+    def _arrive_home(self, now: float, bounds: Bounds) -> None:
+        """到了垫子上：转身面朝屋里，躺下。"""
+        trip, self._trip = self._trip, None
+        if trip is None:
+            return
+        self.dir = 1 if self.x * 2 < bounds.left + bounds.right else -1
+        self.set_state("sleep", kind=trip[0], now=now, announce=trip[1])
+
+    def _leave_trip(self, now: float, nap_cooldown: bool = False, night_wake: bool = False) -> None:
+        """这一趟不走了，它接着在附近散步：小窝没了、专注开始了、你叫它走开、
+        把它拎起来、喂它吃的……``nap_cooldown``：这一觉算是被你打断的，短时间内不再
+        自己睡（和摸醒睡着的它一样）；``night_wake``：夜里那一觉，这么久之内不再躺回去。"""
+        trip, self._trip = self._trip, None
+        if trip is None:
+            return
+        if self._come_purpose == "home":
+            self.come_x = None
+        if nap_cooldown:
+            self._last_nap_end = now
+        if night_wake and trip[0] == "night":
+            self._night_wake_until = now + self.NIGHT_WAKE_SEC
+
+    def _trip_alive(self, now: float, bounds: Bounds) -> bool:
+        """还该不该接着往小窝走。不该了就地把这一趟收掉（只收这一趟：别的都不动）。"""
+        if self._trip is None:
+            return False
+        home = self._home
+        if (
+            home is not None
+            and self.state == "walk"
+            and self.come_x is not None
+            and self._come_purpose == "home"
+            and not self._quiet_mode()
+            and self._home_reachable(bounds, home)
+        ):
+            return True
+        self._leave_trip(now)
+        return False
+
+    def _wake_waiting(self, now: float, bounds: Bounds, rng) -> None:
+        """等你回来那一觉醒了：说一句、叫一声，再按你离开了多久迎上去。"""
+        self._last_nap_end = now  # 惊醒打招呼, 短时间内不再自己睡
+        self.set_state("idle", now=now)
+        self._woke_up()
+        line = rng.choice(self._local.owner_back)
+        self._say(line, KIND_REACT, now)
+        self.call(KIND_REACT, now)
+        if self.mood.on_owner_back(now):
+            self._touch_progress()
+        self.story_note("first_return", now)
+        self._owner_returned(now, bounds)
+        if self._bus is not None:
+            self._bus.emit("pet.owner_back", now)
 
     def _woke_up(self) -> None:
         """这一觉睡完了：精神了，不困了。"""
@@ -1560,6 +1987,9 @@ class PetSim:
         if self._exiting:
             return  # 都在谢幕了，不再接新指令
         self._abort_scene()
+        if action != "walk":
+            # 你叫了它：走回小窝的那一趟不走了（散步那条在 start_walk 里自己收）
+            self._leave_trip(now, night_wake=action != "sleep")
         if self.state == "sleep" and action != "sleep":
             if self._sleep_kind == "night":
                 self._night_wake_until = now + self.NIGHT_WAKE_SEC  # 半小时内不再躺回去
@@ -1726,6 +2156,7 @@ class PetSim:
         now = self._t(now)
         if not food or not self._free_to_eat():
             return False
+        self._leave_trip(now)  # 吃的这一口要停下来吃，不接着往小窝走
         eng = self.festivals
         dinner = eng.feed_line(food, now, self._lang) if eng is not None else None
         if dinner is not None:
@@ -1784,6 +2215,7 @@ class PetSim:
             return False
         if self._purring or self.state == "purr":
             self.stop_purr(now)
+        self._leave_trip(now, nap_cooldown=True, night_wake=True)  # 还没走到就被摸了：这一觉不睡了
         self.pet(local_x, local_y)
         if self.state == "sleep":
             self._last_nap_end = now  # 摸醒后短时间内不再自己睡
@@ -1812,6 +2244,7 @@ class PetSim:
             return False
         self._abort_scene()
         self._jump_at = 0.0
+        self._leave_trip(now, nap_cooldown=True)
         if self.state == "sleep":
             self._last_nap_end = now  # 摸着睡觉的它，算是摸醒了
             self._woke_up()
@@ -1864,6 +2297,7 @@ class PetSim:
         self._abort_scene()
         self._jump_at = 0.0  # 蹲下准备跳的时候被拎起来：不跳了
         self._entrance_target = None
+        self._leave_trip(now)
         if self.state != "held":
             self.set_state("held", now=now)
             self.call()
@@ -1931,6 +2365,7 @@ class PetSim:
         self._jump_at = 0.0
         self._entrance_target = None
         self.come_x = None
+        self._trip = None
         self._exiting = True
         self._on_exit_done = on_done
         self._exit_deadline = now + self.EXIT_TIME_BUDGET
@@ -2288,6 +2723,7 @@ class PetSim:
         self._jump_at = 0.0
         self._entrance_target = None
         self.come_x = None
+        self._trip = None  # 正走回小窝的那一趟：剧情放完也不再接着走
         self._overlay = None
         self._in_scene = True
         self._scene_beat = beat
@@ -2319,6 +2755,7 @@ class PetSim:
             active_festivals=active,
             now=now,
             level=self.bond.level.level,  # 有的片段要等你们熟一点才讲
+            character=self._character.id,  # 有的片段只给某几只放
         )
 
     def story_note(self, flag: str, now: Optional[float] = None) -> None:
@@ -2354,6 +2791,7 @@ class PetSim:
         self._jump_at = 0.0
         self._entrance_target = None
         self.come_x = None
+        self._trip = None  # 正走回小窝的那一趟：猜完灯谜也不再接着走
         self._hops_left = 0
         self._riddle = _Riddle(festival_id, riddle, now + self.CHOICE_WAIT_SEC)
         self._switch("idle", now)
@@ -2529,16 +2967,19 @@ class PetSim:
     # ---------------------------------------------------------------- 打扮
     # 这儿只记「主人想让它戴什么」，不碰状态机也不碰随机流：戴上什么样是画面的事。
     # 节日要它戴的那几件不进这本账（见 festivals.accessories()），节日专属的配饰
-    # （小灯笼）主人也挑不了。
+    # （小灯笼）主人也挑不了。哪件挑得了看 ``owned_accessories()``；摘永远摘得了。
     def wear(self, slot: str, accessory_id: str, now: Optional[float] = None) -> bool:
         """给某个位置挑一件配饰，原来那件换下来。挑不动就返回 False、什么都不变。
 
-        配饰不认识、不是戴在这个位置的、节日专属的，都挑不了；本来就戴着这件
-        也算没变。换了发 ``pet.outfit_changed``（``slot``、``accessory``）。
+        配饰不认识、不是戴在这个位置的、节日专属的、还没到手的（见
+        ``owned_accessories``），都挑不了；本来就戴着这件也算没变。换了发
+        ``pet.outfit_changed``（``slot``、``accessory``）。
         """
         now = self._t(now)
         item = registry.find(accessory_id)
         if item is None or item.festival_only or item.slot != slot:
+            return False
+        if item.id not in self.owned_accessories():
             return False
         if self._outfit.get(slot) == item.id:
             return False
@@ -2684,7 +3125,7 @@ class PetSim:
                 ):
                     self._sink.call()  # 专注里、夜深了不叫（随机数照抽，免得推移别的随机)
 
-        self._companion_tick(now, idle_now)
+        self._companion_tick(now, idle_now, bounds)
         if self._overlay is not None and now >= self._overlay[1]:
             self._overlay = None
 
@@ -2778,11 +3219,14 @@ class PetSim:
         idle_now: Callable[[], float],
         scale: float,
     ) -> None:
-        """平时那一套：散步、发呆、睡觉、下落、跳舞，外加出场和打呼噜。"""
+        """平时那一套：散步、发呆、睡觉、下落、跳舞，外加出场、打呼噜和走回小窝。"""
         entering = self._entrance_target is not None
         if entering and self.state != "walk":
             self._entrance_target = None  # 半路被摸醒或者被下了别的指令：出场到此为止
             entering = False
+        # 正走回小窝的那一趟，被别的事改走了（剧情、专注、小窝没了……）就到此为止。
+        # 没有小窝、或者没在往回走，这一行什么都不做
+        self._trip_alive(now, bounds)
         if self._jump_at > 0.0 and now >= self._jump_at and self.state != "held":
             self._launch_jump(now)  # 蹲够了，起跳
 
@@ -2803,7 +3247,9 @@ class PetSim:
                 diff = self.come_x - self.x
                 if abs(diff) < 14:
                     self.come_x = None
-                    if self._come_purpose == "come":
+                    if self._come_purpose == "home":
+                        self._arrive_home(now, bounds)  # 到垫子上了：躺下
+                    elif self._come_purpose == "come":
                         for _ in range(4):
                             self.hearts.append(Heart(PAD + SW // 2, BUBBLE_AREA + 30, rng))
                         self.set_state("idle", duration=1.2, now=now)
@@ -2825,7 +3271,7 @@ class PetSim:
                         now - self._last_nap_end > self.NAP_COOLDOWN
                         and rng.random() < self._nap_chance
                     ):
-                        self.set_state("sleep", kind="nap", now=now)
+                        self._turn_in("nap", now, bounds)
                     else:
                         self.set_state("idle", now=now)
                 else:
@@ -2858,18 +3304,13 @@ class PetSim:
         if self.state == "sleep" and self._sleep_kind == "away":
             # 主人离开睡下 → 一碰键鼠(空闲<2s)就惊醒打招呼
             if idle_now() < self.ACTIVE_SEC:
-                self._last_nap_end = now  # 惊醒打招呼, 短时间内不再自己睡
-                self.set_state("idle", now=now)
-                self._woke_up()
-                line = rng.choice(self._local.owner_back)
-                self._say(line, KIND_REACT, now)
-                self.call(KIND_REACT, now)
-                if self.mood.on_owner_back(now):
-                    self._touch_progress()
-                self.story_note("first_return", now)
-                self._owner_returned(now, bounds)
-                if self._bus is not None:
-                    self._bus.emit("pet.owner_back", now)
+                self._wake_waiting(now, bounds, rng)
+        elif self._trip is not None and self._trip[0] == "away":
+            # 正走回去睡「等你回来」的那一觉，你先回来了：和睡下以后惊醒一样迎上去。
+            # 也是每拍都看，你一碰键鼠它就回头，不一定要走到垫子上
+            if idle_now() < self.ACTIVE_SEC:
+                self._leave_trip(now)
+                self._wake_waiting(now, bounds, rng)
         elif (
             self.state in ("idle", "walk")
             and self._entrance_target is None  # 还在往里走：先走进来再说
@@ -2881,7 +3322,7 @@ class PetSim:
             if self._idle_sleep_sec > 0 and idle_val >= self._idle_sleep_sec:
                 # 主人长时间没动(键鼠空闲≥idle_sleep_sec) → 自己睡下等主人回来
                 self._away_since = now - idle_val  # 记下你大概是什么时候走开的
-                self.set_state("sleep", kind="away", now=now)
+                self._turn_in("away", now, bounds)
             elif idle_val < self.ACTIVE_SEC:
                 # 你在动：刚才是走开过一会儿（没到睡着那一步），回来也迎一下
                 if self._away_since is not None:

@@ -14,6 +14,8 @@
 - 屏幕角上的节日小物（``DecorWindow``）：灯笼、福字
 - 梦泡（``render/dream.py``）：睡着以后头顶偶尔冒出一朵小云，里面是今天一起做过的一件小事
 - 锁屏 / 息屏（``ScreenWatch``）：没人看的时候主循环停下，回来了接着来
+- 愚人节的小玩笑（``sim.fool``）：它装出来的那句「乱码」在头顶留够三秒，读屏软件替它念实话；
+  翻个面是绕着身体正中转一圈、脚下离地一点（系统开了「减弱动态效果」就只是中间那一段倒着）
 """
 
 import functools
@@ -28,6 +30,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QTextEdit, QVBoxLayout, QWi
 from deskling import platform
 from deskling.ai.chat import Conversation
 from deskling.audio.player import SoundPlayer
+from deskling.behavior.bond import CHASE_MIN_BOND
 from deskling.behavior.idle_actions import IdleActionScheduler
 from deskling.behavior.sim import Bounds, PetSim, clamp_to_bounds, pick_screen_rect
 from deskling.core import i18n
@@ -48,6 +51,7 @@ from deskling.render.motion import (
     bubble_transform,
     combine_scale,
     dream_transform,
+    fool_flip,
     jump_crouch,
     land_squash,
     press_squash,
@@ -137,6 +141,10 @@ MenuHooks = Dict[str, Callable]
 BODY_PIVOT = (PAD + SW // 2, FEET_IN_WINDOW - FEET_LIFT)
 # 眼睛的大致位置（窗口坐标），算「眼珠朝哪边看」用。同样是默认字号下的。
 EYE_SPOT = (PAD + SW // 2 + 8, FEET_IN_WINDOW - 46)
+# 愚人节翻个面：绕着身体正中转（小饼在锅里翻，轴在饼心）。窗口下沿离脚底 pivot 只有十几像素，
+# 倒过来那一面要是伸到 pivot 下面比原来远，就会被窗口下沿切掉：轴取画布的一半高，
+# 戴着最高的帽子倒过来也落在原来那一块里。
+FLIP_AXIS = PIVOT_Y // 2
 
 
 _GUARD_ERRORS = []  # 被接住的异常（冒烟测试据此判断失败）
@@ -239,6 +247,7 @@ class PetWindow(QWidget):
         high_contrast: bool = False,
         dream_for: Optional[DreamFor] = None,
         reduced_motion: Optional[bool] = None,
+        home_spot: Optional[Callable[[], Optional[Tuple[int, int]]]] = None,
     ) -> None:
         """``effect_for`` 返回此刻生效的环境效果（一个名字，或者几个名字的元组）：
         ``snow`` 由这个窗口自己画，``lantern`` / ``fu_sticker`` 交给 ``DecorWindow``
@@ -257,6 +266,8 @@ class PetWindow(QWidget):
         ``accessory_for`` 返回此刻身上戴着的配饰（节日戴的加上衣柜里挑的，外面合好）：
         一件、几件或者 ``{位置: 配饰 id}`` 都行；不传就什么都不戴。
         ``menu_hooks`` 每次右键时调一次，返回右键菜单里额外那几项的回调。
+        ``home_spot`` 每一拍问一次「小窝的垫子在哪」，回答 (垫子中心 x, 地面 y)，没摆出来就是
+        None；它自己要睡的时候走回垫子上（见 ``sim.set_home``）。不传就当没有小窝。
         ``npc`` / ``decor`` / ``fu`` / ``choice`` 一般不用传（自己建）；测试里可以换成拨得动时钟的。
         """
         super().__init__(None, platform.pet_window_flags())
@@ -280,6 +291,8 @@ class PetWindow(QWidget):
         self.bubble: Optional[str] = None
         self.bubble_until = 0.0
         self._bubble_since = 0.0  # 这句话是什么时候开始说的：气泡从这里「长」出来
+        # 愚人节它装出来的那句「乱码」：读屏软件不念它，念一句实话
+        self._garbled: Optional[str] = None
         # 只记 AI 的回答：自言自语、系统提示不算，「上一句回答」永远指它。
         # 气泡只显示前三行，全文从这里复制、查看。
         self._last_reply = ""
@@ -358,6 +371,7 @@ class PetWindow(QWidget):
             bus.subscribe("pet.character_changed", self._on_look_changed)
             bus.subscribe("pet.variant_changed", self._on_look_changed)
         self._menu_hooks = menu_hooks
+        self._home_spot = home_spot  # 小窝的垫子在哪（没有小窝、没摆出来就是 None）
 
         # ---- 锁屏 / 息屏 ----
         self._watch = watch
@@ -486,6 +500,8 @@ class PetWindow(QWidget):
 
     def _a11y_text(self) -> str:
         if self.bubble and self._clock() < self.bubble_until:
+            if self.bubble == self._garbled:
+                return i18n.tr("a11y_fool", name=self._a11y_name)  # 念实话，不念它装的那句
             return self.bubble
         return i18n.tr("a11y_pet_window", name=self._a11y_name)
 
@@ -563,6 +579,11 @@ class PetWindow(QWidget):
             self._bubble_since = now  # 新的一句话：气泡从头长出来
         self.bubble = text
         self.bubble_until = now + max(1.6, 0.16 * len(text) + 1.2)
+        fool = self.sim.fool
+        if fool is not None and fool[1] == "garble":
+            # 装出来的那句要留够它想装的那么久，到点由下一句真话顶掉（见 sim._fool_tick）
+            self._garbled = text
+            self.bubble_until = max(self.bubble_until, fool[3])
         self._refresh_accessible()  # 读屏软件念的就是这句话
         self.update()
 
@@ -669,6 +690,7 @@ class PetWindow(QWidget):
             if self._watch.locked:
                 return  # 没人看：这一拍什么都不做
         bounds = Bounds.from_rect(self.screen_rect())
+        self._tell_home()
         self.sim.step(now, bounds, self._idle_fn)
         self._keep_on_screen(bounds)
         if self.anim_timer.interval() != self.sim.anim_ms:
@@ -680,6 +702,17 @@ class PetWindow(QWidget):
         self.move(*self._window_pos_for_feet(self.sim.x, self.sim.y))
         self._place_chat()
         self.update()
+
+    def _tell_home(self) -> None:
+        """每一拍先告诉它小窝的垫子此刻在哪。问不出来就当没有小窝，这一拍照常走完。"""
+        if self._home_spot is None:
+            return
+        try:
+            spot = self._home_spot()
+        except Exception:  # noqa: BLE001 - 小窝只是个睡觉的地方，问不到不该拦着它动
+            log.debug("问不到小窝在哪", exc_info=True)
+            spot = None
+        self.sim.set_home(spot)
 
     def _count_pose(self, now: float) -> None:
         """这一拍按姿势画的话，记下是第几拍。放在 tick 里数而不是 paintEvent 里：
@@ -747,7 +780,10 @@ class PetWindow(QWidget):
             # 追蝴蝶、伸懒腰都不像「在一旁守着」。调度器收到一个不是 idle 的状态就会作废
             pose = sim.overlay is not None
             _visual, started = self._idle_actions.tick(
-                "still" if (quiet or pose) else sim.state, now, self._extra_actions
+                "still" if (quiet or pose) else sim.state,
+                now,
+                self._extra_actions,
+                close=sim.bond.level.level >= CHASE_MIN_BOND,  # 熟络之后才追蝴蝶
             )
             self._idle_action = self._idle_actions.current
             if started is not None:
@@ -934,7 +970,13 @@ class PetWindow(QWidget):
         # 桌宠：画布顶画在 FEET_IN_WINDOW - PIVOT_Y——脚底正好落在窗口内 FEET_IN_WINDOW 处
         if frame is not None:
             p.save()
-            _scale_about(p, self._body_pivot(), self._body_scale(now))
+            pivot = self._body_pivot()
+            _scale_about(p, pivot, self._body_scale(now))
+            flip = self._fool_flip(now, visual_state)
+            if flip is not None:
+                # 愚人节翻个面：脚下离地一点，绕着身体正中转
+                p.translate(0.0, -flip[1])
+                _scale_about(p, (pivot[0], pivot[1] - FLIP_AXIS), (1.0, flip[0]))
             p.drawPixmap(PAD, self._feet_y() - PIVOT_Y, frame)
             p.restore()
 
@@ -1017,6 +1059,16 @@ class PetWindow(QWidget):
             p.drawPath(heart_path(h.x, h.y, h.size))
         if sim.hearts:
             p.restore()
+
+    def _fool_flip(self, now: float, visual_state: str) -> Optional[Tuple[float, float]]:
+        """愚人节翻个面：此刻的 (纵向缩放, 离地像素)。没在翻，或者这一帧不是它站着的样子
+        （被拎着、跳着、走着），返回 None，照平时一样画。"""
+        fool = self.sim.fool
+        if fool is None or fool[1] != "flip" or not fool[2] <= now < fool[3]:
+            return None
+        if visual_state not in ("idle", "blink"):
+            return None
+        return fool_flip(now - fool[2], fool[3] - fool[2], reduced_motion=self._reduced_motion)
 
     def _draw_dream(self, p: QPainter, now: float, dream: Tuple[Dream, float, float]) -> None:
         """头顶的梦泡：从小到大长出来、轻轻飘着、再散掉。放在正中间的那段时间

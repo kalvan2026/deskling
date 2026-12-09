@@ -1,0 +1,11 @@
+{
+  "_说明": "示例角色包。author 和 license 是给资源包索引和征集页看的，程序不读；以下划线开头的键都是注释，可以随便写。",
+  "schema_version": 1,
+  "id": "pebble",
+  "name": "小石头",
+  "names": {"en": "Pebble"},
+  "description": "一颗蹲在屏幕边的小石头。话少，句子短，坐得住。",
+  "emoji": "⛰️",
+  "author": "Deskling 项目",
+  "license": "MIT"
+}

@@ -1,0 +1,98 @@
+{
+  "zh": {
+    "greeting": "喵~ 我踮着脚进来了",
+    "idle": [
+      "喵，小袜子只有我半个大",
+      "涂鸦里的太阳是绿色的喵",
+      "零碎的觉也算觉，喵",
+      "你刚坐下？我挪一挪喵",
+      "小帽子倒扣着，像口锅喵",
+      "喵，我的背借你靠一靠",
+      "小鞋子只有我的爪子大",
+      "安静的时候，呼噜也放轻",
+      "绘本翻扣在桌上，我守着喵",
+      "你一走我就睡，喵",
+      "茶凉了，我挨着杯子坐",
+      "小衣服上的扣子，好小喵"
+    ],
+    "timed": {
+      "morning": ["喵~早安，踮着脚说的", "喵~早安，我没踩响地板"],
+      "afternoon": ["午后的桌面，静悄悄喵", "绘本摊开着，我没碰"],
+      "evening": ["灯调暗了，我也眯着喵", "窗外的天慢慢暗下来"],
+      "late_night": ["喵…我也醒着", "夜里醒着的不止你一个", "呼噜放到最小声了"],
+      "weekend": ["窗台上的小袜子，成双喵", "喵，周末的桌面也满当当"]
+    },
+    "mood": {
+      "calm": ["踮着爪子，慢慢走", "挨着小袜子，正合适"],
+      "happy": ["喵呜~尾巴轻轻卷起来", "开心，但也小声开心"],
+      "sleepy": ["哈欠…枕着小袜子睡", "眼皮沉了，先眯一会儿"],
+      "excited": ["喵！但也只是竖起尾巴", "喵！爪子踩了又踩，没出声"],
+      "curious": ["咦，小袜子上绣着什么", "小帽子里藏着一只袜子喵"],
+      "sulking": ["哼，不出声地生气", "摔了一下，自己顺顺毛"]
+    },
+    "personality": {
+      "clingy": ["你坐下，我就挨过去喵"],
+      "independent": ["我去小袜子旁边待着"],
+      "lively": ["追一片纸屑，悄悄地追"],
+      "quiet": ["我把呼噜调成静音喵"],
+      "tsundere": ["才不是给你留的位置喵"],
+      "direct": ["喵，看见你就放心了"]
+    },
+    "feed": {
+      "love": ["小鱼干！嚼得很小声喵"],
+      "ok": ["嗯，不难吃，也不惊艳"],
+      "no": ["这个不吃，我用眼神说"],
+      "full": ["吃饱了，舔舔爪子喵"],
+      "tsundere": ["这口嘛，勉强收下喵"],
+      "direct": ["好吃，眯眼了喵"]
+    }
+  },
+  "en": {
+    "greeting": "Meow~ I came in on tiptoe",
+    "idle": [
+      "Meow, that tiny sock is half my size",
+      "The sun in that scribble is green",
+      "Broken sleep still counts as sleep",
+      "Just sat down? I'll make room, meow",
+      "That hat's upside down. Like a pot",
+      "Meow, my back is yours to lean on",
+      "Those little shoes are paw-sized",
+      "It's quiet. Even my purr is softer",
+      "Picture book face-down. Guarding it",
+      "You leave, I sleep. Meow",
+      "Tea's gone cold. Sitting by your cup",
+      "Buttons on that little shirt are tiny"
+    ],
+    "timed": {
+      "morning": ["Meow~ morning, said on tiptoe", "Morning, meow. Didn't creak the floor"],
+      "afternoon": ["Quiet desk in the afternoon, meow", "Picture book's open. I didn't touch"],
+      "evening": ["Lights dimmed. I'm squinting too", "The sky outside is going dark"],
+      "late_night": ["Meow… I'm awake too", "You're not the only one awake", "Purr turned down to minimum"],
+      "weekend": ["Tiny socks on the windowsill, in pairs", "Meow, the weekend desk is crowded too"]
+    },
+    "mood": {
+      "calm": ["Tiptoe paws, slow steps", "Curled by the tiny socks. Just right"],
+      "happy": ["Meow-wow~ tail curls up softly", "Happy, but quietly happy"],
+      "sleepy": ["Yawn… napping on a tiny sock", "Heavy eyes. Just a little nap"],
+      "excited": ["Meow! But only my tail is up", "Meow! Paws tapping. Not a sound"],
+      "curious": ["Hm, what's embroidered on that sock", "A sock tucked inside that little hat"],
+      "sulking": ["Hmph. Fuming in silence", "Took a tumble. Licking my fur"]
+    },
+    "personality": {
+      "clingy": ["You sit, I snuggle over, meow"],
+      "independent": ["Off to sit by the tiny socks"],
+      "lively": ["Chasing a paper scrap. Quietly"],
+      "quiet": ["Purr switched to silent, meow"],
+      "tsundere": ["That spot isn't for you, meow"],
+      "direct": ["Meow, seeing you puts me at ease"]
+    },
+    "feed": {
+      "love": ["Dried fish! Chewing very quietly"],
+      "ok": ["Mm. Not bad. Not amazing either"],
+      "no": ["Not this. Saying it with a look"],
+      "full": ["Full. Licking my paw, meow"],
+      "tsundere": ["Hmph. I'll allow this bite, meow"],
+      "direct": ["Tasty. Eyes are squinting, meow"]
+    }
+  }
+}

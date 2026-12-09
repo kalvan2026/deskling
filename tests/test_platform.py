@@ -56,6 +56,8 @@ BACKEND_API = (
     "screen_off",
     "pet_window_flags",
     "tune_window",
+    "home_window_flags",
+    "sink_window",
     "play_file",
     "play_file_looping",
     "stop_audio",
@@ -109,6 +111,7 @@ def test_every_backend_survives_running_on_a_foreign_system(tmp_path, name):
     assert backend.play_file_looping(tmp_path / "nope.wav", 0.5) in (True, False)
     backend.stop_audio()
     assert backend.tune_window(None) in (True, False)
+    assert backend.sink_window(None) in (True, False)
     assert backend.open_file(tmp_path / "nope.txt") in (True, False)
     assert isinstance(backend.screen_locked(), bool)
     assert isinstance(backend.screen_off(), bool)
@@ -136,6 +139,12 @@ def test_facade_never_raises_even_if_the_backend_breaks(monkeypatch, broken):
         def tune_window(self, widget):
             raise broken
 
+        def sink_window(self, widget):
+            raise broken
+
+        def home_window_flags(self, qt):
+            raise broken
+
         def play_file(self, path, volume):
             raise broken
 
@@ -154,6 +163,12 @@ def test_facade_never_raises_even_if_the_backend_breaks(monkeypatch, broken):
     monkeypatch.setattr(platform, "current", lambda: Backend())
     assert platform.idle_seconds() == 0.0
     assert platform.tune_window(None) is False
+    assert platform.sink_window(None) is False  # 垫不到底下就别摆出来，所以答 False
+    from PySide6.QtCore import Qt
+
+    fallback = platform.home_window_flags()
+    assert fallback & Qt.FramelessWindowHint and fallback & Qt.WindowDoesNotAcceptFocus
+    assert not fallback & Qt.WindowStaysOnTopHint
     assert platform.play_file("x.wav") is False
     assert platform.play_file_looping("x.wav", 0.5) is False
     platform.stop_audio()  # 不抛异常就行
@@ -261,6 +276,30 @@ def test_only_windows_hides_the_pet_from_the_taskbar():
     # macOS 上不用 Tool：那种窗口在应用失去焦点时会自动藏起来
     assert (
         macos.pet_window_flags(Qt) == Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Window
+    )
+
+
+def test_the_home_window_stays_under_other_windows_and_takes_no_focus():
+    """小窝是一块垫子：无边框、不置顶、不抢焦点；macOS 上一样不能用 Tool。"""
+    from PySide6.QtCore import Qt
+
+    windows = importlib.import_module("deskling.platform.windows")
+    macos = importlib.import_module("deskling.platform.macos")
+    linux = importlib.import_module("deskling.platform.linux")
+    for name, backend in (("windows", windows), ("macos", macos), ("linux", linux)):
+        flags = backend.home_window_flags(Qt)
+        assert flags & Qt.FramelessWindowHint, name
+        assert flags & Qt.WindowDoesNotAcceptFocus, name
+        assert not flags & Qt.WindowStaysOnTopHint, name
+        assert not flags & Qt.WindowTransparentForInput, name  # 食盆和玩具要点得到
+    assert (
+        windows.home_window_flags(Qt)
+        == Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.Tool
+    )
+    assert linux.home_window_flags(Qt) == windows.home_window_flags(Qt)
+    assert (
+        macos.home_window_flags(Qt)
+        == Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.Window
     )
 
 
@@ -504,6 +543,83 @@ def test_windows_plays_anyway_when_the_volume_cannot_be_set(tmp_path, result):
     snd, winmm = _FakeWinsound(log), _FakeWinmm(log, result)
     assert windows.play_file(wav, 0.2, snd=snd, winmm=winmm) is True
     assert [entry[0] for entry in log] == ["volume", "sound"]
+
+
+class _FakeUser32:
+    """假的 user32：只认 SetWindowPos，记下调用的参数。"""
+
+    def __init__(self, log, result=1):
+        self.result = result
+
+        def SetWindowPos(hwnd, after, x, y, w, h, flags):
+            log.append((hwnd.value, after, x, y, w, h, flags))
+            return result
+
+        # 存成实例属性而不是方法：真代码会往这个函数指针上挂 restype / argtypes
+        self.SetWindowPos = SetWindowPos
+
+
+class _Widget:
+    """假的小窝窗口：只有 winId。"""
+
+    def __init__(self, ident=0x1234):
+        self.ident = ident
+
+    def winId(self):
+        return self.ident
+
+
+def test_windows_sinks_the_home_window_to_the_bottom_without_touching_it():
+    windows = importlib.import_module("deskling.platform.windows")
+    log = []
+    assert windows.sink_window(_Widget(), user32=_FakeUser32(log)) is True
+    assert log == [
+        (
+            0x1234,
+            windows.HWND_BOTTOM,
+            0,
+            0,
+            0,
+            0,
+            0x0001 | 0x0002 | 0x0010,
+        )  # 不动、不改大小、不激活
+    ]
+
+
+def test_windows_reports_a_sink_the_system_did_not_take():
+    windows = importlib.import_module("deskling.platform.windows")
+    assert windows.sink_window(_Widget(), user32=_FakeUser32([], result=0)) is False
+
+
+def test_sinking_needs_a_real_window_and_never_raises():
+    """拿不到窗口句柄的调用一律答 False：垫不到底下的窗口不该摆出来。"""
+    windows = importlib.import_module("deskling.platform.windows")
+    linux = importlib.import_module("deskling.platform.linux")
+    macos = importlib.import_module("deskling.platform.macos")
+
+    class Broken:
+        def winId(self):
+            raise RuntimeError("已经销毁了")
+
+    assert windows.sink_window(None) is False
+    assert windows.sink_window(Broken()) is False
+    assert linux.sink_window(None) is False
+    assert linux.sink_window(_Widget()) is False  # 还没 show：没有窗口句柄
+    assert macos.sink_window(None) is False  # 不是 cocoa 窗口（离屏插件）就什么都不做
+
+
+def test_linux_lowers_the_home_window_through_qt():
+    linux = importlib.import_module("deskling.platform.linux")
+
+    class Handle:
+        lowered = 0
+
+        def lower(self):
+            Handle.lowered += 1
+
+    assert linux.sink_window(_Widget()) is False and Handle.lowered == 0
+    widget = types.SimpleNamespace(windowHandle=lambda: Handle())
+    assert linux.sink_window(widget) is True and Handle.lowered == 1
 
 
 def test_windows_loop_takes_the_volume_once_and_can_be_stopped(tmp_path, monkeypatch):

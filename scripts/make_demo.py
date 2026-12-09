@@ -223,7 +223,7 @@ class Demo:
 
         feet = (W - 10, H + 1)
         self.sim.place_at(*feet)
-        self.window.move(*PetWindow._window_pos_for_feet(*feet))
+        self.window.move(*self.window._window_pos_for_feet(*feet))
 
     # ---- 坐标与事件
     def head(self) -> QPoint:

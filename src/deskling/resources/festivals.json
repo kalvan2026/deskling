@@ -1,9 +1,10 @@
 {
-  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf / lantern），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效；几个节日的配饰和见面话叠在同一天，档期最短的那个说了算。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。下划线开头的键是给人看的说明，程序不读。riddles 是灯谜（元宵）：一条有 q（谜面）、options（两个或三个选项，各写 zh / en）和 answer（对的那个的下标），右键菜单里点「猜灯谜」它就问一条，猜对了把 reward 写的那样东西给你（进了口袋）。card 写 true 的那一天，它会给你一张心意卡，写的是你们这一年里的事（情人节）；这一天的 lines 是见面话，递卡时说的是它自己的那句。",
+  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf / lantern），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效；几个节日的配饰和见面话叠在同一天，档期最短的那个说了算。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。name_en 是英文名（衣柜里说哪件配饰过了哪个节就有时会用到），可写可不写。chatter 是节日闲话（这一天按顺序、一句一句说的几句话，一天只说一遍）；写了 doze: true 的，闲话说完它打个哈欠、眯一觉。下划线开头的键是给人看的说明，程序不读。riddles 是灯谜（元宵）：一条有 q（谜面）、options（两个或三个选项，各写 zh / en）和 answer（对的那个的下标），右键菜单里点「猜灯谜」它就问一条，猜对了把 reward 写的那样东西给你（进了口袋）。card 写 true 的那一天，它会给你一张心意卡，写的是你们这一年里的事（情人节）；这一天的 lines 是见面话，递卡时说的是它自己的那句。fools 是小玩笑（愚人节）：一年每个只开一回。act 写 garble（先装三秒乱码，pieces 是拼乱码用的字，tell 是夹在里面的破绽）或者 flip（它自己原地翻个面，翻的是它不是屏幕），reveal 是开完交代的那句；laugh 是之后笑着说的那句。",
   "events": [
     {
       "id": "winter_solstice",
       "name": "冬至",
+      "name_en": "Winter Solstice",
       "start": "12-21",
       "end": "12-21",
       "accessory": null,
@@ -22,6 +23,7 @@
     {
       "id": "christmas",
       "name": "圣诞",
+      "name_en": "Christmas",
       "start": "12-19",
       "end": "12-26",
       "accessory": "santa_hat",
@@ -40,6 +42,7 @@
     {
       "id": "new_year",
       "name": "元旦",
+      "name_en": "New Year's Day",
       "start": "01-01",
       "end": "01-01",
       "accessory": null,
@@ -58,6 +61,7 @@
     {
       "id": "laba",
       "name": "腊八",
+      "name_en": "Laba Festival",
       "start": "01-14",
       "end": "01-16",
       "accessory": null,
@@ -76,6 +80,7 @@
     {
       "id": "spring_letter",
       "name": "年关的信",
+      "name_en": "A Letter Before New Year",
       "start": "01-22",
       "end": "02-04",
       "accessory": null,
@@ -85,6 +90,7 @@
     {
       "id": "spring_atmosphere",
       "name": "年味",
+      "name_en": "Festive Season",
       "start": "01-26",
       "end": "02-20",
       "accessory": "red_scarf",
@@ -145,6 +151,7 @@
     {
       "id": "spring_eve",
       "name": "除夕",
+      "name_en": "New Year's Eve",
       "start": "02-05",
       "end": "02-05",
       "accessory": "red_scarf",
@@ -163,6 +170,7 @@
     {
       "id": "reunion_dinner",
       "name": "年夜饭",
+      "name_en": "Reunion Dinner",
       "start": "02-04",
       "end": "02-07",
       "accessory": null,
@@ -191,6 +199,7 @@
     {
       "id": "red_packet",
       "name": "红包",
+      "name_en": "Red Envelopes",
       "start": "02-05",
       "end": "02-09",
       "accessory": null,
@@ -241,6 +250,7 @@
     {
       "id": "midnight",
       "name": "跨年",
+      "name_en": "New Year Countdown",
       "start": "02-06",
       "end": "02-06",
       "accessory": null,
@@ -254,6 +264,7 @@
     {
       "id": "spring_daily",
       "name": "拜年",
+      "name_en": "New Year Visits",
       "start": "02-06",
       "end": "02-12",
       "accessory": null,
@@ -292,6 +303,7 @@
     {
       "id": "wealth_day",
       "name": "迎财神",
+      "name_en": "God of Wealth Day",
       "start": "02-10",
       "end": "02-10",
       "accessory": "red_scarf",
@@ -301,6 +313,7 @@
     {
       "id": "valentine",
       "name": "情人节",
+      "name_en": "Valentine's Day",
       "start": "02-14",
       "end": "02-14",
       "card": true,
@@ -318,6 +331,7 @@
     {
       "id": "lantern_festival",
       "name": "元宵",
+      "name_en": "Lantern Festival",
       "start": "02-20",
       "end": "02-20",
       "accessory": "lantern",
@@ -602,6 +616,96 @@
         "label_zh": "小灯笼",
         "label_en": "Little lantern"
       }
+    },
+    {
+      "id": "pi_day",
+      "name": "圆周率日",
+      "name_en": "Pi Day",
+      "start": "03-14",
+      "end": "03-14",
+      "accessory": null,
+      "effect": null,
+      "chatter": {
+        "zh": [
+          "圆周率，背给你听",
+          "3.1415926535",
+          "8979323846",
+          "2643383279",
+          "50288…4197…",
+          "693…9937…",
+          "510…582…",
+          "…zzz"
+        ],
+        "en": [
+          "Pi. Reciting it for you",
+          "3.1415926535",
+          "8979323846",
+          "2643383279",
+          "50288…4197…",
+          "693…9937…",
+          "510…582…",
+          "…zzz"
+        ]
+      },
+      "doze": true
+    },
+    {
+      "id": "fools_day",
+      "name": "愚人节",
+      "name_en": "April Fools' Day",
+      "start": "04-01",
+      "end": "04-01",
+      "accessory": null,
+      "effect": null,
+      "laugh": {
+        "zh": "嘿嘿，愚人节快乐",
+        "en": "Hehe, happy April Fools'"
+      },
+      "fools": [
+        {
+          "id": "garble",
+          "act": "garble",
+          "reveal": {
+            "zh": "逗你玩呢，我好好的",
+            "en": "Just kidding, I'm fine"
+          },
+          "pieces": {
+            "zh": [
+              "#",
+              "%",
+              "&",
+              "@",
+              "?",
+              "♪",
+              "喵",
+              "呜"
+            ],
+            "en": [
+              "#",
+              "%",
+              "&",
+              "@",
+              "?",
+              "*",
+              "~",
+              "meow",
+              "wow"
+            ]
+          },
+          "tell": {
+            "zh": "嘻嘻",
+            "en": "hehe"
+          }
+        },
+        {
+          "id": "flip",
+          "act": "flip",
+          "reveal": {
+            "zh": "翻了个面，毫发无伤",
+            "en": "Flipped over! Not a scratch"
+          }
+        }
+      ]
     }
   ]
 }

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Deskling 做正式签名时交给 codesign 的权限清单（entitlements），只用在最外层的 .app 上。
+     开启加固运行时（codesign 的 runtime 选项）之后，下面每一项都是默认不让、要在这里明确要的。
+     这份清单还没有在有开发者账号的机器上随公证跑过。
+
+     com.apple.security.cs.allow-unsigned-executable-memory
+         加固运行时默认不许程序把一块内存改成可执行。Python 的 ctypes 做回调时非要不可：
+         libffi 会把回调做成一小段机器码，放进可执行的内存里。Deskling 在 macOS 上的全局
+         快捷键就是这么做的（platform/macos.py 里的 CFUNCTYPE）。不给这一项，ctypes 的回调
+         建不出来，全局快捷键就用不了。给 Python 打的包申请公证，通常都带上它。
+
+     刻意没加的：
+     - allow-jit：只有 JavaScriptCore、LLVM 这类即时编译器才需要。Python 3.9 到 3.12 没有即时编译，
+       QtWidgets 也不用。
+     - disable-library-validation：包里的动态库、框架、Python 扩展模块全部由我们用同一张证书
+         由内向外签过，库校验本来就能过，不必关。
+     - allow-dyld-environment-variables：PyInstaller 的引导程序不靠 DYLD_* 环境变量找库。
+     - get-task-allow：调试用的，带着它公证会被拒。
+     - app-sandbox：桌宠要读写主目录里的配置和存档、登记全局快捷键、开机自启，不适合进沙盒。
+-->
+<dict>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+</dict>
+</plist>

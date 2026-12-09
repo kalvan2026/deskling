@@ -135,3 +135,67 @@ def test_state_dataclass_is_independent_per_load(tmp_path):
     a, b = store.load(), store.load()
     a.character = "duck"
     assert b.character == "cat"
+
+
+# ---------------------------------------------------------------- 名字、领养办过没有
+def test_the_name_is_written_only_when_there_is_one(tmp_path):
+    path = tmp_path / "pet.json"
+    store = StateStore(path, clock=Clock())
+    state = PetState(character="cat", variant="f", name="皮皮")
+    store.save(state)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["pet"] == {"character": "cat", "variant": "f", "name": "皮皮"}
+    assert store.load() == state
+    state.name = ""  # 改名的小窗里清空了：以后还按形态叫
+    store.save(state)
+    assert json.loads(path.read_text(encoding="utf-8"))["pet"] == {
+        "character": "cat",
+        "variant": "f",
+    }
+    assert store.load() == state
+
+
+def test_a_hand_edited_name_is_cleaned_up_and_cut_short(tmp_path):
+    path = tmp_path / "pet.json"
+
+    def name_of(raw):
+        path.write_text(json.dumps({"pet": {"character": "cat", "name": raw}}), encoding="utf-8")
+        return StateStore(path).load().name
+
+    assert name_of("  皮皮\t ") == "皮皮"
+    assert name_of("皮 皮\n") == "皮 皮", "中间的空白收成一个空格"
+    assert name_of("一二三四五六七八九十" * 2) == "一二三四五六七八九十" + "一二三四五六"
+    for odd in (123, None, ["皮皮"], {"a": 1}):
+        assert name_of(odd) == "", "不是一串字的就当没起"
+
+
+def test_an_old_save_without_the_mark_counts_as_already_introduced(tmp_path):
+    """老用户升级上来：存档里没有这一项，领养那一场不再来。只有明明白白写成 false
+    才算还没办过。"""
+    path = tmp_path / "pet.json"
+
+    def introduced(raw):
+        path.write_text(json.dumps(raw), encoding="utf-8")
+        return StateStore(path).load().introduced
+
+    assert introduced({"pet": {"character": "cat", "variant": "f"}}) is True
+    assert introduced({"species": "cat", "sex": "f"}), "平铺的老格式更是办过了"
+    for odd in ("no", "false", 0, None, []):
+        assert introduced({"pet": {"character": "cat", "introduced": odd}}) is True, odd
+    assert introduced({"pet": {"character": "cat", "introduced": False}}) is False
+
+
+def test_the_mark_is_written_only_while_the_ceremony_has_not_happened(tmp_path):
+    path = tmp_path / "pet.json"
+    store = StateStore(path, clock=Clock())
+    state = PetState(character="cat", variant="f")
+    state.introduced = False
+    store.save(state)
+    pet = json.loads(path.read_text(encoding="utf-8"))["pet"]
+    assert pet == {"character": "cat", "variant": "f", "introduced": False}
+    assert store.load() == state
+    state.introduced = True  # 办过了
+    store.save(state)
+    pet = json.loads(path.read_text(encoding="utf-8"))["pet"]
+    assert pet == {"character": "cat", "variant": "f"}, "办过了这一项就没了"
+    assert store.load() == state

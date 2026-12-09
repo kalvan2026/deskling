@@ -27,7 +27,7 @@
 
 | 命令 | 做什么 |
 |---|---|
-| `python scripts/story_check.py [文件…]` | 校验剧情文件。`make lint` 里会对内置剧情跑一遍 |
+| `python scripts/story_check.py [文件…]` | 校验剧情文件。`make lint` 里会对内置剧情跑一遍。`list` 列出每个片段什么时候讲，`preview 片段id` 不开程序把一段离屏放一遍，见[写一段剧情](MAKE_STORY.md) |
 | `python scripts/measure_idle.py --mode idle --seconds 40` | 量它闲着时占多少 CPU，见「省不省电」 |
 | `python scripts/measure_feedback.py` | 量眼珠看、动耳朵、压扁各让一帧多画多久，见「每一帧要多花多少」 |
 | `python scripts/bond_sim.py` | 画出羁绊的升级曲线，调门槛时看 |
@@ -103,7 +103,8 @@
   不可用是正常的，但不许抛异常。
 - **剧情文件。** 内置的剧情在 `make lint` 里按严格模式校验（`scripts/story_check.py`）：
   句子长短、引用的标记和节日、配角在不在场上、让人愧疚的词。写完先自己跑一遍，
-  比等 CI 快。
+  比等 CI 快。想看一段放出来是什么样，不用开程序：
+  `python scripts/story_check.py preview 片段id`。怎么写一段剧情见[写一段剧情](MAKE_STORY.md)。
 - **时钟要能拨。** 行为层的测试都把 `now` 传进去，想测「凌晨两点」「过了五分钟」
   就直接改时钟，不要 `sleep`。
 

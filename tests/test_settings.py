@@ -1,30 +1,124 @@
 """设置窗口：没有保存按钮，改了什么就立刻落盘并生效，而且绝不碰系统里真的开机自启。"""
 
+import dataclasses
 import io
 import json
 import sys
 import threading
 import time
+import typing
 import urllib.error
 from pathlib import Path
 
 import pytest
 from conftest import FakeWinreg
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtWidgets import QFrame, QLabel, QMessageBox, QPushButton
+from PySide6.QtCore import QPoint, Qt, QTime
+from PySide6.QtGui import QKeySequence
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QToolButton,
+)
 
 from deskling import platform
 from deskling.ai import client as ai_client
 from deskling.ai import providers
-from deskling.core import paths
-from deskling.core.config import config_from_dict, read_config_file
+from deskling.core import i18n, paths
+from deskling.core.config import (
+    IMPORT_MAX_BYTES,
+    AppConfig,
+    config_from_dict,
+    persisted_keys,
+    read_config_file,
+)
+from deskling.plugins.base import (
+    ACTIVE,
+    CHOICE,
+    FAILED,
+    LINES,
+    OFF,
+    PATH,
+    PERM_FILES,
+    PERM_LOCATION,
+    PICK_FOLDER,
+    SETUP,
+    STARTING,
+    Integration,
+    Setting,
+    Status,
+)
+from deskling.plugins.host import PluginHost
 from deskling.ui import fonts
-from deskling.ui.settings import BAR_DOT, SettingsDialog, _Switch
+from deskling.ui.integrations import BUTTON_WIDTH, FIELD_WIDTH
+from deskling.ui.settings import BAR_DOT, NOTE_ERROR_CSS, SettingsDialog, _Switch
 
 KEY = "sk-original-1234567890"
 
-# 设置窗口的八个分类：内容区和侧栏用同一个下标，从上到下就是这个顺序
-GENERAL, RHYTHM, FOCUS, COMPANY, MEMORY, AI, PACKS, HOTKEYS = range(8)
+# 设置窗口的十个分类：内容区和侧栏用同一个下标，从上到下就是这个顺序
+GENERAL, RHYTHM, FOCUS, COMPANY, MEMORY, AI, PACKS, PLUGINS, HOTKEYS, ADVANCED = range(10)
+
+
+class Sample(Integration):
+    """样例集成：问两样——一行字、几个里挑一个。"""
+
+    id = "sample"
+    permissions = (PERM_FILES,)
+    settings = (Setting("city"), Setting("unit", CHOICE, default="c", choices=("c", "f")))
+
+
+class Demo(Integration):
+    """另一样例：问一个文件和好几行。"""
+
+    id = "demo"
+    permissions = (PERM_FILES, PERM_LOCATION)
+    settings = (Setting("todo", PATH), Setting("repos", LINES))
+
+
+# 样例集成那几句话（中, 英）。内置集成的话在词条表里；测试里的这两条现写，
+# 不然窗口上那一块是一串键名
+SAMPLE_WORDS = {
+    "plug_name_sample": ("样例", "Sample"),
+    "plug_what_sample": ("拿一座城市做例子。", "Takes a city as an example."),
+    "plug_set_sample_city": ("城市", "City"),
+    "plug_set_sample_city_why": ("它只拿这个做例子。", "It only uses this as an example."),
+    "plug_set_sample_unit": ("怎么写温度", "Unit"),
+    "plug_set_sample_unit_why": ("摄氏还是华氏。", "Celsius or Fahrenheit."),
+    "plug_opt_sample_unit_c": ("摄氏", "Celsius"),
+    "plug_opt_sample_unit_f": ("华氏", "Fahrenheit"),
+    "plug_name_demo": ("演示", "Demo"),
+    "plug_what_demo": ("问一个文件和好几行。", "Asks for a file and several lines."),
+    "plug_set_demo_todo": ("待办", "To-do"),
+    "plug_set_demo_todo_why": ("一个文件。", "One file."),
+    "plug_set_demo_repos": ("仓库", "Repos"),
+    "plug_set_demo_repos_why": ("一行一个。", "One per line."),
+}
+
+
+@pytest.fixture(autouse=True)
+def sample_words(monkeypatch):
+    """样例集成那几句话，两种语言都给上。"""
+    i18n._ensure_loaded()
+    for key, (zh, en) in SAMPLE_WORDS.items():
+        monkeypatch.setitem(i18n._catalogs["zh"], key, zh)
+        monkeypatch.setitem(i18n._catalogs["en"], key, en)
+
+
+class _Host:
+    """集成宿主的替身：名单和每条此刻的状态都是给定的。"""
+
+    def __init__(self, *classes, **statuses):
+        self._classes = classes
+        self.statuses = statuses
+
+    @property
+    def known(self):
+        return self._classes
+
+    def status(self, plugin_id):
+        return self.statuses.get(plugin_id, Status(OFF))
 
 
 @pytest.fixture(autouse=True)
@@ -47,6 +141,8 @@ def make(tmp_path, qtbot, autostart, monkeypatch):
         saved = []
         config = config or config_from_dict({"ai": {"api_key": KEY, "model": "m0"}}, env={})
         monkeypatch.setattr(platform, "open_file", lambda path: True)
+        # 默认带着样例集成：集成页才有东西可看。测试要别的名单、或者不要宿主，自己传
+        extra.setdefault("integrations", PluginHost([Sample]))
         dialog = SettingsDialog(
             config,
             home=home,
@@ -64,6 +160,20 @@ def make(tmp_path, qtbot, autostart, monkeypatch):
 
 def read(home):
     return json.loads((home / paths.CONFIG_FILE).read_text(encoding="utf-8"))
+
+
+def _written_config(home, data):
+    """主目录里现成的一份 config.json（``make`` 只拿配置建窗口，不往磁盘写）。"""
+    text = json.dumps(data, ensure_ascii=False)
+    (home / paths.CONFIG_FILE).write_text(text, encoding="utf-8")
+    return text
+
+
+def _incoming(tmp_path, data):
+    """一份拿来导入的文件：给的是文字就照写，给的是字典就写成 JSON。"""
+    path = tmp_path / "incoming.json"
+    path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+    return path
 
 
 # ---------------------------------------------------------------- 打开时显示的是现在的值
@@ -658,11 +768,92 @@ def test_packs_get_their_own_tab(make, tmp_path):
         json.dumps({"id": "cat_fashion", "name": "猫猫换装"}), encoding="utf-8"
     )
     dialog, _home, _saved = make()
-    assert len(dialog._nav_buttons) == 8
+    assert len(dialog._nav_buttons) == 10
     dialog._nav_buttons[PACKS].setChecked(True)
     dialog._content.setCurrentIndex(PACKS)
     page = dialog._content.widget(PACKS)
     assert dialog._pack_switches["cat_fashion"] in page.findChildren(_Switch)
+
+
+def test_packs_page_says_what_is_wrong_with_a_pack(make, tmp_path):
+    """包出了问题，在它那一行下面照实写。pack.json 坏了的不看开关（开了也没用）；
+    装进去的时候出的问题开着才说，而且只说应用层刚装完递过来的。"""
+    from deskling import packs
+
+    home = tmp_path / "home"
+    (home / "packs" / "broken").mkdir(parents=True)
+    (home / "packs" / "broken" / "pack.json").write_text("{", encoding="utf-8")
+    (home / "packs" / "fine").mkdir(parents=True)
+    (home / "packs" / "fine" / "pack.json").write_text(
+        json.dumps({"id": "fine", "name": "好好的"}), encoding="utf-8"
+    )
+    quirky = home / "packs" / "quirky"
+    (quirky / "voices").mkdir(parents=True)
+    (quirky / "pack.json").write_text(
+        json.dumps({"id": "quirky", "name": "有点毛病"}), encoding="utf-8"
+    )
+    (quirky / "voices" / "cat.json").write_text(json.dumps({"keys": "nope"}), encoding="utf-8")
+    try:
+        packs.apply(home, ["quirky"])
+        dialog, _home, _saved = make(config_from_dict({"packs": {"enabled": ["quirky"]}}, env={}))
+        notes = dialog._pack_notes
+        assert not notes["broken"].isHidden() and "pack.json" in notes["broken"].text()
+        assert not notes["quirky"].isHidden() and "cat.json" in notes["quirky"].text()
+        assert notes["fine"].isHidden()  # 没问题的包一个字都不多占
+        assert not notes["quirky"].text().startswith("⚠ ⚠")  # 一条就是一行
+
+        dialog._pack_switches["quirky"].setChecked(False)  # 不装了，那句话跟着收回去
+        assert notes["quirky"].isHidden()
+        dialog._pack_switches["quirky"].setChecked(True)
+        assert not notes["quirky"].isHidden()  # 又开着了：上回装的时候是这样的
+        packs.restore_all()  # 应用层重装了一遍（这回包修好了），递过来的是「没问题」
+        dialog.show_pack_issues()
+        assert notes["quirky"].isHidden()
+        packs.apply(home, ["quirky"])
+        dialog.show_pack_issues()
+        assert not notes["quirky"].isHidden()
+    finally:
+        packs.restore_all()
+
+
+def test_pack_note_keeps_to_three_lines_and_points_at_the_diagnostics(make):
+    """一个包毛病再多，设置里也只写三条：再多的去「诊断信息」里看整份的。"""
+    from deskling.core import i18n
+
+    lines = [f"第 {n} 条" for n in range(1, 6)]
+    assert SettingsDialog._pack_note_text(lines[:3]).splitlines() == [
+        "⚠ 第 1 条",
+        "⚠ 第 2 条",
+        "⚠ 第 3 条",
+    ]
+    assert SettingsDialog._pack_note_text(lines).splitlines()[-1] == (
+        "⚠ " + i18n.tr("packs_more_issues", n=2)
+    )
+    i18n.set_language("en")
+    try:
+        text = SettingsDialog._pack_note_text(["某一条"])
+        assert text.splitlines() == [
+            "This pack has problems (the details below are in Chinese for now):",
+            "⚠ 某一条",  # 问题本身的话只有中文：英文界面先说明一句
+        ]
+    finally:
+        i18n.set_language("zh")
+
+
+def test_packs_page_names_enabled_packs_that_are_gone(make, tmp_path):
+    """配置里开着、包目录里却没有的包（挪走了、改名了）说一声；存一次设置它们就从清单里掉出去。"""
+    home = tmp_path / "home"
+    (home / "packs" / "here").mkdir(parents=True)
+    (home / "packs" / "here" / "pack.json").write_text(
+        json.dumps({"id": "here", "name": "在的"}), encoding="utf-8"
+    )
+    dialog, _home, _saved = make(
+        config_from_dict({"packs": {"enabled": ["here", "moved", "ghost"]}}, env={})
+    )
+    page = dialog._content.widget(PACKS)
+    texts = [label.text() for label in page.findChildren(QLabel)]
+    assert any(text.startswith("配置里开着这几个包") and "ghost, moved" in text for text in texts)
+    assert dialog.values().packs.enabled == ("here",)
 
 
 def test_open_packs_dir_creates_the_folder_first(make, tmp_path, monkeypatch):
@@ -678,18 +869,28 @@ def test_open_packs_dir_creates_the_folder_first(make, tmp_path, monkeypatch):
     assert opened == [home / "packs"]
 
 
-# ---------------------------------------------------------------- 八个分类
+# ---------------------------------------------------------------- 十个分类
 def test_sidebar_lists_the_categories_and_each_page_sits_in_its_slot(make):
-    """侧栏从上到下八个分类；内容区按同一个下标取页，所以每页得在自己的位置上。"""
-    from PySide6.QtWidgets import QToolButton
+    """侧栏从上到下十个分类；内容区按同一个下标取页，所以每页得在自己的位置上。"""
 
     dialog, _home, _saved = make(open_privacy=lambda: None)
     navs = [b.text() for b in dialog.findChildren(QToolButton) if b.objectName() == "nav"]
-    assert navs == ["常规", "作息", "专注", "陪伴", "记忆", "AI 对话", "资源包", "快捷键"]
+    assert navs == [
+        "常规",
+        "作息",
+        "专注",
+        "陪伴",
+        "记忆",
+        "AI 对话",
+        "资源包",
+        "集成",
+        "快捷键",
+        "高级",
+    ]
     content = dialog._content
-    assert content.count() == 8
-    general, rhythm, focus, company, memory, ai, _packs, hotkeys = (
-        content.widget(i) for i in range(8)
+    assert content.count() == 10
+    general, rhythm, focus, company, memory, ai, _packs, _plugins, hotkeys, advanced = (
+        content.widget(i) for i in range(10)
     )
     # 控件都嵌在各自的行里，问「这一页是不是它的祖先」
     assert general.isAncestorOf(dialog.volume) and general.isAncestorOf(dialog.sound)
@@ -699,8 +900,10 @@ def test_sidebar_lists_the_categories_and_each_page_sits_in_its_slot(make):
     assert focus.isAncestorOf(dialog.pomodoro_work) and focus.isAncestorOf(dialog.pomodoro_break)
     assert company.isAncestorOf(dialog.hourly_budget) and company.isAncestorOf(dialog.festivals)
     assert memory.isAncestorOf(dialog.memory)
-    assert ai.isAncestorOf(dialog.api_key)
+    assert ai.isAncestorOf(dialog.api_key) and ai.isAncestorOf(dialog.ai_enabled)
     assert hotkeys.isAncestorOf(dialog.hotkeys_on)
+    assert advanced.isAncestorOf(dialog.timeout) and advanced.isAncestorOf(dialog.export_btn)
+    assert advanced.isAncestorOf(dialog.extra_body)
     assert dialog._memory_page_index == MEMORY
     assert [btn.text() for btn in dialog._nav_buttons] == navs
 
@@ -886,15 +1089,15 @@ def test_values_start_from_the_config_the_dialog_was_opened_with(make, monkeypat
 
     def with_a_field_the_ui_does_not_show(cfg):
         data = real(cfg)
-        data["ai"]["timeout_sec"] = 77  # 假装以后配置里多了这一项、界面还没跟上
+        data["ai"]["extra_body"] = {"x": 1}  # 假装以后配置里多了这一项、界面还没跟上
         return data
 
     monkeypatch.setattr(settings_module, "settings_values", with_a_field_the_ui_does_not_show)
     dialog, _home, _saved = make(config=config)
     dialog.idle_sleep.setValue(60)
-    assert dialog.values().ai.timeout_sec == 77  # 原样带过去
+    assert dialog.values().ai.extra_body == {"x": 1}  # 原样带过去（没动过「额外字段」那个框）
     assert dialog.values().sleep.idle_sleep_sec == 60  # 界面上改的照改
-    assert config.ai.timeout_sec != 77  # 传进来的那份配置没被动过
+    assert config.ai.extra_body != {"x": 1}  # 传进来的那份配置没被动过
 
 
 def test_saving_one_thing_leaves_the_untouched_keys_alone(make, clean_env):
@@ -1035,7 +1238,10 @@ def test_an_empty_memory_list_says_so_and_hides_the_button(make):
 
 
 class FakeMessageBox:
-    """确认框的替身：记下摆出来的两颗按钮，点哪颗由 ``pick`` 说了算。"""
+    """确认框的替身：记下摆出来的按钮，点哪颗由 ``pick`` 说了算。
+
+    ``pick`` 是 "cancel"（第一颗）、"confirm"（最后一颗），或者一个整数下标——
+    三颗按钮的框（导出时问 Key 怎么写）按位置点。点出来的就是 addButton 交回来的那个东西。"""
 
     made = []  # 每次弹出来的框，按顺序
     pick = "cancel"  # cancel：点「取消」；confirm：点最后一颗
@@ -1049,10 +1255,13 @@ class FakeMessageBox:
         FakeMessageBox.made.append(self)
 
     def setIcon(self, icon):
-        pass
+        self.icon = icon
 
     def setWindowTitle(self, text):
         self.title = text
+
+    def setTextFormat(self, _format):
+        pass
 
     def setText(self, text):
         self.text = text
@@ -1071,6 +1280,8 @@ class FakeMessageBox:
         return 0
 
     def clickedButton(self):
+        if isinstance(FakeMessageBox.pick, int):
+            return self.added[FakeMessageBox.pick][0]
         if FakeMessageBox.pick == "confirm":
             return self.added[-1][0]
         return self.added[0][0]
@@ -1404,6 +1615,15 @@ def _new_widgets(dialog):
     widgets += [(MEMORY, note) for note in dialog._trait_notes.values()]
     widgets.append((MEMORY, dialog._personality_reset))
     widgets += [(AI, dialog.provider), (AI, dialog.history_label), (AI, dialog.history_clear)]
+    widgets += [(AI, dialog.ai_enabled)]
+    widgets += [
+        (ADVANCED, dialog.import_btn),
+        (ADVANCED, dialog.export_btn),
+        (ADVANCED, dialog.timeout),
+        (ADVANCED, dialog.max_tokens_auto),
+        (ADVANCED, dialog.max_tokens),
+        (ADVANCED, dialog.extra_body),
+    ]
     return widgets
 
 
@@ -1545,7 +1765,7 @@ def test_enter_in_a_text_field_only_commits_the_text(make, qtbot):
 # ---------------------------------------------------------------- 三档字号下：画得出来、裁不掉
 @pytest.mark.parametrize("size", ["s", "m", "l"])
 def test_every_page_renders_and_the_new_controls_are_never_clipped(make, monkeypatch, size):
-    """三档字号下八页都画得出来；新加的控件滚到跟前之后整个都在窗口里，没被裁掉。"""
+    """三档字号下十页都画得出来；新加的控件滚到跟前之后整个都在窗口里，没被裁掉。"""
     from deskling.ui import settings as settings_module
 
     monkeypatch.setattr(settings_module.platform, "reduce_motion_enabled", lambda: True)
@@ -1555,7 +1775,7 @@ def test_every_page_renders_and_the_new_controls_are_never_clipped(make, monkeyp
     _switch_hotkeys_on(dialog)
     _show_every_hotkey_note(dialog)
     dialog.show()
-    for index in range(8):
+    for index in range(10):
         dialog._content.setCurrentIndex(index)
         _settle_layout()
         assert not dialog.grab().isNull(), f"第 {index} 页画不出来"
@@ -1579,7 +1799,7 @@ def test_on_a_tall_screen_a_whole_page_shows_at_once_and_nothing_is_cut(make, mo
     _switch_hotkeys_on(dialog)
     _show_every_hotkey_note(dialog)
     dialog.show()
-    for index in range(8):
+    for index in range(10):
         dialog._content.setCurrentIndex(index)
         _settle_layout()
         assert dialog._content.widget(index).verticalScrollBar().maximum() == 0, (
@@ -1605,13 +1825,13 @@ def test_on_a_small_screen_long_pages_scroll_inside_the_window(make, monkeypatch
     # 哪几页比屏幕上限高，现场量：字体的行高各平台差一截，硬编码页号会跟着翻。
     # 大字号下有页高、有页矮，两组都不该是空的——不然这测试就测不到两头了
     tall = set()
-    for index in range(8):
+    for index in range(10):
         dialog._content.setCurrentIndex(index)
         _settle_layout()
         if dialog._content.widget(index).verticalScrollBar().maximum() > 0:
             tall.add(index)
-    assert tall and tall != set(range(8)), "大字号下该有放得下的页，也有放不下要滚的页"
-    for index in range(8):
+    assert tall and tall != set(range(10)), "大字号下该有放得下的页，也有放不下要滚的页"
+    for index in range(10):
         dialog._content.setCurrentIndex(index)
         _settle_layout()
         scroll = dialog._content.widget(index)
@@ -1636,7 +1856,7 @@ def test_on_a_small_screen_long_pages_scroll_inside_the_window(make, monkeypatch
 
 
 def test_on_a_laptop_screen_every_page_fits_at_the_default_size(make, monkeypatch):
-    """13 寸笔记本那种屏幕（上下留完只剩 704）：默认字号下八页都不用滚，整页一屏看得见。
+    """13 寸笔记本那种屏幕（上下留完只剩 704）：默认字号下十页都不用滚，整页一屏看得见。
     大字号下长的页才在页里滚，窗口也不会超出屏幕。"""
     from deskling.ui import settings as settings_module
 
@@ -1647,7 +1867,7 @@ def test_on_a_laptop_screen_every_page_fits_at_the_default_size(make, monkeypatc
     _switch_hotkeys_on(dialog)  # 开关开着、三行下面的话都露出来，是快捷键页最高的时候
     _show_every_hotkey_note(dialog)
     dialog.show()
-    for index in range(8):
+    for index in range(10):
         dialog._content.setCurrentIndex(index)
         _settle_layout()
         assert dialog._content.widget(index).verticalScrollBar().maximum() == 0, f"第 {index} 页"
@@ -1655,7 +1875,7 @@ def test_on_a_laptop_screen_every_page_fits_at_the_default_size(make, monkeypatc
 
 
 def test_the_window_is_never_shorter_than_its_sidebar(make, monkeypatch):
-    """窗口高度跟着当前页走，但矮不过侧栏自己（小像 + 八个分类）：矮了，分类行会被压扁。
+    """窗口高度跟着当前页走，但矮不过侧栏自己（小像 + 十个分类）：矮了，分类行会被压扁。
     默认字号下最矮的几页正好卡在窗口下限上；大字号下侧栏更高，窗口跟着它长。"""
     from deskling.ui import settings as settings_module
 
@@ -1665,7 +1885,7 @@ def test_the_window_is_never_shorter_than_its_sidebar(make, monkeypatch):
         dialog, _home, _saved, _extras = full_dialog(make)
         dialog.show()
         side = dialog._side
-        for index in range(8):
+        for index in range(10):
             dialog._content.setCurrentIndex(index)
             _settle_layout()
             assert side.height() >= side.sizeHint().height(), (
@@ -2172,7 +2392,7 @@ def test_the_personality_section_shows_three_bars_between_their_two_ends(make):
     assert not dialog._personality_section.isHidden() and dialog._personality_unread.isHidden()
     assert dialog._personality_reset.text() == "调回默认" and dialog._personality_reset.isEnabled()
     assert dialog._personality_hint.text() == (
-        "处久了会慢慢显出一点偏向：以周计，只看你们怎么相处，没有哪边更好。"
+        "处久了会慢慢显出一点偏向：以周计，主要看你们怎么相处，没有哪边更好。"
     )
 
     # 越界的值夹到两端：圆点停在条的头尾，不出条；认不得的值当没偏
@@ -2208,7 +2428,7 @@ def test_resetting_the_personality_asks_first_and_cancel_does_nothing(make, monk
     (popped,) = FakeMessageBox.made
     assert (popped.title, popped.text) == (
         "调回默认？",
-        "它的脾气会回到刚开始的样子，之后照旧按你们的相处慢慢变。",
+        "它的脾气会回到不偏不倚，之后照旧按你们的相处慢慢变。",
     )
     assert [text for text, _role in popped.added] == ["取消", "调回默认"]
     assert popped.default == "取消" and popped.escape == "取消"
@@ -2406,3 +2626,1549 @@ def test_the_could_not_read_messages_follow_the_ui_language_too(make):
         )
     finally:
         i18n.set_language("zh")
+
+
+# ---------------------------------------------------------------- 配置清单：每一项都有地方改
+def _one(section, key, value):
+    """样例表里的一项：往配置里写的那一笔，和程序认下来之后它该是的样子。"""
+    return {section: {key: value}}, value
+
+
+OLLAMA_URL = providers.provider_by_id("ollama").base_url
+_QUIET_TIMES = {"behavior": {"quiet_hours_start": "21:00", "quiet_hours_end": "07:15"}}
+
+# 会存进 config.json 的每一个配置项，各配一个和默认值不同的合法样例：键 -> (补丁, 认下来的值)。
+# 它是第三份独立的花名册：窗口里的行、core/config.py 的清单、这里，三边要一模一样。
+#
+# 以后加配置项，三步：在 ui/settings.py 加一行、写上 keys=（这项在别处改的，就往
+# CHANGED_ELSEWHERE 里补一行，两个词条中英都写）；到这里补一个样例值；下面的
+# SWITCHES / SPINS / FIELDS / 特殊的那几项里挑一处写清楚怎么动它的控件。
+SAMPLE = {
+    ("ai", "enabled"): _one("ai", "enabled", False),
+    (
+        "ai",
+        "provider",
+    ): ({"ai": {"provider": "ollama", "api_base": OLLAMA_URL}}, "ollama"),  # 哪家以地址为准
+    ("ai", "api_base"): _one("ai", "api_base", OLLAMA_URL),
+    ("ai", "model"): _one("ai", "model", "sample-model"),
+    ("ai", "api_key"): _one("ai", "api_key", "sk-sample-key-1234567890"),
+    ("ai", "reply_max_chars"): _one("ai", "reply_max_chars", 150),
+    ("ai", "timeout_sec"): _one("ai", "timeout_sec", 45),
+    ("ai", "max_tokens"): _one("ai", "max_tokens", 512),
+    ("ai", "daily_lines_enabled"): _one("ai", "daily_lines_enabled", False),
+    ("ai", "daily_lines_count"): _one("ai", "daily_lines_count", 7),
+    ("ai", "extra_body"): _one("ai", "extra_body", {"thinking": {"type": "enabled"}}),
+    ("behavior", "nap_chance"): _one("behavior", "nap_chance", 0.35),
+    ("behavior", "random_call_interval"): _one("behavior", "random_call_interval", 222),
+    ("behavior", "hourly_line_budget"): _one("behavior", "hourly_line_budget", 6),
+    ("behavior", "line_dedup_enabled"): _one("behavior", "line_dedup_enabled", False),
+    ("behavior", "quiet_hours_start"): (_QUIET_TIMES, "21:00"),  # 开关看的是两个时间都有
+    ("behavior", "quiet_hours_end"): (_QUIET_TIMES, "07:15"),
+    ("behavior", "focus_mode"): _one("behavior", "focus_mode", False),
+    ("behavior", "return_ritual"): _one("behavior", "return_ritual", False),
+    ("behavior", "bedtime_enabled"): _one("behavior", "bedtime_enabled", False),
+    ("behavior", "bedtime_weekday"): _one("behavior", "bedtime_weekday", "22:15"),
+    ("behavior", "bedtime_weekend"): _one("behavior", "bedtime_weekend", "01:00"),
+    ("behavior", "memory_enabled"): _one("behavior", "memory_enabled", False),
+    ("behavior", "festivals_enabled"): _one("behavior", "festivals_enabled", False),
+    ("behavior", "weekly_report"): _one("behavior", "weekly_report", False),
+    ("sleep", "auto_min"): _one("sleep", "auto_min", 15),
+    ("sleep", "auto_max"): _one("sleep", "auto_max", 25),
+    ("sleep", "idle_sleep_sec"): _one("sleep", "idle_sleep_sec", 42),
+    ("ui", "language"): _one("ui", "language", "en"),
+    ("ui", "text_size"): _one("ui", "text_size", "l"),
+    ("ui", "high_contrast"): _one("ui", "high_contrast", True),
+    ("hotkeys", "enabled"): _one("hotkeys", "enabled", True),
+    ("hotkeys", "come"): _one("hotkeys", "come", "Ctrl+Shift+F1"),
+    ("hotkeys", "pat"): _one("hotkeys", "pat", ""),
+    ("hotkeys", "chat"): _one("hotkeys", "chat", "Ctrl+Alt+9"),
+    ("update", "auto_check"): _one("update", "auto_check", True),
+    ("packs", "enabled"): _one("packs", "enabled", ["sample_pack"]),
+    ("plugins", "enabled"): _one("plugins", "enabled", ["sample"]),
+    ("plugins", "settings"): _one("plugins", "settings", {"sample": {"city": "北京", "unit": "f"}}),
+    ("sound", "volume"): _one("sound", "volume", 0.37),
+    ("pomodoro", "work_min"): _one("pomodoro", "work_min", 45),
+    ("pomodoro", "break_min"): _one("pomodoro", "break_min", 15),
+    # 小窝的四项在桌宠右键菜单里改，设置窗口里没有控件；读配置时原样认下
+    ("home", "enabled"): _one("home", "enabled", True),
+    ("home", "hidden"): _one("home", "hidden", True),
+    ("home", "screen"): _one("home", "screen", "外接的那块"),
+    ("home", "corner"): _one("home", "corner", "left"),
+}
+
+# 每一项在窗口里怎么动：开关、数字框、单行文本框按名字找控件，其余的各有各的做法
+SWITCHES = {
+    ("ui", "high_contrast"): "high_contrast",
+    ("update", "auto_check"): "update_auto",
+    ("behavior", "bedtime_enabled"): "bedtime",
+    ("behavior", "focus_mode"): "focus_mode",
+    ("behavior", "return_ritual"): "return_ritual",
+    ("behavior", "memory_enabled"): "memory",
+    ("behavior", "festivals_enabled"): "festivals",
+    ("behavior", "line_dedup_enabled"): "line_dedup",
+    ("behavior", "weekly_report"): "weekly_report",
+    ("ai", "enabled"): "ai_enabled",
+    ("ai", "daily_lines_enabled"): "daily_lines",
+}
+SPINS = {
+    ("sleep", "auto_min"): "nap_min",
+    ("sleep", "auto_max"): "nap_max",
+    ("sleep", "idle_sleep_sec"): "idle_sleep",
+    ("behavior", "nap_chance"): "nap_chance",  # 框里是百分数
+    ("behavior", "random_call_interval"): "call_interval",
+    ("behavior", "hourly_line_budget"): "hourly_budget",
+    ("pomodoro", "work_min"): "pomodoro_work",
+    ("pomodoro", "break_min"): "pomodoro_break",
+    ("ai", "reply_max_chars"): "reply_max_chars",
+    ("ai", "timeout_sec"): "timeout",
+    ("ai", "daily_lines_count"): "daily_count",
+}
+FIELDS = {("ai", "api_base"): "api_base", ("ai", "model"): "model"}
+
+
+def _same(value, want):
+    """元组和列表算一回事：配置对象里是元组，文件里是列表。"""
+    return (list(value) if isinstance(value, (list, tuple)) else value) == want
+
+
+def _keys_on_page(dialog, page):
+    """这一页里的行管着的配置项。"""
+    return sorted(
+        {
+            key
+            for row, keys in dialog._key_rows
+            for key in keys
+            if dialog._pages[page].isAncestorOf(row)
+        }
+    )
+
+
+def _with_pack(tmp_path, pack_id="sample_pack", name="样例包"):
+    """主目录里放进一个能用的资源包，「资源包」页才有开关可拨。"""
+    root = tmp_path / "home" / "packs" / pack_id
+    root.mkdir(parents=True)
+    (root / "pack.json").write_text(json.dumps({"id": pack_id, "name": name}), encoding="utf-8")
+
+
+def _answer(field, value):
+    """往它问你的一样东西里填上答案：挑一个的就选，一行字就打字回车。"""
+    if field._setting.kind == CHOICE:
+        field._combo.setCurrentIndex(field._combo.findData(value))
+    else:
+        field._edit.setText(value)
+        field._edit.editingFinished.emit()
+
+
+def _change(dialog, key, want, qtbot):
+    """像主人一样动这一项的控件：开关就拨、数字框就填、文本框就打字。"""
+    section, name = key
+    if key in SWITCHES:
+        getattr(dialog, SWITCHES[key]).setChecked(want)
+    elif key in SPINS:
+        getattr(dialog, SPINS[key]).setValue(round(want * 100) if name == "nap_chance" else want)
+    elif key in FIELDS:
+        field = getattr(dialog, FIELDS[key])
+        field.setText(want)
+        field.editingFinished.emit()  # 文本框在失焦/回车时才算数
+    elif key == ("ui", "language"):
+        dialog.language.setCurrentIndex(dialog.language.findData(want))
+    elif key == ("ui", "text_size"):
+        dialog.text_size.setCurrentIndex(dialog.text_size.findData(want))
+    elif key == ("sound", "volume"):
+        dialog.volume.setValue(round(want * 100))
+    elif key == ("ai", "provider"):
+        dialog.provider.setCurrentIndex(dialog.provider.findData(want))
+    elif key == ("ai", "api_key"):
+        dialog.api_key.clear()
+        qtbot.keyClicks(dialog.api_key, want)  # 程序 setText 不算主人改的，得真的敲进去
+        dialog.api_key.editingFinished.emit()  # 敲完回车或者点到别处才算改完
+    elif key == ("ai", "max_tokens"):
+        dialog.max_tokens_auto.setChecked(False)  # 关掉「自动」才用框里的数
+        assert dialog.max_tokens.isEnabled(), "关掉「自动」，数字框得亮着才填得进去"
+        dialog.max_tokens.setValue(want)
+    elif key == ("ai", "extra_body"):
+        dialog.extra_body.setText(json.dumps(want))
+        dialog.extra_body.editingFinished.emit()
+    elif key == ("packs", "enabled"):
+        for pack_id in want:
+            dialog._pack_switches[pack_id].setChecked(True)
+    elif key == ("plugins", "enabled"):
+        for plugin_id in want:
+            dialog._plugin_switches[plugin_id].setChecked(True)
+    elif key == ("plugins", "settings"):
+        for (plugin_id, name), field in dialog._plugin_fields.items():
+            _answer(field, want[plugin_id][name])
+    elif section == "hotkeys":
+        dialog.hotkeys_on.setChecked(True)  # 开关开着，三行组合键才算改完了
+        if name != "enabled":
+            dialog._hotkey_edits[name].setText(want)
+            dialog._hotkey_edits[name].editingFinished.emit()
+    elif name.startswith("quiet_hours"):
+        dialog.quiet.setChecked(True)  # 开关关着时两个时间存成空串
+        edit = dialog.quiet_start if name == "quiet_hours_start" else dialog.quiet_end
+        hour, minute = map(int, want.split(":"))
+        edit.setTime(QTime(hour, minute))
+    else:  # bedtime_weekday / bedtime_weekend：控件名就是键名
+        hour, minute = map(int, want.split(":"))
+        getattr(dialog, name).setTime(QTime(hour, minute))
+
+
+def test_the_sample_list_is_the_whole_config():
+    """样例表就是全部配置项：配置类里每个段的每个字段都在表里，和 core/config.py 的清单也一样。
+    往配置类加了字段却忘了登记，先在这里拦住。"""
+    from deskling.ui import settings as settings_module
+
+    sections = typing.get_type_hints(AppConfig)
+    fields = {
+        (section, field.name)
+        for section, cls in sections.items()
+        if dataclasses.is_dataclass(cls)
+        for field in dataclasses.fields(cls)
+    }
+    assert {name for name, cls in sections.items() if not dataclasses.is_dataclass(cls)} == {
+        "source",
+        "warnings",
+    }, "AppConfig 里多了一个不是配置段的字段：想想它要不要落盘、要不要进设置窗口"
+    assert fields == set(persisted_keys()), sorted(fields ^ set(persisted_keys()))
+    assert fields == set(SAMPLE), sorted(fields ^ set(SAMPLE))
+    # 「怎么动它的控件」也一项不缺：新加一项时逼着人在这里写清楚
+    special = {
+        ("ui", "language"),
+        ("ui", "text_size"),
+        ("sound", "volume"),
+        ("ai", "provider"),
+        ("ai", "api_key"),
+        ("ai", "max_tokens"),
+        ("ai", "extra_body"),
+        ("packs", "enabled"),
+        ("plugins", "enabled"),
+        ("plugins", "settings"),
+        ("behavior", "quiet_hours_start"),
+        ("behavior", "quiet_hours_end"),
+        ("behavior", "bedtime_weekday"),
+        ("behavior", "bedtime_weekend"),
+    }
+    assert (
+        set(SWITCHES)
+        | set(SPINS)
+        | set(FIELDS)
+        | special
+        | {("hotkeys", name) for name in ("enabled", "come", "pat", "chat")}
+        # 在别处改的那几项窗口里没有控件，但一样在表里
+        | {key for key, _where, _hint in settings_module.CHANGED_ELSEWHERE}
+        == fields
+    )
+
+
+@pytest.mark.parametrize("key", sorted(SAMPLE))
+def test_each_sample_is_a_value_the_loader_keeps(key):
+    """样例值都是读配置时原样认下的合法值：不然对账对上了也说明不了什么。"""
+    patch, want = SAMPLE[key]
+    section, name = key
+    value = getattr(getattr(config_from_dict(patch, env={}), section), name)
+    assert _same(value, want)
+
+
+def test_no_config_item_can_only_be_changed_by_hand(make):
+    """没有哪一项配置只能手改 JSON：窗口里的行管的键，加上「在别处改」的清单，
+    正好是会落盘的全部配置项。"""
+    from deskling.ui import settings as settings_module
+
+    dialog, _home, _saved, _extras = full_dialog(make)
+    in_rows = [key for _row, keys in dialog._key_rows for key in keys]
+    elsewhere = [key for key, _where, _hint in settings_module.CHANGED_ELSEWHERE]
+    assert sorted(set(in_rows + elsewhere) - set(persisted_keys())) == [], (
+        "设置窗口登记了一个配置里没有的键（拼错了？）"
+    )
+    missing = sorted(set(persisted_keys()) - set(in_rows) - set(elsewhere))
+    assert missing == [], f"这些配置项在窗口里没有控件，也没列进「在别处改」: {missing}"
+    for row, keys in dialog._key_rows:  # 登记过的行都真的长在窗口里
+        assert dialog.isAncestorOf(row), keys
+    for key, where, hint in settings_module.CHANGED_ELSEWHERE:
+        assert key not in in_rows, f"{key} 既在窗口里又在别处改，两头会打架"
+        assert i18n.translated(where, "zh") != where and i18n.translated(hint, "en") != hint
+    # 「在别处改」的清单不空，高级页就出这一节：小窝的四项在同一个地方改，并成一行
+    page = dialog._pages[ADVANCED]
+    assert "在别处改的设置" in _texts(page, "sect")
+    words = " ".join(label.text() for label in page.findChildren(QLabel))
+    assert all(f"home.{name}" in words for name in ("enabled", "hidden", "screen", "corner"))
+    assert i18n.tr("set_elsewhere_home_why") in _texts(page, "hint")
+    assert sum(1 for text in _texts(page, "hint") if text == i18n.tr("set_elsewhere_home_why")) == 1
+
+
+def test_when_nothing_is_changed_somewhere_else_the_advanced_page_skips_that_section(
+    make, monkeypatch
+):
+    """清单是空的时，高级页不出「在别处改」这一节，也不留空地方。"""
+    from deskling.ui import settings as settings_module
+
+    monkeypatch.setattr(settings_module, "CHANGED_ELSEWHERE", ())
+    dialog, _home, _saved, _extras = full_dialog(make)
+    assert "在别处改的设置" not in _texts(dialog._pages[ADVANCED], "sect")
+
+
+def test_settings_changed_somewhere_else_are_listed_on_the_advanced_page(make, monkeypatch):
+    """在别处改的设置（别的入口的开关这些）在高级页列出来：去哪儿改、一句说明、它的键名。
+    这里换一张两行的表看它长出来的样子。"""
+    from deskling.ui import settings as settings_module
+
+    monkeypatch.setattr(
+        settings_module,
+        "CHANGED_ELSEWHERE",
+        (
+            (("behavior", "quiet_hours_start"), "tray_focus", "set_quiet_hint"),
+            (("packs", "enabled"), "packs_open_dir", "packs_hint"),
+        ),
+    )
+    dialog, _home, _saved, _extras = full_dialog(make)
+    page = dialog._pages[ADVANCED]
+    assert _texts(page, "sect")[-1] == "在别处改的设置"
+    notes = [label.text() for label in page.findChildren(QLabel, "hint")]
+    assert "behavior.quiet_hours_start" in notes and "packs.enabled" in notes
+    words = [label.text() for label in page.findChildren(QLabel) if label.objectName() != "hint"]
+    assert i18n.tr("tray_focus") in words and i18n.tr("packs_open_dir") in words
+    assert i18n.tr("set_quiet_hint") in notes and i18n.tr("packs_hint") in notes
+    # 搜键名也找得到这两行（免打扰那项在专注页本来就有行，这里只看高级页的）
+    dialog._search.setText("quiet_hours_start")
+    listed = [unit for home_page, unit, _at in dialog._moved if home_page is page]
+    assert len(listed) == 1 and "behavior.quiet_hours_start" in [
+        label.text() for label in listed[0].findChildren(QLabel)
+    ]
+    dialog._search.clear()
+    assert dialog._moved == []
+
+
+PAGE_NAMES = ["常规", "作息", "专注", "陪伴", "记忆", "AI", "资源包", "集成", "快捷键", "高级"]
+
+
+@pytest.mark.parametrize("page", range(10), ids=PAGE_NAMES)
+def test_every_item_on_a_page_can_be_changed_from_the_window(
+    make, tmp_path, qtbot, clean_env, page
+):
+    """每一项配置挨个从窗口里改一遍：界面上动一下，values() 跟着变，落盘的是它，
+    应用层收到的也是它。每一页从默认配置出发、真的动控件——拿配置建窗口再读 values()
+    看不出接没接上（values 本来就以打开时的配置为底）。"""
+    _with_pack(tmp_path)
+    dialog, home, saved = make(muted=False, hotkeys_supported=lambda: True)
+    keys = _keys_on_page(dialog, page)
+    assert keys, "这一页没有登记任何配置项"
+    for key in keys:
+        want = SAMPLE[key][1]
+        section, name = key
+        _change(dialog, key, want, qtbot)
+        assert dialog._flush_save(), f"{key}: 没落盘"
+        assert _same(getattr(getattr(dialog.values(), section), name), want), f"{key}: values()"
+        assert _same(read(home)[section][name], want), f"{key}: 落盘的"
+        assert _same(getattr(getattr(saved[-1][0], section), name), want), f"{key}: 应用层收到的"
+    assert saved, "一次都没保存"
+
+
+def test_search_can_find_every_setting_by_its_config_key(make):
+    """搜配置里的键名（timeout_sec）也找得到它那一行：登记过的每一行都在搜索的花名册上。"""
+    dialog, _home, _saved, _extras = full_dialog(make)
+    index = dialog._search_index()
+    for row, keys in dialog._key_rows:
+        units = [unit for _page, unit, _texts in index if unit is row or unit.isAncestorOf(row)]
+        assert len(units) == 1, keys
+        texts = next(texts for _page, unit, texts in index if unit is units[0])
+        for section, key in keys:
+            assert f"{section}.{key}" in texts
+
+
+# ---------------------------------------------------------------- 集成页
+def _labels(widget):
+    """``widget`` 里所有标签上的字（空串也算，顺序是界面上从上到下的顺序）。"""
+    return [label.text() for label in widget.findChildren(QLabel)]
+
+
+def _block_of(dialog, plugin_id):
+    """一条集成的那一块：它问的每一样都长在这一块里。搜索搬走的就是它。"""
+    setting = dialog._plugin_classes[plugin_id].settings[0]
+    field = dialog._plugin_fields[(plugin_id, setting.key)]
+    return next(unit for _page, unit, _texts in dialog._search_index() if unit.isAncestorOf(field))
+
+
+def test_the_integrations_page_shows_what_came_with_the_program_and_what_it_asks(make):
+    """随程序带来的每条集成一块：名字、一句话、它能碰你什么、开关；下面是它问你的那几样，
+    你上回答过的摆在格子里，没答过的就是它声明的默认值。"""
+    config = config_from_dict(
+        {"plugins": {"enabled": ["sample"], "settings": {"sample": {"city": "北京"}}}}, env={}
+    )
+    dialog, _home, _saved = make(config=config)
+    page = dialog._pages[PLUGINS]
+    assert [label.text() for label in page.findChildren(QLabel, "hint")][:1] == [
+        i18n.tr("plugins_what")
+    ]
+    head = dialog._plugin_touch["sample"].parentWidget()
+    assert _labels(head) == [
+        "样例",
+        "拿一座城市做例子。",
+        i18n.tr("plug_perm_files"),
+        "",  # 关着的（或者没什么可说的）不出「现在怎么样」
+    ]
+    switch = dialog._plugin_switches["sample"]
+    assert head.isAncestorOf(switch) and switch.isChecked() is True
+    fields = dialog._plugin_fields
+    assert set(fields) == {("sample", "city"), ("sample", "unit")}
+    assert (fields[("sample", "city")].value(), fields[("sample", "unit")].value()) == ("北京", "c")
+    words = _labels(page)
+    assert "城市" in words and "怎么写温度" in words and "摄氏还是华氏。" in words
+    combo = fields[("sample", "unit")]._combo
+    assert [combo.itemText(i) for i in range(combo.count())] == ["摄氏", "华氏"]
+    assert [combo.itemData(i) for i in range(combo.count())] == ["c", "f"]
+    assert i18n.tr("plug_perm_location") not in words  # 它没要的权限不写
+
+
+def test_without_a_host_the_integrations_page_is_just_an_explanation(make):
+    """没给宿主（或者这个版本一条集成都没带）：一页只有说明，那两项配置由说明行代管，
+    对账和搜索才找得到它们。"""
+    dialog, _home, _saved = make(integrations=None)
+    page = dialog._pages[PLUGINS]
+    assert (dialog._plugin_switches, dialog._plugin_fields) == ({}, {})
+    assert [label.text() for label in page.findChildren(QLabel, "hint")] == [
+        i18n.tr("plugins_what"),
+        i18n.tr("plugins_empty"),
+    ]
+    assert _keys_on_page(dialog, PLUGINS) == [("plugins", "enabled"), ("plugins", "settings")]
+
+
+def test_a_host_with_nothing_in_it_looks_the_same_as_no_host(make):
+    dialog, _home, _saved = make(integrations=PluginHost([]))
+    assert i18n.tr("plugins_empty") in _labels(dialog._pages[PLUGINS])
+
+
+def test_switching_an_integration_on_and_answering_it_are_saved_and_applied(make):
+    """开关和你答的都照别的设置一样：改了就落盘、应用层收到的也是它。"""
+    dialog, home, saved = make()
+    dialog._plugin_switches["sample"].setChecked(True)
+    assert _settled(dialog)
+    assert read(home)["plugins"] == {"enabled": ["sample"], "settings": {}}
+    assert saved[-1][0].plugins.enabled == ("sample",)
+    _answer(dialog._plugin_fields[("sample", "city")], "北京")
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"] == {"sample": {"city": "北京", "unit": "c"}}
+    assert saved[-1][0].plugins.settings == {"sample": {"city": "北京", "unit": "c"}}
+    _answer(dialog._plugin_fields[("sample", "unit")], "f")
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"] == {"sample": {"city": "北京", "unit": "f"}}
+    dialog._plugin_switches["sample"].setChecked(False)  # 关掉只动开关：答过的留着
+    assert _settled(dialog)
+    assert read(home)["plugins"] == {
+        "enabled": [],
+        "settings": {"sample": {"city": "北京", "unit": "f"}},
+    }
+
+
+def test_typing_half_an_answer_is_not_answering_yet(make):
+    """一行字要回车或者点到别处才算改完；点走了可什么都没改，也不算。"""
+    dialog, home, _saved = make()
+    field = dialog._plugin_fields[("sample", "city")]
+    field._edit.setText("北")
+    assert not dialog._save_timer.isActive() and dialog._plugin_touched == set()
+    field._edit.setText("")
+    field._edit.editingFinished.emit()
+    assert not dialog._save_timer.isActive() and not (home / paths.CONFIG_FILE).exists()
+
+
+def test_only_the_integration_you_touched_is_replaced_as_a_whole(make):
+    """你动过它问的东西的那条集成，这一段整个换掉：去掉的一行、配置里早就不要的旧键都不留。
+    没动过的（连名单里已经没有的）原样留着。"""
+    config = config_from_dict(
+        {
+            "plugins": {
+                "enabled": ["sample"],
+                "settings": {
+                    "sample": {"city": "旧城", "unit": "f", "old_key": 1},
+                    "retired": {"city": "别的城市"},
+                },
+            }
+        },
+        env={},
+    )
+    dialog, home, _saved = make(config=config)
+    assert dialog._plugin_fields[("sample", "city")].value() == "旧城"
+    kept = {
+        "sample": {"city": "旧城", "unit": "f", "old_key": 1},
+        "retired": {"city": "别的城市"},
+    }
+    dialog.nap_max.setValue(45)  # 改的是别的设置：集成那几样一个字不动
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"] == kept
+    _answer(dialog._plugin_fields[("sample", "unit")], "c")
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"] == {
+        "sample": {"city": "旧城", "unit": "c"},
+        "retired": {"city": "别的城市"},
+    }
+
+
+def test_saving_a_setting_leaves_what_the_home_menu_just_changed_alone(make):
+    """小窝的几项在右键菜单里改。窗口开着的时候从那儿把小窝打开，再在窗口里改别的并存盘：
+    文件里小窝还开着——窗口不管的几项，存的时候一个字不碰。"""
+    dialog, home, _saved = make()
+    dialog.nap_max.setValue(45)
+    assert _settled(dialog)
+    data = read(home)
+    assert "home" not in data  # 窗口没开过小窝，也不会替它凭空写出一段
+    data["home"] = {"enabled": True, "corner": "left", "screen": "副屏"}  # 右键菜单存的
+    (home / paths.CONFIG_FILE).write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    dialog.call_interval.setValue(300)
+    assert _settled(dialog)
+    assert read(home)["home"] == {"enabled": True, "corner": "left", "screen": "副屏"}
+
+
+def test_the_page_says_how_each_integration_is_doing(make, qtbot):
+    """开着的那条写上「现在怎么样」，出错了标红；关着的不写。存了设置之后宿主才把它重起，
+    所以隔一会儿自己再看一眼。"""
+    host = _Host(Sample, sample=Status(FAILED))
+    dialog, _home, _saved = make(
+        config=config_from_dict({"plugins": {"enabled": ["sample"]}}, env={}), integrations=host
+    )
+    state = dialog._plugin_state["sample"]
+    assert state.text() == i18n.tr("plug_state_failed") and not state.isHidden()
+    assert NOTE_ERROR_CSS in state.styleSheet()
+    host.statuses["sample"] = Status(SETUP)
+    dialog.refresh_integrations()
+    assert state.text() == i18n.tr("plug_state_setup") and NOTE_ERROR_CSS not in state.styleSheet()
+    host.statuses["sample"] = Status(OFF)
+    dialog.refresh_integrations()
+    assert state.isHidden()
+
+    # 存设置：宿主这会儿才刚把它重起，先说「正在起来」，过一会儿换成它真的怎么样了
+    host.statuses["sample"] = Status(STARTING)
+    _answer(dialog._plugin_fields[("sample", "city")], "北京")
+    assert _settled(dialog)
+    assert state.text() == i18n.tr("plug_state_starting")
+    host.statuses["sample"] = Status(ACTIVE)  # 宿主那边起来了
+    qtbot.waitUntil(lambda: state.text() == i18n.tr("plug_state_active"), timeout=4000)
+
+
+def test_a_window_gone_before_it_looks_again_is_left_alone(tmp_path, qtbot, capsys):
+    """存完设置排了一次「过会儿再看一眼它怎么样」；窗口在那之前就销毁了，
+    那一眼不能再碰里面的控件。"""
+    host = _Host(Sample, sample=Status(STARTING))
+    config = config_from_dict({"plugins": {"enabled": ["sample"]}}, env={})
+    dialog = SettingsDialog(  # 不交给 qtbot：这个窗口在这儿就销毁
+        config, home=tmp_path, muted=False, on_save=lambda cfg, is_muted: None, integrations=host
+    )
+    _answer(dialog._plugin_fields[("sample", "city")], "北京")
+    assert _settled(dialog)
+    dialog.deleteLater()
+    qtbot.wait(2000)  # 窗口销毁了，排着的那一眼也到点了
+    with pytest.raises(RuntimeError):
+        dialog.close()  # 它的确没了
+    assert "RuntimeError" not in capsys.readouterr().err
+
+
+def test_a_file_is_chosen_in_a_dialog_and_several_lines_are_one_per_row(make, monkeypatch):
+    """一个文件：旁边的「选…」打开文件对话框，选了才算改了，取消不算。好几行：一行一条，
+    末尾永远留着一行空的，往里打字就多出一条，✕ 去掉一条。"""
+    chosen = [("", ""), ("/tmp/demo/todo.md", "All files (*)")]  # 第一回点了取消
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", staticmethod(lambda *args, **kw: chosen.pop(0))
+    )
+    config = config_from_dict({"plugins": {"settings": {"demo": {"repos": ["a", "b"]}}}}, env={})
+    dialog, home, _saved = make(config=config, integrations=_Host(Sample, Demo))
+    lines = dialog._plugin_fields[("demo", "repos")]
+    box = lines._lines
+    assert (lines.value(), len(box._edits)) == (["a", "b"], 3)  # 末尾那一行是空的
+    box._edits[-1].setText("c")
+    assert len(box._edits) == 4 and dialog._plugin_touched == set()  # 多出一行，可还没改完
+    box._removes[0].click()  # 去掉第一行：算改完了
+    assert (lines.value(), dialog._plugin_touched) == (["b", "c"], {"demo"})
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"] == {"demo": {"todo": "", "repos": ["b", "c"]}}
+    assert len(box._edits) == len(box._removes) == 3  # 去掉了一行，末尾那一行空的还在
+    box._edits[-1].setText("  ")  # 只有空格：不算一条，也不多出一行
+    box._removes[-1].click()  # 末尾那一行去不掉：只把字清掉
+    assert (len(box._edits), box._edits[-1].text(), lines.value()) == (3, "", ["b", "c"])
+
+    pick = dialog._plugin_fields[("demo", "todo")]
+    pick._pick.click()  # 取消：什么都不变
+    assert pick.value() == "" and len(dialog._plugin_touched) == 1
+    pick._pick.click()
+    assert pick.value() == "/tmp/demo/todo.md"
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"]["demo"]["todo"] == "/tmp/demo/todo.md"
+
+
+def test_a_folder_is_chosen_the_same_way_as_a_file(make, monkeypatch):
+    """要的是一个文件夹（一个仓库）：「选…」打开的是选文件夹的对话框，不是选文件的。
+    选了才算改了，取消不算。"""
+
+    class Repos(Sample):
+        id = "repos"
+        permissions = (PERM_FILES,)
+        settings = (Setting("repo", PATH, pick=PICK_FOLDER),)
+
+    calls = []
+
+    def choose(parent, title, start):
+        calls.append((title, start))
+        return "/tmp/repo"
+
+    monkeypatch.setattr(
+        QFileDialog,
+        "getExistingDirectory",
+        staticmethod(lambda parent, title, start: choose(parent, title, start)),
+    )
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        staticmethod(lambda *args, **kw: (_ for _ in ()).throw(AssertionError("要的是文件夹"))),
+    )
+    dialog, home, _saved = make(integrations=_Host(Sample, Repos))
+    field = dialog._plugin_fields[("repos", "repo")]
+    assert i18n.tr("plugins_pick_folder") != "plugins_pick_folder"  # 这句话两种语言都写了
+    field._pick.click()
+    assert field.value() == "/tmp/repo" and dialog._plugin_touched == {"repos"}
+    assert calls == [(i18n.tr("plugins_pick_folder"), "")]
+    field._pick.click()  # 第二回从已经选的那个文件夹看起
+    assert calls[-1] == (i18n.tr("plugins_pick_folder"), "/tmp/repo")
+    assert _settled(dialog)
+    assert read(home)["plugins"]["settings"]["repos"] == {"repo": "/tmp/repo"}
+
+
+def test_the_integrations_page_follows_the_ui_language(make):
+    from deskling.ui.integrations import permissions_line
+
+    host = _Host(Sample, Demo, sample=Status(FAILED))
+    dialog, _home, _saved = make(
+        config=config_from_dict({"plugins": {"enabled": ["sample"]}}, env={}), integrations=host
+    )
+    assert permissions_line(Demo) == "读你指定的文件 · 知道你的大致位置"
+    assert dialog._plugin_touch["demo"].text() == "读你指定的文件 · 知道你的大致位置"
+    assert dialog._plugin_state["sample"].text() == "它自己出错了，这次运行里不再起来"
+    assert dialog._plugin_fields[("sample", "unit")]._combo.itemText(1) == "华氏"
+    assert dialog._plugin_fields[("demo", "todo")]._pick.text() == "选…"
+    i18n.set_language("en")
+    try:
+        dialog._retranslate()
+        assert dialog._nav_buttons[PLUGINS].text() == "Integrations"
+        assert dialog._plugin_touch["sample"].text() == i18n.tr("plug_perm_files")
+        assert " · " in dialog._plugin_touch["demo"].text()
+        assert dialog._plugin_state["sample"].text() == i18n.tr("plug_state_failed")
+        assert dialog._plugin_fields[("sample", "unit")]._combo.itemText(1) == "Fahrenheit"
+        assert dialog._plugin_fields[("demo", "todo")]._pick.text() == "Choose…"
+        assert i18n.tr("plugins_empty") != "plugins_empty"
+    finally:
+        i18n.set_language("zh")
+
+
+def test_an_integration_that_is_switched_off_says_nothing_however_the_host_feels(make):
+    """开关关着的不写「现在怎么样」，不管宿主那边还说什么（刚关掉的那一会儿它还没收工）。"""
+    host = _Host(Sample, sample=Status(ACTIVE))
+    dialog, _home, _saved = make(integrations=host)
+    state = dialog._plugin_state["sample"]
+    assert state.isHidden()
+    switch = dialog._plugin_switches["sample"]
+    switch.blockSignals(True)  # 只看它说的话，不排保存
+    switch.setChecked(True)
+    switch.blockSignals(False)
+    dialog.refresh_integrations()
+    assert not state.isHidden() and state.text() == i18n.tr("plug_state_active")
+    switch.blockSignals(True)
+    switch.setChecked(False)
+    switch.blockSignals(False)
+    dialog.refresh_integrations()
+    assert state.isHidden()
+
+
+def test_search_finds_an_integration_by_its_name_its_key_or_what_it_asks(make):
+    """搜它的名字、搜配置里的键名、搜它问你的那样东西，都能把那一块搬到结果里；清空就回去。"""
+    dialog, _home, _saved = make()
+    page = dialog._pages[PLUGINS]
+    block = _block_of(dialog, "sample")
+
+    def moved():
+        return [unit for home_page, unit, _at in dialog._moved if home_page is page]
+
+    dialog._search.setText("样例")
+    assert moved() == [block]
+    dialog._search.setText("plugins.settings")
+    note = next(  # 说明行代管着这一项
+        row
+        for row, keys in dialog._key_rows
+        if ("plugins", "settings") in keys and row is not block and not block.isAncestorOf(row)
+    )
+    assert set(map(id, moved())) == {id(note), id(block)}
+    dialog._search.setText("城市")
+    assert moved() == [block]
+    dialog._search.clear()
+    assert dialog._moved == [] and page.isAncestorOf(block)
+
+
+@pytest.mark.parametrize("size", ["s", "m", "l"])
+def test_a_page_full_of_integrations_renders_and_scrolls_to_its_last_row(make, monkeypatch, size):
+    """一页排满集成：三档字号下都画得出来、窗口不超出屏幕；放不下的在页里滚，
+    滚到底最后一样东西整个看得见。"""
+    from deskling.ui import settings as settings_module
+
+    classes = tuple(type(f"Plug{n}", (Demo,), {"id": f"plug{n}"}) for n in range(6))
+    for cls in classes:  # 每一条自己的话
+        monkeypatch.setitem(i18n._catalogs["zh"], f"plug_name_{cls.id}", cls.id)
+        monkeypatch.setitem(i18n._catalogs["zh"], f"plug_what_{cls.id}", "问一个文件和好几行。")
+        for setting in cls.settings:
+            monkeypatch.setitem(i18n._catalogs["zh"], f"plug_set_{cls.id}_{setting.key}", "待办")
+            monkeypatch.setitem(
+                i18n._catalogs["zh"], f"plug_set_{cls.id}_{setting.key}_why", "一样东西。"
+            )
+    monkeypatch.setattr(settings_module.platform, "reduce_motion_enabled", lambda: True)
+    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 420)
+    fonts.set_text_size(size)
+    dialog, _home, _saved = make(integrations=_Host(*classes))
+    dialog._content.setCurrentIndex(PLUGINS)
+    dialog.show()
+    _settle_layout()
+    assert not dialog.grab().isNull() and dialog.height() <= dialog._screen_cap()
+    scroll = dialog._content.widget(PLUGINS)
+    assert scroll.verticalScrollBar().maximum() > 0, "六条集成在这一档字号下放不下才测得到滚"
+    bottom = _bottom_row(dialog._pages[PLUGINS])
+    assert not _fully_shown(bottom)
+    scroll.ensureWidgetVisible(bottom)
+    _settle_layout()
+    assert _fully_shown(bottom)
+    last = dialog._plugin_fields[("plug5", "repos")]  # 它问的最后一样
+    scroll.ensureWidgetVisible(last)
+    _settle_layout()
+    assert _fully_shown(last)
+
+
+def test_on_a_laptop_screen_two_integrations_fit_at_the_default_size(make, monkeypatch):
+    """13 寸那种屏幕、默认字号：带两条集成的集成页不用滚，一屏看得见。"""
+    from deskling.ui import settings as settings_module
+
+    monkeypatch.setattr(settings_module.platform, "reduce_motion_enabled", lambda: True)
+    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 704)
+    dialog, _home, _saved = make(integrations=_Host(Sample, Demo))
+    dialog.show()
+    dialog._content.setCurrentIndex(PLUGINS)
+    _settle_layout()
+    assert dialog._content.widget(PLUGINS).verticalScrollBar().maximum() == 0
+    # 它问的那几行和别的页对齐：单行框的右缘挨着「选…」按钮，不撑破内容区
+    page = dialog._pages[PLUGINS]
+    field = dialog._plugin_fields[("demo", "todo")]
+    assert field._edit.width() == FIELD_WIDTH - BUTTON_WIDTH - 6
+    assert field.mapTo(page, QPoint(field.width(), 0)).x() <= page.width()
+
+
+# ---------------------------------------------------------------- AI 页：总开关
+def test_the_ai_master_switch_greys_out_the_model_rows_and_is_saved(make, clean_env):
+    """总开关关了：模型、Key 这些行整行淡下去，落盘，应用层收到的也是「关」。"""
+    dialog, home, saved = make(muted=False)
+    assert dialog.ai_enabled.isChecked()
+    assert dialog.provider.isEnabled() and dialog.api_key.isEnabled()
+    dialog.ai_enabled.setChecked(False)
+    assert _settled(dialog)
+    assert read(home)["ai"]["enabled"] is False
+    assert saved[0][0].ai.enabled is False and saved[0][0].ai.configured is False
+    for row in dialog._ai_rows:
+        assert row.isEnabled() is False
+    assert dialog.test_btn.isEnabled(), "「测试连接」是主人亲手点的一下，不跟着淡"
+    dialog.ai_enabled.setChecked(True)
+    assert _settled(dialog)
+    assert dialog.provider.isEnabled() and read(home)["ai"]["enabled"] is True
+
+
+def test_a_window_opened_with_ai_off_starts_greyed(make):
+    config = config_from_dict({"ai": {"api_key": KEY, "model": "m0", "enabled": False}}, env={})
+    dialog, _home, _saved = make(config=config, muted=False)
+    assert dialog.ai_enabled.isChecked() is False
+    assert not dialog.api_key.isEnabled() and dialog.test_btn.isEnabled()
+
+
+def test_connection_can_still_be_tested_while_the_master_switch_is_off(
+    make, qtbot, monkeypatch, clean_env
+):
+    """总开关关着也能「测试连接」：那是主人亲手点的一下，只看 Key 像不像真的。"""
+    opener, requests = _offline(lambda request: _says("喵"))
+    _test_with(monkeypatch, opener)
+    config = config_from_dict({"ai": {"api_key": KEY, "model": "m0", "enabled": False}}, env={})
+    dialog, _home, _saved = make(config=config, muted=False)
+    dialog._test_connection()
+    qtbot.waitUntil(lambda: "连上了" in dialog.ping_status.text(), timeout=5000)
+    assert len(requests) == 1 and "API Key" not in dialog.ping_status.text()
+
+
+# ---------------------------------------------------------------- 高级页：对话的高级选项
+def test_how_long_to_wait_shows_what_is_saved_and_saves_what_is_typed(make, clean_env):
+    config = config_from_dict({"ai": {"api_key": KEY, "model": "m0", "timeout_sec": 77}}, env={})
+    dialog, home, saved = make(config=config, muted=False)
+    assert dialog.timeout.value() == 77
+    assert (dialog.timeout.minimum(), dialog.timeout.maximum()) == (3, 120), (
+        "范围和读配置时认的一样"
+    )
+    dialog.timeout.setValue(45)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["timeout_sec"] == 45.0 and saved[0][0].ai.timeout_sec == 45.0
+
+
+def test_the_reply_budget_is_automatic_until_the_switch_goes_off(make, clean_env):
+    """「自动」开着：数字框灰着，文件里 max_tokens 是 null（读配置时不写和 null 是一个意思）。
+    关了才用框里的数。"""
+    dialog, home, saved = make(muted=False)
+    assert dialog.max_tokens_auto.isChecked() and dialog.max_tokens.isEnabled() is False
+    assert (dialog.max_tokens.minimum(), dialog.max_tokens.maximum()) == (64, 8192)
+    dialog.timeout.setValue(45)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["max_tokens"] is None and saved[0][0].ai.max_tokens is None
+    dialog.max_tokens_auto.setChecked(False)
+    assert dialog.max_tokens.isEnabled()
+    dialog.max_tokens.setValue(512)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["max_tokens"] == 512 and saved[-1][0].ai.max_tokens == 512
+    dialog.max_tokens_auto.setChecked(True)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["max_tokens"] is None and saved[-1][0].ai.max_tokens is None
+    # 给不出范围外的数：1 到 63 写进去也会被读配置时改成 64，不如在框里就给不出
+    dialog.max_tokens_auto.setChecked(False)
+    for typed, shown in ((1, 64), (99999, 8192)):
+        dialog.max_tokens.setValue(typed)
+        assert dialog.max_tokens.value() == shown
+    # 文件里已经填了数的：一打开就是「自动」关着，框里摆的就是那个数
+    config = config_from_dict({"ai": {"api_key": KEY, "model": "m0", "max_tokens": 2048}}, env={})
+    dialog, _home, _saved = make(config=config, muted=False)
+    assert dialog.max_tokens_auto.isChecked() is False and dialog.max_tokens.value() == 2048
+    assert dialog.max_tokens.isEnabled()
+
+
+def test_extra_request_fields_are_written_only_once_edited(make, clean_env):
+    """「请求的额外字段」没动过：文件里不写这一项，读的时候按服务商自动带。
+    动过了才写，而且整个换掉：框里是什么文件里就是什么。"""
+    dialog, home, saved = make(muted=False)
+    assert dialog.extra_body.text() == '{"thinking":{"type":"disabled"}}', (
+        "摆的就是现在认下来的那份"
+    )
+    assert dialog.values().ai.extra_body == {"thinking": {"type": "disabled"}}
+    dialog.timeout.setValue(45)
+    assert dialog._flush_save()
+    assert "extra_body" not in read(home)["ai"], "没动过就不写"
+    dialog.extra_body.setText('{"thinking": {"type": "enabled"}}')
+    dialog.extra_body.editingFinished.emit()
+    assert dialog._flush_save()
+    assert read(home)["ai"]["extra_body"] == {"thinking": {"type": "enabled"}}
+    assert saved[-1][0].ai.extra_body == {"thinking": {"type": "enabled"}}
+    dialog.extra_body.setText('{"top_k": 5}')
+    dialog.extra_body.editingFinished.emit()
+    assert dialog._flush_save()
+    assert read(home)["ai"]["extra_body"] == {"top_k": 5}, "整个换掉：旧字段不留在文件里"
+    dialog.extra_body.clear()  # 清空就是「什么都不额外带」
+    dialog.extra_body.editingFinished.emit()
+    assert dialog._flush_save()
+    assert read(home)["ai"]["extra_body"] == {} and saved[-1][0].ai.extra_body == {}
+    assert config_from_dict(read(home), env={}).ai.extra_body == {}
+
+
+def test_file_saved_extra_fields_are_shown_and_kept_as_they_are(make, clean_env):
+    """文件里自己写过额外字段的：框里摆的就是那一份，没动过就一直留着，换了服务商也照它来。"""
+    stored = {"ai": {"api_key": KEY, "model": "m0", "extra_body": {"x": 1}}}
+    dialog, home, _saved = make(config=config_from_dict(stored, env={}), muted=False)
+    _written_config(home, stored)
+    assert dialog.extra_body.text() == '{"x":1}' and dialog.values().ai.extra_body == {"x": 1}
+    dialog.provider.setCurrentIndex(dialog.provider.findData("ollama"))
+    assert dialog.values().ai.extra_body == {"x": 1}
+    dialog.timeout.setValue(45)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["extra_body"] == {"x": 1}, "没动过，原样留着"
+    assert read(home)["ai"]["provider"] == "ollama"
+
+    # 文件里写了空对象（智谱：什么都别额外带）也是「自己写的」，和自动带的那份分得开
+    empty = {"ai": {"api_key": KEY, "model": "m0", "extra_body": {}}}
+    cleared, _home, _saved = make(config=config_from_dict(empty, env={}), muted=False)
+    assert cleared.extra_body.text() == "" and cleared.values().ai.extra_body == {}
+
+    # 没另写过、在窗口里换了服务商：跟着新服务商走，和读文件是同一个规矩
+    plain = {"ai": {"api_key": KEY, "model": "m0"}}
+    switched, _home, _saved = make(config=config_from_dict(plain, env={}), muted=False)
+    assert switched.values().ai.extra_body == {"thinking": {"type": "disabled"}}
+    switched.provider.setCurrentIndex(switched.provider.findData("ollama"))
+    assert switched.values().ai.extra_body == {}
+    # 文件里自己写的那一份：换了服务商，框里摆的还是它
+    assert dialog.extra_body.text() == '{"x":1}'
+
+
+def test_the_extra_fields_box_follows_the_address_until_it_is_edited(make, clean_env):
+    """没动过「请求的额外字段」：换了服务商，框里摆的也跟着换成那一家自动带的。
+    不然从智谱换到别家，框里还留着智谱那一份，看上去像还在带着，其实早就不带了。
+    动过之后就是自己写的，不跟着变。"""
+    dialog, home, _saved = make(muted=False)
+    assert dialog.extra_body.text() == '{"thinking":{"type":"disabled"}}'
+    dialog.provider.setCurrentIndex(dialog.provider.findData("deepseek"))
+    assert dialog.extra_body.text() == "", "别家不自动带任何字段，框是空的"
+    dialog.provider.setCurrentIndex(dialog.provider.findData("zhipu"))
+    assert dialog.extra_body.text() == '{"thinking":{"type":"disabled"}}'
+    assert dialog._flush_save() and "extra_body" not in read(home)["ai"], "只是摆出来看看"
+    assert dialog._extra_body_edited is False
+
+    # 手改地址、清空地址也算：清空了沿用原来那一家
+    dialog.api_base.setText(OLLAMA_URL)
+    assert dialog.extra_body.text() == ""
+    dialog.api_base.clear()
+    assert dialog.extra_body.text() == '{"thinking":{"type":"disabled"}}'
+
+    # 动过了：换服务商也不跟着变
+    dialog.extra_body.setText('{"top_k": 5}')
+    dialog.extra_body.editingFinished.emit()
+    assert dialog._flush_save() and read(home)["ai"]["extra_body"] == {"top_k": 5}
+    dialog.provider.setCurrentIndex(dialog.provider.findData("ollama"))
+    assert dialog.extra_body.text() == '{"top_k": 5}', "自己敲的那几个字原样留着"
+    assert dialog.values().ai.extra_body == {"top_k": 5}
+
+
+def test_an_extra_field_that_is_not_a_json_object_only_shows_a_red_note(make, clean_env):
+    dialog, home, saved = make(muted=False)
+    stored = {"ai": {"api_key": KEY, "model": "m0"}}
+    _written_config(home, stored)
+    assert dialog._extra_body_note.isHidden()
+    for bad in ("不是 JSON", "[1, 2]", '"就是一句话"', "3"):
+        dialog.extra_body.setText(bad)
+        dialog.extra_body.editingFinished.emit()
+        assert not dialog._extra_body_note.isHidden(), bad
+        assert dialog._extra_body_note.text() == i18n.tr("set_extra_body_bad")
+    assert dialog._flush_save() and read(home) == stored, "写坏了不落盘"
+    dialog.extra_body.setText('{"good": true}')
+    dialog.extra_body.editingFinished.emit()
+    assert dialog._extra_body_note.isHidden()
+    dialog.extra_body.setText("又坏了")
+    dialog.extra_body.editingFinished.emit()
+    assert not dialog._extra_body_note.isHidden()
+    dialog.timeout.setValue(45)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["extra_body"] == {"good": True}, "上一次合法的内容留着"
+    assert dialog.values().ai.extra_body == {"good": True}
+
+
+# ---------------------------------------------------------------- 配置带得走：导出
+def _save_as(monkeypatch, path):
+    """「导出配置」的文件对话框：不弹窗，就说存到 ``path``。返回它被问到的话。"""
+    from deskling.ui import settings as settings_module
+
+    asked = []
+
+    def fake(parent, title, start, name_filter, selected_filter="", options=None):
+        asked.append((title, Path(start).name, options))
+        return str(path), ""
+
+    monkeypatch.setattr(settings_module.QFileDialog, "getSaveFileName", staticmethod(fake))
+    return asked
+
+
+def _open_as(monkeypatch, path):
+    """「导入配置」的文件对话框：不弹窗，就说选的是 ``path``。"""
+    from deskling.ui import settings as settings_module
+
+    asked = []
+
+    def fake(parent, title, start, name_filter):
+        asked.append((title, start))
+        return str(path), ""
+
+    monkeypatch.setattr(settings_module.QFileDialog, "getOpenFileName", staticmethod(fake))
+    return asked
+
+
+def test_export_masks_the_key_unless_the_owner_asks_for_plain_text(
+    make, monkeypatch, tmp_path, clean_env
+):
+    """导出的文件里 Key 默认打码：三颗按钮里回车落在「打码」上，Esc 是不导了。"""
+    from deskling.ui import settings as settings_module
+
+    _confirm_boxes(monkeypatch)
+    target = tmp_path / "exports" / "deskling-config.json"
+    dialog, home, _saved = make()
+    dialog.model.setText("typed-model")
+    dialog.model.editingFinished.emit()  # 还在防抖里没落盘
+    asked = _save_as(monkeypatch, target)
+    FakeMessageBox.pick = 1  # 三颗按钮：带上明文、打码、取消
+    dialog.export_btn.click()
+    (box,) = FakeMessageBox.made
+    assert box.title == "导出的文件里 Key 怎么写"
+    assert [text for text, _role in box.added] == ["带上 Key 明文", "导出，Key 打码", "取消"]
+    assert box.default == "导出，Key 打码" and box.escape == "取消"
+    text = target.read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert data["ai"]["api_key"] == "***" and KEY not in text
+    assert data["ai"]["model"] == "typed-model", "防抖里还没落盘的先落盘再导出"
+    assert read(home)["ai"]["model"] == "typed-model"
+    assert asked == [
+        (
+            "导出配置",
+            "deskling-config.json",
+            settings_module.QFileDialog.Option.DontConfirmOverwrite,
+        )
+    ]
+    assert dialog._status.text() == "配置导出了：deskling-config.json"
+
+    plain = tmp_path / "exports" / "plain.json"
+    _save_as(monkeypatch, plain)
+    FakeMessageBox.pick = 0  # 主人自己选了「带上 Key 明文」
+    dialog.export_btn.click()
+    assert json.loads(plain.read_text(encoding="utf-8"))["ai"]["api_key"] == KEY
+
+    neither = tmp_path / "exports" / "neither.json"
+    _save_as(monkeypatch, neither)
+    FakeMessageBox.pick = 2
+    dialog.export_btn.click()
+    assert not neither.exists(), "选了取消就什么都不写"
+    assert "neither" not in dialog._status.text()
+
+
+def test_export_does_not_ask_about_the_key_when_there_is_none(
+    make, monkeypatch, tmp_path, clean_env
+):
+    _confirm_boxes(monkeypatch)
+    target = tmp_path / "deskling-config.json"
+    dialog, _home, _saved = make(config=config_from_dict({"ai": {"model": "m0"}}, env={}))
+    _save_as(monkeypatch, target)
+    dialog.export_btn.click()
+    assert FakeMessageBox.made == []
+    assert json.loads(target.read_text(encoding="utf-8"))["ai"].get("api_key", "") == ""
+
+
+def test_export_asks_before_covering_an_existing_file(make, monkeypatch, tmp_path, clean_env):
+    _confirm_boxes(monkeypatch)
+    target = tmp_path / "deskling-config.json"
+    target.write_text("旧的内容", encoding="utf-8")
+    dialog, _home, _saved = make(config=config_from_dict({}, env={}))  # 没有真 Key：只问盖不盖
+    _save_as(monkeypatch, target)
+    dialog.export_btn.click()
+    (box,) = FakeMessageBox.made
+    assert (box.title, box.text) == (
+        "已经有这个文件了",
+        "「deskling-config.json」已经在了。盖掉它吗？",
+    )
+    assert [text for text, _role in box.added] == ["取消", "盖掉"]
+    assert box.default == "取消" and box.escape == "取消"
+    assert target.read_text(encoding="utf-8") == "旧的内容"
+    FakeMessageBox.pick = "confirm"
+    dialog.export_btn.click()
+    assert "旧的内容" not in target.read_text(encoding="utf-8")
+    assert json.loads(target.read_text(encoding="utf-8"))["pomodoro"]["work_min"] == 25
+
+
+def test_export_adds_the_extension_and_says_so_when_it_cannot_write(
+    make, monkeypatch, tmp_path, clean_env
+):
+    from deskling.ui import settings as settings_module
+
+    _confirm_boxes(monkeypatch)
+    target = tmp_path / "没有扩展名"
+    dialog, _home, _saved = make(config=config_from_dict({}, env={}))
+    _save_as(monkeypatch, target)
+    dialog.export_btn.click()
+    assert target.with_name("没有扩展名.json").is_file()
+    assert dialog._status.text() == "配置导出了：没有扩展名.json"
+
+    broken = {"on": True}
+    real_write = settings_module.write_export
+
+    def write(path, text):
+        if broken["on"]:
+            raise OSError("磁盘满了")
+        real_write(path, text)
+
+    monkeypatch.setattr(settings_module, "write_export", write)
+    elsewhere = tmp_path / "别的盘" / "deskling-config.json"
+    _save_as(monkeypatch, elsewhere)
+    dialog.export_btn.click()
+    assert dialog._status.text() == "配置没能导出：磁盘满了"
+    assert not elsewhere.exists(), "写不进去不留下一半的文件"
+    broken["on"] = False
+    dialog.export_btn.click()
+    assert elsewhere.is_file() and dialog._status.text() == "配置导出了：deskling-config.json"
+
+
+# ---------------------------------------------------------------- 配置带得走：导入
+def test_import_overlays_the_config_and_rebuilds_every_page(make, monkeypatch, tmp_path, clean_env):
+    """导入是盖上去的：文件里写了的项换成文件里的，没写的、注释都原样留着；
+    每一页按新的配置原地重建，还停在原来那一页。"""
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    dialog, home, saved = make(muted=False)
+    _written_config(
+        home, {"_说明": "留着我", "ai": {"api_key": KEY, "model": "m0"}, "sound": {"volume": 0.9}}
+    )
+    old_pages = list(dialog._pages)
+    dialog._content.setCurrentIndex(RHYTHM)
+    _incoming(
+        tmp_path,
+        {
+            "sound": {"volume": 0.2},
+            "behavior": {"hourly_line_budget": 6},
+            "_备注": "导入文件里的注释不跟过来",
+        },
+    )
+    asked = _open_as(monkeypatch, tmp_path / "incoming.json")
+    dialog.import_btn.click()
+    (confirm,) = FakeMessageBox.made
+    assert (confirm.title, [text for text, _role in confirm.added]) == (
+        "导入这份配置？",
+        ["取消", "导入"],
+    )
+    assert confirm.text == "文件里写了的项会换成文件里的，没写的保持现在的样子。"
+    assert asked == [("导入配置", str(Path.home()))]
+    assert read(home) == {
+        "_说明": "留着我",
+        "ai": {"api_key": KEY, "model": "m0"},
+        "sound": {"volume": 0.2},
+        "behavior": {"hourly_line_budget": 6},
+    }
+    assert (saved[0][0].sound.volume, saved[0][0].behavior.hourly_line_budget) == (0.2, 6)
+    assert len(saved) == 1, "应用一次"
+    assert dialog.volume.value() == 20
+    assert dialog.api_key.text() == KEY, "文件里没写 Key：还是这边的"
+    assert dialog._content.currentIndex() == RHYTHM and dialog._content.count() == 10
+    assert all(new is not old for new, old in zip(dialog._pages, old_pages))
+    for page_no in range(10):
+        assert dialog._content.widget(page_no).page is dialog._pages[page_no]
+    assert dialog._status.text() == "配置导入了"
+
+    dialog.nap_max.setValue(45)  # 导入之后接着改：导入进来的值不会被冲回去
+    assert dialog._flush_save()
+    after = read(home)
+    assert after["sound"] == {"volume": 0.2} and after["behavior"]["hourly_line_budget"] == 6
+    assert after["sleep"]["auto_max"] == 45
+    assert saved[-1][0].sound.volume == 0.2
+    dialog._search.setText("音量")  # 重建过的窗口照样搜
+    assert any(unit.isAncestorOf(dialog.volume) for _page, unit, _at in dialog._moved)
+    dialog._search.clear()
+    assert dialog._moved == []
+
+
+def test_a_masked_export_travels_to_another_computer_without_the_key(
+    make, monkeypatch, tmp_path, qtbot, clean_env
+):
+    """换电脑：这台导出（Key 打码），那台导入。那台自己的 Key 原样留着，别的设置都跟过去。"""
+    _confirm_boxes(monkeypatch)
+    here, _home, _saved = make(muted=False)
+    here.timeout.setValue(45)
+    here.extra_body.setText('{"x": 1}')
+    here.extra_body.editingFinished.emit()
+    target = tmp_path / "deskling-config.json"
+    _save_as(monkeypatch, target)
+    FakeMessageBox.pick = 1
+    here.export_btn.click()
+    assert KEY not in target.read_text(encoding="utf-8")
+
+    other_key = "sk-second-computer-0987654321abcdef"  # 假 Key：扫描放行的是后面这截 abcdef
+    other_home = tmp_path / "另一台电脑"
+    other_home.mkdir()
+    got = []
+    there = SettingsDialog(
+        config_from_dict({"ai": {"api_key": other_key, "model": "their-model"}}, env={}),
+        home=other_home,
+        muted=False,
+        on_save=lambda cfg, muted: got.append(cfg),
+    )
+    qtbot.addWidget(there)
+    _written_config(other_home, {"ai": {"api_key": other_key, "model": "their-model"}})
+    FakeMessageBox.pick = "confirm"
+    _open_as(monkeypatch, target)
+    there.import_btn.click()
+    imported = read(other_home)["ai"]
+    assert imported["api_key"] == other_key, "那台自己的 Key 留着"
+    assert imported["model"] == "m0" and imported["timeout_sec"] == 45.0
+    assert imported["extra_body"] == {"x": 1}
+    assert there.api_key.text() == other_key and there.timeout.value() == 45
+    assert got[-1].ai.api_key == other_key and got[-1].ai.timeout_sec == 45.0
+    box = FakeMessageBox.made[-1]
+    assert (box.title, box.text) == (
+        "导入了，有几句要说的",
+        "文件里的 Key 是打码的或者是空的，你这边的 Key 原样留着。",
+    )
+
+
+@pytest.mark.parametrize(
+    "data, words",
+    [
+        ("", "这个文件是空的"),
+        ("   \n", "这个文件是空的"),
+        ("这不是 JSON", "不是合法的 JSON"),
+        ('{\n  "ai": {\n    "model": "x",\n  }\n}\n', "第 4 行"),
+        ("[1, 2, 3]", "最外层"),
+    ],
+)
+def test_a_broken_file_is_refused_in_plain_words(
+    make, monkeypatch, tmp_path, clean_env, data, words
+):
+    """坏文件导入不了，但要说人话：哪一种坏说哪一种，JSON 写坏的报到第几行。
+    配置文件一个字不动，窗口照常能用。"""
+    _confirm_boxes(monkeypatch)
+    dialog, home, saved = make(muted=False)
+    before = _written_config(home, {"ai": {"api_key": KEY, "model": "m0"}})
+    _open_as(monkeypatch, _incoming(tmp_path, data))
+    dialog.import_btn.click()
+    (box,) = FakeMessageBox.made
+    assert box.title == "这份文件导入不了" and words in box.text
+    assert box.icon == QMessageBox.Icon.Warning
+    assert [text for text, _role in box.added] == ["知道了"]
+    assert box.default == "知道了"
+    assert (home / paths.CONFIG_FILE).read_text(encoding="utf-8") == before
+    assert saved == []
+    dialog.nap_chance.setValue(30)
+    assert dialog._flush_save(), "窗口还活着，照常能用"
+
+
+def test_a_file_that_cannot_be_read_or_is_too_big_is_refused_too(
+    make, monkeypatch, tmp_path, clean_env
+):
+    _confirm_boxes(monkeypatch)
+    dialog, _home, _saved = make(muted=False)
+    _open_as(monkeypatch, tmp_path)  # 选了个文件夹
+    dialog.import_btn.click()
+    assert "读不出来" in FakeMessageBox.made[-1].text
+    big = tmp_path / "big.json"
+    big.write_text(json.dumps({"pad": "x" * IMPORT_MAX_BYTES}), encoding="utf-8")
+    _open_as(monkeypatch, big)
+    dialog.import_btn.click()
+    assert "太大" in FakeMessageBox.made[-1].text
+    assert len(FakeMessageBox.made) == 2, "连确认框都没弹：根本到不了那一步"
+
+
+def test_import_reports_unknown_keys_and_corrected_values(make, monkeypatch, tmp_path, clean_env):
+    """不认识的键不导进来，写得不对的值按能用的来，两样都告诉人；程序照常起得来。"""
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    dialog, home, saved = make(muted=False)
+    _written_config(home, {"ai": {"api_key": KEY, "model": "m0"}})
+    _incoming(
+        tmp_path,
+        {
+            "sound": {"volume": 5},
+            "behavior": {"nap_chance": "乱写"},
+            "what": {"ever": 1},
+            "ai": {"totally_new": True, "model": "from-file"},
+        },
+    )
+    _open_as(monkeypatch, tmp_path / "incoming.json")
+    dialog.import_btn.click()
+    assert read(home) == {
+        "ai": {"api_key": KEY, "model": "from-file"},
+        "sound": {"volume": 1.0},
+        "behavior": {"nap_chance": 0.2},
+    }
+    assert (saved[0][0].sound.volume, saved[0][0].behavior.nap_chance) == (1.0, 0.2)
+    assert dialog.volume.value() == 100 and dialog.nap_chance.value() == 20
+    box = FakeMessageBox.made[-1]
+    assert box.title == "导入了，有几句要说的"
+    assert box.text.splitlines() == [
+        "这些键程序不认识，没有导进来：what, ai.totally_new",
+        "这些值超出了范围或者写得不对，按能用的值来了：behavior.nap_chance, sound.volume",
+    ]
+
+
+def test_long_lists_of_keys_only_say_how_many_are_left(make, monkeypatch, tmp_path, clean_env):
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    dialog, _home, _saved = make(muted=False)
+    _incoming(tmp_path, {"sound": {"volume": 0.3}, "ai": {f"new_key_{n}": n for n in range(10)}})
+    _open_as(monkeypatch, tmp_path / "incoming.json")
+    dialog.import_btn.click()
+    text = FakeMessageBox.made[-1].text
+    assert text.startswith("这些键程序不认识，没有导进来：ai.new_key_0, ai.new_key_1, ")
+    assert text.endswith("ai.new_key_7，还有 2 项")
+    nine = [f"a.{n}" for n in range(9)]
+    assert SettingsDialog._listed(nine).endswith("a.7，还有 1 项")
+    assert SettingsDialog._listed(nine[:8]) == ", ".join(nine[:8])
+
+
+def test_a_file_with_nothing_the_app_knows_changes_nothing(make, monkeypatch, tmp_path, clean_env):
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    dialog, home, saved = make(muted=False)
+    old_pages = list(dialog._pages)
+    _open_as(monkeypatch, _incoming(tmp_path, "{}"))
+    dialog.import_btn.click()
+    (box,) = FakeMessageBox.made
+    assert (box.title, box.text) == ("没有要改的", "这份文件里没有程序认识的设置，什么都没动。")
+    assert not (home / paths.CONFIG_FILE).exists() and saved == []
+    assert dialog._pages == old_pages
+    _open_as(monkeypatch, _incoming(tmp_path, '{"what": 1}'))
+    dialog.import_btn.click()
+    assert FakeMessageBox.made[-1].text == "这些键程序不认识，没有导进来：what"
+
+
+def test_importing_asks_first_and_cancel_leaves_everything_alone(
+    make, monkeypatch, tmp_path, clean_env
+):
+    _confirm_boxes(monkeypatch)
+    dialog, home, saved = make(muted=False)
+    before = _written_config(home, {"ai": {"api_key": KEY, "model": "m0"}})
+    old_pages = list(dialog._pages)
+    _open_as(monkeypatch, _incoming(tmp_path, {"sound": {"volume": 0.2}}))
+    dialog.import_btn.click()
+    (box,) = FakeMessageBox.made
+    assert box.default == "取消" and box.escape == "取消"
+    assert (home / paths.CONFIG_FILE).read_text(encoding="utf-8") == before
+    assert saved == [] and dialog._pages == old_pages and dialog.volume.value() == 100
+
+
+def test_import_says_so_when_the_config_file_cannot_be_written(
+    make, monkeypatch, tmp_path, clean_env
+):
+    from deskling.ui import settings as settings_module
+
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    monkeypatch.setattr(settings_module, "apply_import", lambda path, plan: False)
+    dialog, home, saved = make(muted=False)
+    _open_as(monkeypatch, _incoming(tmp_path, {"sound": {"volume": 0.2}}))
+    dialog.import_btn.click()
+    box = FakeMessageBox.made[-1]
+    assert (box.title, box.text) == (
+        "这份文件导入不了",
+        "配置文件写不进去。看看主目录是不是只读的。",
+    )
+    assert box.icon == QMessageBox.Icon.Warning
+    assert saved == [] and not (home / paths.CONFIG_FILE).exists()
+
+
+def test_when_the_app_cannot_apply_an_import_the_window_shows_what_was_imported(
+    make, monkeypatch, tmp_path, clean_env
+):
+    """应用层出错：文件已经导进去了，窗口照导进来的重建，状态条里照实说一句。"""
+
+    def boom(cfg, muted):
+        raise RuntimeError("应用层出错了")
+
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    dialog, home, _saved = make(muted=False, on_save=boom)
+    _open_as(monkeypatch, _incoming(tmp_path, {"sound": {"volume": 0.2}}))
+    dialog.import_btn.click()
+    assert read(home)["sound"] == {"volume": 0.2} and dialog.volume.value() == 20
+    assert dialog._status.text() == "设置已经保存，但没能立刻生效。重启之后会按新设置来。"
+
+
+def test_an_imported_language_is_applied_by_the_app_and_the_window_follows(
+    make, monkeypatch, tmp_path, clean_env
+):
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+
+    def on_save(cfg, muted):  # 学应用层：保存回调里把全局语言换过去
+        i18n.set_language(cfg.ui.language)
+
+    dialog, home, _saved = make(muted=False, on_save=on_save)
+    _open_as(monkeypatch, _incoming(tmp_path, {"ui": {"language": "en"}}))
+    try:
+        dialog.import_btn.click()
+        assert [btn.text() for btn in dialog._nav_buttons][0] == "General"
+        assert dialog.windowTitle() == "Settings · Deskling"
+        assert dialog._search.placeholderText() == "Search settings"
+        assert dialog.language.currentData() == "en" and read(home)["ui"] == {"language": "en"}
+    finally:
+        i18n.set_language("zh")
+
+
+def test_an_imported_text_size_rebuilds_the_window_at_the_new_size(
+    make, monkeypatch, tmp_path, clean_env
+):
+    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 704)
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+
+    def on_save(cfg, muted):  # 学应用层
+        fonts.set_text_size(cfg.ui.text_size)
+
+    dialog, home, _saved = make(muted=False, on_save=on_save)
+    dialog.show()
+    _open_as(monkeypatch, _incoming(tmp_path, {"ui": {"text_size": "l"}}))
+    dialog.import_btn.click()
+    assert dialog.text_size.currentData() == "l"
+    assert fonts.text_factor() == fonts.TEXT_SCALES["l"]
+    for index in range(10):
+        dialog._content.setCurrentIndex(index)
+        _settle_layout()
+        assert dialog.height() <= dialog._screen_cap(), f"第 {index} 页"
+
+
+def test_a_connection_test_still_in_flight_does_not_write_on_the_rebuilt_page(
+    make, qtbot, monkeypatch, tmp_path, clean_env, capsys
+):
+    """「测试连接」还没回来就导入了一份配置：那一声结果不往重建出来的页面上写
+    （它要写的那几行已经不在了），新页面上干干净净。"""
+    release, entered, handler = _slow_server()
+    opener, _requests = _offline(handler)
+    _test_with(monkeypatch, opener)
+    _confirm_boxes(monkeypatch)
+    FakeMessageBox.pick = "confirm"
+    dialog, _home, _saved = make(muted=False)
+    dialog.test_btn.click()
+    qtbot.waitUntil(entered.is_set, timeout=2000)
+    _open_as(monkeypatch, _incoming(tmp_path, {"sound": {"volume": 0.2}}))
+    dialog.import_btn.click()
+    release.set()
+    assert dialog._ping.wait(3000)
+    qtbot.wait(200)
+    assert dialog.test_btn.isEnabled() and dialog.ping_status.text() == ""
+    assert "RuntimeError" not in capsys.readouterr().err
+
+
+# ---------------------------------------------------------------- 搜索
+def _pages_order(dialog):
+    """每一页最外层的条目，按先后：控件记它自己，空白和嵌套的布局记 None。搜索完了要一模一样地还回来。"""
+    return [
+        [page.layout().itemAt(i).widget() for i in range(page.layout().count())]
+        for page in dialog._pages
+    ]
+
+
+def _moved_pages(dialog):
+    return sorted({dialog._pages.index(page) for page, _unit, _at in dialog._moved})
+
+
+def _moved_units(dialog):
+    return [unit for _page, unit, _at in dialog._moved]
+
+
+def test_search_collects_matching_rows_from_every_page_and_clearing_puts_them_back(make):
+    """打一个词，各页里对得上的行搬到一页里，按原来的页分组；清空，各回各位，次序不变。"""
+    from deskling.ui import settings as settings_module
+
+    dialog, _home, _saved, _extras = full_dialog(make)
+    before = _pages_order(dialog)
+    dialog.show()
+    dialog._content.setCurrentIndex(RHYTHM)
+    dialog._search.setText("key")
+    pages = _moved_pages(dialog)
+    assert {AI, HOTKEYS, ADVANCED} <= set(pages), pages
+    assert dialog._shell.currentIndex() == 1
+    assert dialog._result_head.text() == f"找到 {len(dialog._moved)} 项"
+    for page, unit, _at in dialog._moved:
+        assert dialog._result_page.isAncestorOf(unit), "搬到结果页里了"
+        assert not page.isAncestorOf(unit), "原来的页里不留着"
+    assert [head.findChild(QLabel, "sect").text() for head in dialog._result_groups] == [
+        i18n.tr(settings_module.NAV_ITEMS[page][0]) for page in pages
+    ], "小标题就是这些行原来所在的页，按页的先后排"
+    assert len(dialog._result_groups) == len(pages)
+
+    dialog._search.clear()
+    assert dialog._shell.currentIndex() == 0 and dialog._moved == [] and dialog._result_groups == []
+    assert _pages_order(dialog) == before, "每一页的条目回到原来的位置"
+    assert dialog._content.currentIndex() == RHYTHM, "还停在原来那一页"
+    assert dialog._result_head.text() == ""
+
+
+def test_search_understands_both_languages(make):
+    """中文界面搜英文词、英文界面搜中文词都找得到：对的是标签和说明的每一种文字。"""
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog._search.setText("volume")
+    assert any(unit.isAncestorOf(dialog.volume) for unit in _moved_units(dialog))
+    dialog._search.setText("音量")
+    assert any(unit.isAncestorOf(dialog.volume) for unit in _moved_units(dialog))
+    i18n.set_language("en")
+    try:
+        dialog._retranslate()  # 打着字在搜的时候换了语言：结果页跟着重来
+        assert any(unit.isAncestorOf(dialog.volume) for unit in _moved_units(dialog))
+        headers = [
+            label.text()
+            for head in dialog._result_groups
+            for label in head.findChildren(QLabel, "sect")
+        ]
+        assert headers == ["General"]
+    finally:
+        i18n.set_language("zh")
+    dialog._retranslate()
+    assert [
+        label.text() for head in dialog._result_groups for label in head.findChildren(QLabel)
+    ] == ["常规"]
+
+
+def test_search_also_looks_at_hints_key_names_and_pack_names(make, tmp_path):
+    _with_pack(tmp_path, "cat_fashion", "猫猫换装")
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog._search.setText("timeout_sec")  # 配置里的键名
+    assert any(unit.isAncestorOf(dialog.timeout) for unit in _moved_units(dialog))
+    dialog._search.setText("猫猫换装")  # 资源包的名字是包里的数据，不走 i18n
+    moved = _moved_units(dialog)
+    assert len(moved) >= 1 and _moved_pages(dialog) == [PACKS]
+
+
+def test_every_word_of_the_query_has_to_match(make):
+    """几个词用空格隔开是「都要对上」：越搜越少。"""
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog._search.setText("快捷")
+    wide = len(dialog._moved)
+    dialog._search.setText("快捷 摸一下")
+    moved = _moved_units(dialog)
+    assert 0 < len(moved) < wide
+    assert all(unit.isAncestorOf(dialog._hotkey_edits["pat"]) for unit in moved)
+
+
+def test_a_search_with_no_match_says_so_and_the_result_page_needs_no_scrolling(make, monkeypatch):
+    from deskling.ui import settings as settings_module
+
+    monkeypatch.setattr(settings_module.platform, "reduce_motion_enabled", lambda: True)
+    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 704)
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog.show()
+    dialog._search.setText("key")
+    _settle_layout()
+    scroll = dialog._shell.widget(1)
+    assert scroll.verticalScrollBar().maximum() == 0, "13 寸屏上搜出来的这几行不用滚"
+    assert dialog.height() <= 704, "窗口不超出 13 寸屏"
+    dialog._search.setText("zzzz-没有这个词")
+    _settle_layout()
+    assert dialog._moved == []
+    assert dialog._result_head.text() == "没有找到「zzzz-没有这个词」"
+    assert scroll.verticalScrollBar().maximum() == 0
+    assert dialog._shell.currentIndex() == 1, "结果页留着，那句话才看得见"
+
+
+def test_what_is_typed_in_the_key_box_is_never_searchable(make):
+    """Key 框里的内容不进搜索：搜 Key 的一段，什么都找不到。"""
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog.api_key.setText("sk-original-1234567890-tail")
+    dialog._search.setText("original-1234")
+    assert dialog._moved == [] and dialog._result_head.text() == "没有找到「original-1234」"
+    dialog._search.setText("Key")  # 这一行的标签还是找得到
+    assert any(unit.isAncestorOf(dialog.api_key) for unit in _moved_units(dialog))
+
+
+def test_escape_in_the_search_box_only_clears_the_search(make, qtbot):
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog.show()
+    dialog._search.setText("key")
+    qtbot.keyClick(dialog._search, Qt.Key.Key_Escape)
+    assert dialog._search.text() == "" and dialog._moved == []
+    assert dialog.isVisible() and dialog._shell.currentIndex() == 0
+    qtbot.keyClick(dialog._search, Qt.Key.Key_Escape)  # 框是空的：Esc 照旧关窗口
+    assert not dialog.isVisible()
+
+
+def test_clicking_a_category_leaves_the_search(make):
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog._search.setText("key")
+    assert dialog._moved
+    dialog._nav_buttons[RHYTHM].click()
+    assert dialog._search.text() == "" and dialog._moved == []
+    assert dialog._shell.currentIndex() == 0 and dialog._content.currentIndex() == RHYTHM
+
+
+def test_a_row_changed_inside_the_results_saves_as_on_its_own_page(make, clean_env):
+    """结果页里的行就是各页原来的控件：在结果里改了，照样落盘、照样交给应用层，人还留在结果里。"""
+    dialog, home, saved = make(muted=False)
+    dialog._search.setText("timeout_sec")
+    assert any(unit.isAncestorOf(dialog.timeout) for unit in _moved_units(dialog))
+    dialog.timeout.setValue(45)
+    assert dialog._flush_save()
+    assert read(home)["ai"]["timeout_sec"] == 45.0
+    assert saved[-1][0].ai.timeout_sec == 45.0
+    assert dialog._shell.currentIndex() == 1, "改完还留在结果页里"
+    assert any(unit.isAncestorOf(dialog.timeout) for unit in _moved_units(dialog))
+
+
+def test_the_find_shortcut_jumps_into_the_search_box(make, qtbot):
+    """Ctrl+F / Cmd+F（跟着系统习惯走）：光标直接落进搜索框，打字就能搜。"""
+    dialog, _home, _saved, _extras = full_dialog(make)
+    dialog.show()
+    qtbot.waitActive(dialog)  # 快捷键只认 active 的窗口
+    dialog.model.setFocus()
+    assert dialog.focusWidget() is dialog.model
+    find = QKeySequence(QKeySequence.StandardKey.Find)[0]
+    qtbot.keyClick(dialog, Qt.Key(find.key()), Qt.KeyboardModifier(find.keyboardModifiers()))
+    qtbot.waitUntil(lambda: dialog.focusWidget() is dialog._search, timeout=2000)
+    assert dialog._search.selectedText() == "", "框里本来就没有字，没什么可全选的"
+    qtbot.keyClicks(dialog._search, "key")
+    assert dialog._moved, "光标进去了，接着敲的就是搜索"

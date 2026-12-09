@@ -28,13 +28,13 @@
           "choices": [
             {
               "id": "stay",
-              "label": {"zh": "留下一起过", "en": "Stay here with me"},
+              "label": {"zh": "留下一起过", "en": "Stay here"},
               "flag": "spring_stay",
               "reply": {"zh": "好，今年就在这儿", "en": "Okay, I'll stay this year"}
             },
             {
               "id": "visit",
-              "label": {"zh": "回去看看吧", "en": "Go and have a look"},
+              "label": {"zh": "回去看看吧", "en": "Go and look"},
               "flag": "spring_visit",
               "reply": {"zh": "嗯，我去去就回", "en": "Mm, I'll be right back"}
             }

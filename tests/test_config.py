@@ -1,6 +1,9 @@
-"""配置加载：默认值、旧格式兼容、环境变量、非法值回退。"""
+"""配置加载：默认值、旧格式兼容、环境变量、非法值回退；配置的导出和导入。"""
 
 import json
+import os
+
+import pytest
 
 from deskling.core import config as cfg
 
@@ -103,6 +106,10 @@ def test_max_tokens_default_and_clamp():
     assert small.ai.max_tokens == 64
     junk = cfg.config_from_dict({"ai": {"max_tokens": "big"}}, env={})
     assert junk.ai.max_tokens is None
+    auto = cfg.config_from_dict(
+        {"ai": {"max_tokens": None}}, env={}
+    )  # 设置里选回「自动」写的是 null
+    assert auto.ai.max_tokens is None and auto.ai.effective_max_tokens == 1000
 
 
 def test_reply_max_chars_default_and_clamp():
@@ -402,3 +409,411 @@ def test_shortcuts_are_off_until_the_user_turns_them_on():
 def test_config_from_values_takes_a_language(clean_env):
     assert cfg.config_from_values(language="en").ui.language == "en"
     assert cfg.config_from_values().ui.language == "auto"
+
+
+def test_plugins_enabled_round_trip(clean_env):
+    """集成的开关原样存取；默认一个都不开，坏值回默认。"""
+    assert cfg.config_from_dict({}, env={}).plugins.enabled == ()
+    original = cfg.config_from_dict({"plugins": {"enabled": ["git_buddy", "weather"]}}, env={})
+    assert original.plugins.enabled == ("git_buddy", "weather")
+    values = cfg.settings_values(original)
+    assert values["plugins"] == {"enabled": ["git_buddy", "weather"], "settings": {}}
+    rebuilt = cfg.config_from_values(plugins_enabled=values["plugins"]["enabled"])
+    assert rebuilt.plugins.enabled == ("git_buddy", "weather")
+    for broken in ("oops", {"enabled": "oops"}, {"enabled": None}, {"enabled": 3}, "plugins"):
+        assert cfg.config_from_dict({"plugins": broken}, env={}).plugins.enabled == ()
+    # 名字去空白、去重复；空的不要
+    messy = cfg.config_from_dict({"plugins": {"enabled": [" a ", "a", "", " ", "b"]}}, env={})
+    assert messy.plugins.enabled == ("a", "b")
+
+
+def test_plugin_settings_round_trip_and_shape(clean_env):
+    """集成自己问的那几样：配置只管形状（一层集成、一层键，文字、数、一串文字），原样存取。"""
+    raw = {
+        "plugins": {
+            "enabled": ["a"],
+            "settings": {
+                "a": {"city": "  北京 ", "repos": [" r1 ", "", 3, "r1"], "n": 2, "x": None},
+                "oops": "x",
+                "": {"k": "v"},
+            },
+        }
+    }
+    original = cfg.config_from_dict(raw, env={})
+    kept = {"a": {"city": "北京", "repos": ["r1", "r1"], "n": 2}}
+    assert original.plugins.settings == kept
+    values = cfg.settings_values(original)
+    assert values["plugins"]["settings"] == kept
+    rebuilt = cfg.config_from_values(
+        plugins_enabled=values["plugins"]["enabled"],
+        plugins_settings=values["plugins"]["settings"],
+    )
+    assert rebuilt.plugins == original.plugins
+    assert cfg.config_from_dict({"plugins": {"settings": "oops"}}, env={}).plugins.settings == {}
+    assert cfg.config_from_dict({}, env={}).plugins.values_for("a") == {}
+    assert original.plugins.values_for("a") == kept["a"]
+    # 开关那一项写得不像一份名单：一条都不开，可你答过的那几样照常留着
+    for broken in ("oops", None, 3, {"a": 1}):
+        parsed = cfg.config_from_dict(
+            {"plugins": {"enabled": broken, "settings": raw["plugins"]["settings"]}}, env={}
+        ).plugins
+        assert (parsed.enabled, parsed.settings) == ((), kept), broken
+
+
+def test_the_home_is_off_until_the_user_turns_it_on():
+    """小窝默认没有：想养才在右键菜单里点一下。这几项归右键菜单管，不在设置窗口里。"""
+    off = cfg.config_from_dict({}, env={}).home
+    assert off == cfg.HomeConfig() and off.enabled is False
+    mine = cfg.config_from_dict(
+        {"home": {"enabled": True, "hidden": True, "screen": "  外接显示器  ", "corner": "LEFT"}}
+    ).home
+    assert mine == cfg.HomeConfig(True, True, "外接显示器", "left"), "角落不分大小写"
+    assert cfg.config_from_dict({"home": {"corner": "top-left"}}).home.corner == "right", (
+        "只认 left / right，别的回右下角"
+    )
+    assert cfg.config_from_dict({"home": "oops"}).home == off, "写坏了整段都回默认"
+    long_name = cfg.config_from_dict({"home": {"screen": "x" * 500}}, env={}).home.screen
+    assert long_name == "x" * 80, "屏幕的名字只是认屏幕用的，太长的截掉"
+    settings = cfg.settings_values(cfg.config_from_dict({}, env={}))
+    assert "home" not in settings, "设置窗口不管小窝"
+
+
+def test_saving_the_settings_leaves_the_home_alone(tmp_path):
+    """在设置窗口里保存，不会把右键菜单里定下的小窝冲掉。"""
+    path = tmp_path / "config.json"
+    path.write_text(
+        json.dumps({"home": {"enabled": True, "corner": "left", "screen": "副屏"}}),
+        encoding="utf-8",
+    )
+    assert cfg.write_config(path, cfg.settings_values(cfg.config_from_dict({}, env={})))
+    assert json.loads(path.read_text(encoding="utf-8"))["home"] == {
+        "enabled": True,
+        "corner": "left",
+        "screen": "副屏",
+    }
+    assert cfg.read_config_file(path).home == cfg.HomeConfig(True, False, "副屏", "left")
+
+
+def test_settings_values_carry_the_ai_options_that_used_to_be_json_only():
+    c = cfg.config_from_dict(
+        {"ai": {"enabled": False, "timeout_sec": 30, "max_tokens": 512, "api_key": "k"}}, env={}
+    )
+    values = cfg.settings_values(c)["ai"]
+    assert (values["enabled"], values["timeout_sec"], values["max_tokens"]) == (False, 30.0, 512)
+    assert "api_key" not in values and "extra_body" not in values  # 这两项还是只在你动过时才写
+    rebuilt = cfg.config_from_dict(cfg.settings_values(c), env={})
+    assert (
+        rebuilt.ai.enabled is False
+        and rebuilt.ai.timeout_sec == 30
+        and rebuilt.ai.max_tokens == 512
+    )
+    assert cfg.config_from_dict(cfg.full_values(c), env={}).ai == c.ai  # 整份配置能原样走一个来回
+    auto = cfg.settings_values(cfg.config_from_dict({}, env={}))["ai"]["max_tokens"]
+    assert auto is None and json.loads(json.dumps({"max_tokens": auto})) == {"max_tokens": None}
+
+
+def test_persisted_keys_list_everything_that_can_be_in_the_file():
+    keys = cfg.persisted_keys()
+    assert keys == {(section, key) for section, group in cfg.KNOWN_KEYS.items() for key in group}
+    for advanced in ("enabled", "timeout_sec", "max_tokens", "extra_body"):
+        assert ("ai", advanced) in keys
+
+
+def test_full_values_covers_every_persisted_key():
+    """导入是按清单逐项到 full_values 里取「认下来的值」的：加了一项却忘了登记进
+    settings_values，导入一份带着它的文件就会在这一项上炸。"""
+    full = cfg.full_values(cfg.config_from_dict({}, env={}))
+    listed = {(section, key) for section, values in full.items() for key in values}
+    assert listed == cfg.persisted_keys(), sorted(cfg.persisted_keys() ^ listed)
+    # 反过来也一样：文件里写了清单里的每一项，导入都算得出一笔改动来，不会漏、不会炸
+    patch = {section: dict.fromkeys(group, 1) for section, group in cfg.KNOWN_KEYS.items()}
+    patch["ai"]["api_key"] = "sk-fake-key-0000000000000000"
+    patch["ai"]["extra_body"] = {"a": 1}
+    cfg.plan_import(json.dumps(patch))
+
+
+# ---------------------------------------------------------------- 配置带得走：导出、导入
+KEY = "sk-export-me-1234567890abcdef"
+OTHER_KEY = "sk-another-one-abcdefghijklmnop"
+
+
+def _config_file(tmp_path, data) -> object:
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_export_is_the_config_file_with_the_key_masked(tmp_path, clean_env):
+    path = _config_file(
+        tmp_path,
+        {
+            "_说明": "我的配置",
+            "ai": {"api_key": KEY, "model": "m1", "extra_body": {"x": 1}},
+            "hotkeys": {"enabled": True},
+            "_我的备注": "key 是 " + KEY,
+        },
+    )
+    text = cfg.export_settings(path, cfg.read_config_file(path), env={})
+    out = json.loads(text)
+    assert out["ai"]["api_key"] == "***"  # 打码的记号
+    assert KEY not in text  # 别处出现过的（比如你写进了注释）也不留
+    assert out["_说明"] == "我的配置" and out["_我的备注"] == "key 是 ***"
+    assert out["hotkeys"] == {"enabled": True}  # 其余原样
+    assert out["ai"]["model"] == "m1" and out["ai"]["extra_body"] == {"x": 1}
+
+
+def test_the_key_is_written_out_only_when_the_user_asks_for_it(tmp_path, clean_env):
+    path = _config_file(tmp_path, {"ai": {"api_key": KEY}})
+    config = cfg.read_config_file(path)
+    asked = json.loads(cfg.export_settings(path, config, include_key=True, env={}))
+    assert asked["ai"]["api_key"] == KEY
+
+
+def test_the_key_that_came_from_the_environment_is_masked_too(tmp_path, clean_env):
+    """文件里没有 Key、环境变量里有：默认照样不带走。"""
+    path = _config_file(tmp_path, {"ai": {"model": "m"}})
+    env = {"DESKLING_API_KEY": KEY}
+    out = json.loads(cfg.export_settings(path, cfg.config_from_dict({}, env=env), env=env))
+    assert out["ai"]["api_key"] == "***"
+    assert KEY not in path.read_text(encoding="utf-8")  # 现有的文件没有被改动
+
+
+def test_export_without_a_config_file_writes_the_current_settings(tmp_path, clean_env):
+    config = cfg.config_from_dict(
+        {"ai": {"api_key": KEY, "timeout_sec": 30}, "sound": {"volume": 0.5}}, env={}
+    )
+    out = json.loads(cfg.export_settings(tmp_path / "config.json", config, env={}))
+    assert out["ai"]["api_key"] == "***" and out["ai"]["timeout_sec"] == 30.0
+    assert out["sound"]["volume"] == 0.5 and out["sleep"]["auto_min"] == 12.0
+    rebuilt = cfg.config_from_dict(out, env={})
+    assert rebuilt.sound == config.sound and rebuilt.ai.timeout_sec == 30
+    # 一个 Key 都没有：这一栏就是空的，不装模作样写 ***
+    plain = json.loads(
+        cfg.export_settings(tmp_path / "config.json", cfg.config_from_dict({}, env={}), env={})
+    )
+    assert plain["ai"]["api_key"] == ""
+
+
+def test_import_puts_the_file_on_top_of_the_current_config(tmp_path, clean_env):
+    path = _config_file(
+        tmp_path,
+        {
+            "_说明": "留着",
+            "ai": {"api_key": KEY, "model": "old"},
+            "sound": {"volume": 0.3},
+            "hotkeys": {"enabled": False, "come": "Ctrl+Alt+D"},
+            "my_own": 1,
+        },
+    )
+    plan = cfg.plan_import(json.dumps({"ai": {"model": "new"}, "hotkeys": {"enabled": True}}))
+    assert (plan.unknown, plan.corrected, plan.masked_key) == ((), (), False)
+    assert cfg.apply_import(path, plan) is True
+    data = json.loads(path.read_text(encoding="utf-8"))
+    assert data["ai"] == {"api_key": KEY, "model": "new"}  # 文件里没写的 Key 不动
+    assert data["hotkeys"] == {
+        "enabled": True,
+        "come": "Ctrl+Alt+D",
+    }  # 没写的项、注释、自己的键都留着
+    assert data["sound"] == {"volume": 0.3}
+    assert data["_说明"] == "留着" and data["my_own"] == 1
+    assert cfg.read_config_file(path).warnings == (
+        "不认识的配置项: my_own",
+    )  # 原来就有的，不多不少
+
+
+def test_a_masked_key_never_wipes_the_one_that_is_already_there(tmp_path, clean_env):
+    path = _config_file(tmp_path, {"ai": {"api_key": KEY}})
+    for masked in ("***", "", "sk-xxx", None):
+        plan = cfg.plan_import(json.dumps({"ai": {"api_key": masked, "model": "new"}}))
+        assert plan.masked_key is True, masked
+        assert "api_key" not in plan.changes["ai"]
+        assert cfg.apply_import(path, plan) is True
+        assert json.loads(path.read_text(encoding="utf-8"))["ai"] == {
+            "api_key": KEY,
+            "model": "new",
+        }
+    # 导出去再导回来，Key 还在
+    exported = cfg.export_settings(path, cfg.read_config_file(path), env={})
+    assert cfg.apply_import(path, cfg.plan_import(exported)) is True
+    assert cfg.read_config_file(path).ai.api_key == KEY
+
+
+def test_a_real_key_in_the_file_replaces_the_old_one(tmp_path, clean_env):
+    path = _config_file(tmp_path, {"ai": {"api_key": KEY}})
+    plan = cfg.plan_import(json.dumps({"ai": {"api_key": OTHER_KEY}}))
+    assert plan.masked_key is False and plan.changes == {"ai": {"api_key": OTHER_KEY}}
+    assert cfg.apply_import(path, plan) is True
+    assert cfg.read_config_file(path).ai.api_key == OTHER_KEY
+
+
+def test_a_file_that_only_has_a_masked_key_changes_nothing_at_all():
+    plan = cfg.plan_import('{"ai": {"api_key": "***"}}')
+    assert plan.changes == {} and plan.masked_key is True
+
+
+def test_extra_request_fields_are_replaced_whole_not_merged(tmp_path, clean_env):
+    """请求的额外字段是用户自己写的一整个对象：导进来的是整个换掉现有的，不和它一层层合并。
+    空对象就是「什么都不带」，能把现有的清掉。"""
+    path = _config_file(tmp_path, {"ai": {"api_key": KEY, "extra_body": {"a": {"x": 1}, "b": 2}}})
+    for incoming, want in (
+        ({"c": 3}, {"c": 3}),  # 旧的 a、b 不留着
+        ({"a": {"y": 2}}, {"a": {"y": 2}}),  # 嵌套的也是整个换
+        ({}, {}),  # 清空
+    ):
+        plan = cfg.plan_import(json.dumps({"ai": {"extra_body": incoming}}))
+        assert (plan.corrected, plan.masked_key) == ((), False)
+        assert cfg.apply_import(path, plan) is True
+        assert json.loads(path.read_text(encoding="utf-8"))["ai"] == {
+            "api_key": KEY,
+            "extra_body": want,
+        }
+        assert cfg.read_config_file(path).ai.extra_body == want
+
+
+def test_only_a_whole_replaces_and_everything_else_still_merges(tmp_path):
+    """深合并照旧：普通的字典（哪怕是空的）不动文件里已有的内容。要整个换掉得明说（Whole）。"""
+    stored = {"ai": {"api_key": KEY, "my_own": {"deep": 1}}}
+    path = _config_file(tmp_path, stored)
+    for changes in ({"ai": {}}, {"ai": {"my_own": {}}}, {"ai": {"my_own": {"deep": 1}}}):
+        assert cfg.write_config(path, changes) is True
+        assert json.loads(path.read_text(encoding="utf-8")) == stored, changes
+    assert cfg.write_config(path, {"ai": {"my_own": cfg.Whole({})}}) is True
+    assert json.loads(path.read_text(encoding="utf-8")) == {"ai": {"api_key": KEY, "my_own": {}}}
+    assert type(json.loads(path.read_text(encoding="utf-8"))["ai"]["my_own"]) is dict
+
+
+def test_the_extra_fields_that_come_with_a_provider_follow_the_address():
+    """没写 extra_body 时跟着地址自动带：只有智谱要显式关掉深度思考。"""
+    assert cfg.auto_extra_body("https://open.bigmodel.cn/api/paas/v4/chat/completions") == {
+        "thinking": {"type": "disabled"}
+    }
+    assert cfg.auto_extra_body("http://127.0.0.1:11434/v1/chat/completions") == {}
+    both = cfg.config_from_dict(
+        {
+            "ai": {
+                "api_base": "http://127.0.0.1:11434/v1/chat/completions",
+                "extra_body": cfg.auto_extra_body("https://open.bigmodel.cn/x"),
+            }
+        },
+        env={},
+    )
+    assert both.ai.extra_body == {"thinking": {"type": "disabled"}}, "写了就以写的为准"
+
+
+@pytest.mark.parametrize(
+    "text, code",
+    [
+        ("{不是 json", "bad_json"),
+        ("", "empty"),  # 空文件单说一句「是空的」，不说成「第 1 行写坏了」
+        ("  \n\t\n", "empty"),
+        ('{"ai": "unterminated', "bad_json"),
+        ("[1, 2, 3]", "not_object"),
+        ('"就是一句话"', "not_object"),
+        ("null", "not_object"),
+        ("[" * 3000, "bad_json"),  # 套得太深也不把它当崩溃
+    ],
+)
+def test_broken_files_are_refused_with_a_reason(text, code):
+    with pytest.raises(cfg.ConfigImportError) as caught:
+        cfg.plan_import(text)
+    assert caught.value.code == code
+
+
+def test_the_line_of_a_syntax_error_is_kept():
+    with pytest.raises(cfg.ConfigImportError) as caught:
+        cfg.plan_import('{\n  "ai": {\n    "model": oops\n  }\n}\n')
+    assert (caught.value.code, caught.value.line) == ("bad_json", 3)
+
+
+def test_unknown_keys_are_left_out_and_wrong_values_are_corrected(tmp_path, clean_env):
+    path = _config_file(tmp_path, {})
+    plan = cfg.plan_import(
+        json.dumps(
+            {
+                "ai": {
+                    "timeout_sec": 999,
+                    "model": 123,
+                    "enabled": "false",
+                    "extra_body": [1, 2],
+                    "max_tokens": 0,
+                },
+                "typo_here": 1,
+                "nest": {"corner": "top"},
+                "sleep": {"auto_min": 50, "auto_max": 20},
+                "pomodoro": {"work_min": 25},
+                "hotkeys": {"come": "Ctrl+Alt+D"},
+            }
+        )
+    )
+    assert sorted(plan.unknown) == ["nest", "typo_here"]  # 说了人话，但没有带进来
+    assert sorted(plan.corrected) == [
+        "ai.enabled",
+        "ai.extra_body",
+        "ai.max_tokens",
+        "ai.model",
+        "ai.timeout_sec",
+        "sleep.auto_max",
+        "sleep.auto_min",
+    ]
+    assert plan.changes["ai"] == {
+        "enabled": True,  # 字符串 "false" 以前会被当成真，现在照实告诉用户改成了什么
+        "model": "123",
+        "timeout_sec": 120.0,
+        "max_tokens": 64,  # 0 不在范围里，按下限来
+    }  # extra_body 写得不像对象：当作没写，不把自动带的默认值钉进文件
+    assert plan.changes["sleep"] == {"auto_min": 20.0, "auto_max": 50.0}  # 写反了，换回来
+    assert cfg.apply_import(path, plan) is True
+    assert cfg.read_config_file(path).warnings == ()  # 不认识的键没有进文件
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["pomodoro"] == {"work_min": 25} and stored["hotkeys"] == {"come": "Ctrl+Alt+D"}
+    assert "nest" not in stored and "typo_here" not in stored
+    assert "extra_body" not in stored["ai"] and cfg.read_config_file(path).ai.extra_body != {}
+
+
+def test_flat_old_keys_are_imported_like_nested_ones(tmp_path, clean_env):
+    path = _config_file(tmp_path, {})
+    plan = cfg.plan_import(json.dumps({"model": "flat", "api_key": "***", "count": 9}))
+    assert plan.masked_key is True and plan.unknown == ()
+    assert cfg.apply_import(path, plan) is True
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "ai": {"model": "flat", "daily_lines_count": 9}
+    }
+
+
+def test_import_reads_utf8_with_or_without_bom_utf16_and_gbk(tmp_path):
+    text = '{"_说明": "中文注释", "ai": {"model": "m1"}}'
+    for encoding in ("utf-8", "utf-8-sig", "utf-16", "gb18030"):
+        path = tmp_path / encoding / "in.json"
+        path.parent.mkdir()
+        path.write_bytes(text.encode(encoding))
+        plan = cfg.plan_import(cfg.read_import_file(path))
+        assert plan.changes == {"ai": {"model": "m1"}}, encoding
+    for junk in (b"\xff", b"\xff\xfe\x00\xd8"):  # 不是任何一种认识的编码
+        with pytest.raises(cfg.ConfigImportError) as caught:
+            cfg.decode_config_text(junk)
+        assert caught.value.code == "unreadable"
+
+
+def test_a_file_that_is_missing_or_too_big_is_refused(tmp_path):
+    with pytest.raises(cfg.ConfigImportError) as caught:
+        cfg.read_import_file(tmp_path / "nope.json")
+    assert caught.value.code == "unreadable"
+    big = tmp_path / "big.json"
+    big.write_bytes(b" " * (cfg.IMPORT_MAX_BYTES + 1))
+    with pytest.raises(cfg.ConfigImportError) as caught:
+        cfg.read_import_file(big)
+    assert caught.value.code == "too_big"
+
+
+def test_writing_an_export_leaves_no_half_file_and_keeps_it_private(tmp_path):
+    target = tmp_path / "out" / "deskling-config.json"
+    cfg.write_export(target, "{}\n")
+    assert target.read_text(encoding="utf-8") == "{}\n"
+    assert [p.name for p in target.parent.iterdir()] == ["deskling-config.json"]
+    if os.name != "nt":
+        assert target.stat().st_mode & 0o777 == 0o600  # 只让本人读
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("这是个文件", encoding="utf-8")
+    with pytest.raises(OSError):  # 写不进去：只抛异常，不留临时文件
+        cfg.write_export(blocked / "x.json", "{}\n")
+    assert [p.name for p in tmp_path.iterdir()] == ["out", "not-a-folder"]

@@ -29,7 +29,7 @@
           "choices": [
             {
               "id": "write",
-              "label": {"zh": "你留着写", "en": "You write on it"},
+              "label": {"zh": "你留着写", "en": "Write on it"},
               "flag": "ch2_write",
               "reply": {"zh": "好，想到什么就写", "en": "Sure, write anything"}
             },

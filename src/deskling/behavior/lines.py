@@ -17,6 +17,10 @@
 不认识的标签（或者根本不是标签的方括号）不会被念出来：括号连同里面的字
 一起被去掉，只留台词本身。角色方案里的 ``timed`` 一节、所有角色共用的
 ``resources/lines/shared.json`` 也会按时段并进台词池。
+
+**关系阶段的话风。** 共用的那份里 ``stages`` 按等级号分栏（``"2"``、``"3"``……），
+到了哪一级，闲逛时偶尔就多说出那一栏里的话（见 ``PetSim._with_stage``）；
+``bond`` 是升级那一刻说的那一句。
 """
 
 from __future__ import annotations
@@ -111,6 +115,10 @@ class SharedLines:
     feed: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 投喂台词
     found: Tuple[str, ...] = ()  # 叼着东西回来时说的
     riddle: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 猜灯谜：right / wrong
+    stages: Mapping[str, Tuple[str, ...]] = field(
+        default_factory=dict
+    )  # 关系阶段的话风，键是等级号
+    report: Tuple[str, ...] = ()  # 拿出每周小报时说的
 
     def timed_lines(self, tags: Sequence[str]) -> Tuple[str, ...]:
         out: List[str] = []
@@ -123,6 +131,10 @@ class SharedLines:
 
     def bond_lines(self, level: int) -> Tuple[str, ...]:
         return self.bond.get(str(level), ())
+
+    def stage_lines(self, level: int) -> Tuple[str, ...]:
+        """到了这个关系阶段之后，闲逛时偶尔会多说的那几句。没有这一级就是空的。"""
+        return self.stages.get(str(level), ())
 
     def care_lines(self, key: str) -> Tuple[str, ...]:
         """关心你的话：夜深了、专注结束、你不在的时候……没有这一类就是空的。"""
@@ -184,6 +196,7 @@ def shared_lines(lang: str = "zh") -> SharedLines:
             raw_found = section.get("found")
             if isinstance(raw_found, str):
                 raw_found = [raw_found]
+            report = section.get("report")
             result = SharedLines(
                 timed=group(section, "timed"),
                 mood=group(section, "mood"),
@@ -198,6 +211,10 @@ def shared_lines(lang: str = "zh") -> SharedLines:
                 if isinstance(raw_found, list)
                 else (),
                 riddle=group(section, "riddle"),
+                stages=group(section, "stages"),
+                report=tuple(str(s).strip() for s in report if str(s).strip())
+                if isinstance(report, list)
+                else (),
             )
     _shared_cache[key] = result
     return result

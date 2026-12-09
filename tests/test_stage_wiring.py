@@ -419,9 +419,11 @@ class FixedActions:
         self.action = action
         self.current = action
         self.seen_extra = None
+        self.seen_close = None
 
-    def tick(self, state, now, extra=()):
+    def tick(self, state, now, extra=(), close=False):  # 和真的一样收下 close（熟络了才追蝴蝶）
         self.seen_extra = tuple(extra)
+        self.seen_close = close
         return (self.action, self.action) if state == "idle" else (None, None)
 
 
@@ -432,6 +434,7 @@ def test_sweeping_reaches_the_scheduler_through_actions_for(qtbot):
     win = stage.win
     stage.until(lambda: actions.seen_extra is not None)
     assert actions.seen_extra == ("sweep",) and win._extra_actions == ("sweep",)
+    assert actions.seen_close is False, "才刚认识：调度器收到的还是「先别追蝴蝶」"
 
     season["actions"] = ()  # 过了年味期
     win.refresh_festivals()

@@ -7,7 +7,7 @@
 一个节日长这样（全部可选，除了 ``id`` 和日期）::
 
     {
-      "id": "spring_eve", "name": "除夕", "start": "02-05", "end": "02-05",
+      "id": "spring_eve", "name": "除夕", "name_en": "New Year's Eve", "start": "02-05", "end": "02-05",
       "accessory": "red_scarf",            // 配饰 id（配饰登记表里有的，见 characters/accessories.py）
       "effect": "fu_sticker",              // 环境效果（灯笼、福字、雪……）
       "reaction": "hearts",                // 打招呼时顺带的小动效：hop | hearts | dance
@@ -18,12 +18,33 @@
       "riddles": [ … ],                    // 灯谜（元宵）：三选一，猜对了给 reward
       "reward": { … },                     // 猜对灯谜给的小东西（进了口袋）
       "card": true,                        // 这一天给你一张心意卡（情人节）
+      "chatter": {"zh": ["…", "…"], "en": ["…"]},   // 节日闲话：这一天按顺序、一句一句说的
+      "doze": true,                        // 闲话整组说完之后，它打个哈欠、眯一觉
       "daily": {"02-06": {"zh": "…", "en": "…"}},   // 每天一句（拜年）
-      "wish": {"zh": "新年快乐", "en": "…"}, "wish_window": "00:00-06:00"  // 跨年那一刻
+      "wish": {"zh": "新年快乐", "en": "…"}, "wish_window": "00:00-06:00",  // 跨年那一刻
+      "fools": [ … ],                     // 小玩笑（愚人节）：装三秒乱码、原地翻个面
+      "laugh": {"zh": "…", "en": "…"}     // 玩笑开完它笑的那一句
     }
 
 只用来给剧情定档期、什么效果都没有的条目也可以写（不写 lines / accessory / effect）：
 剧情的 ``trigger.festival`` 指到它，那段故事就只在这几天里排。
+
+愚人节的小玩笑写在 ``fools`` 里，一年每个只开一回，开过了按年记在存档的节日那一段::
+
+    {
+      "id": "fools_day", "name": "愚人节", "start": "04-01", "end": "04-01",
+      "laugh": {"zh": "…", "en": "…"},
+      "fools": [
+        {"id": "garble", "act": "garble", "reveal": {"zh": "…", "en": "…"},
+         "pieces": {"zh": ["#", "%"], "en": ["#", "%"]}, "tell": {"zh": "嘻嘻", "en": "hehe"}},
+        {"id": "flip", "act": "flip", "reveal": {"zh": "…", "en": "…"}}
+      ]
+    }
+
+``act`` 现在有两种。``garble``：气泡先乱三秒，是用 ``pieces`` 里的字拼的，当中一定
+夹着 ``tell`` 这个破绽，看得出是它在装。``flip``：它自己原地轻轻翻个面，翻的是它，
+不是屏幕。两种都不弹窗、不出声；开完说一句 ``reveal``，再笑着说节日的 ``laugh``。
+什么时候开由 sim 决定（它发着呆、你在电脑前、不在专注 / 免打扰 / 夜深的时候）。
 
 设置里可以一键关掉所有节日（``behavior.festivals_enabled``）。关了之后
 这里所有查询都返回「什么都没有」：没有帽子，没有雪，没有台词，不留残留。
@@ -33,11 +54,12 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Mapping, Optional, Tuple
+from typing import Dict, Iterable, List, Mapping, Optional, Tuple
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +68,8 @@ ACCESSORIES = ("santa_hat", "red_scarf", "lantern")  # 内置的配饰；别的�
 REGISTRY_MODULE = "deskling.characters.accessories"  # 配饰登记表在哪个模块里
 EFFECTS = ("snow", "lantern", "fu_sticker")
 REACTIONS = ("hop", "hearts", "dance")
+FOOL_ACTS = ("garble", "flip")  # 小玩笑的花样：装乱码、原地翻个面
+GARBLE_PIECES = 7  # 装出来的那句「乱码」用几个字拼（破绽另算）
 
 
 def drawable(name: str) -> bool:
@@ -211,6 +235,7 @@ class Festival:
     name: str
     start: str
     end: str
+    name_en: str = ""  # 英文名；没写的话英文界面也用 name
     accessory: Optional[str] = None
     effect: Optional[str] = None
     lines: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
@@ -224,12 +249,32 @@ class Festival:
     riddles: Tuple[Riddle, ...] = ()  # 灯谜（元宵）
     reward: Optional[Good] = None  # 猜对灯谜给的小东西
     card: bool = False  # 这一天给你一张心意卡（情人节）
+    chatter: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 节日闲话，按顺序
+    doze: bool = False  # 闲话整组说完之后它打个盹（圆周率日背到后面睡着了）
+    fools: Tuple[Fool, ...] = ()  # 小玩笑（愚人节），按开出的先后
+    laugh: Tuple[str, str] = ()  # 玩笑开完它笑的那一句 (zh, en)
+
+    def chatter_for(self, lang: str = "zh") -> Tuple[str, ...]:
+        """这个节日的闲话，按说的先后。要的语言没配就说中文的。"""
+        if _is_en(lang):
+            return self.chatter.get("en") or self.chatter.get("zh") or ()
+        return self.chatter.get("zh") or self.chatter.get("en") or ()
+
+    def laugh_for(self, lang: str = "zh") -> str:
+        """玩笑开完它笑的那一句。要的语言没配就说中文的。"""
+        if not self.laugh:
+            return ""
+        return self.laugh[1] if _is_en(lang) and self.laugh[1] else self.laugh[0]
 
     def lines_for(self, lang: str = "zh") -> Tuple[str, ...]:
         """这个节日的台词。要的语言没配就说中文的。"""
         if _is_en(lang):
             return self.lines.get("en") or self.lines.get("zh") or ()
         return self.lines.get("zh") or self.lines.get("en") or ()
+
+    def display_name(self, lang: str = "zh") -> str:
+        """节日的名字，跟着语言走；没写英文名就用中文的。"""
+        return self.name_en if _is_en(lang) and self.name_en else self.name
 
 
 def _pairs(value: object) -> Dict[str, Tuple[str, str]]:
@@ -288,6 +333,103 @@ def _foods(value: object) -> Dict[str, Food]:
     return foods
 
 
+def _words(value: object) -> Tuple[str, str]:
+    """``{"zh": "…", "en": "…"}`` → ``("…", "…")``。直接写成字符串的算中文。
+    写坏的、两种语言都空的返回 ()。"""
+    if isinstance(value, str):
+        value = {"zh": value}
+    if not isinstance(value, Mapping):
+        return ()
+    zh, en = str(value.get("zh") or "").strip(), str(value.get("en") or "").strip()
+    return (zh, en) if (zh or en) else ()
+
+
+def _strings(value: object) -> Tuple[str, ...]:
+    """一串非空的字符串。别的不要。"""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(str(v).strip() for v in value if isinstance(v, str) and v.strip())
+
+
+@dataclass(frozen=True)
+class Fool:
+    """愚人节的一个小玩笑。
+
+    ``act`` 是哪种花样：``garble`` 先装三秒钟「乱码」再说真话，``flip`` 原地翻个面。
+    ``reveal`` 是开完交代的那一句；之后笑的那一句写在节日上（``laugh``）。
+    乱码用 ``pieces`` 里的字拼出来，当中一定夹着 ``tell``：一眼看得出是它在装。
+    """
+
+    id: str
+    act: str
+    reveal_zh: str = ""
+    reveal_en: str = ""
+    pieces_zh: Tuple[str, ...] = ()
+    pieces_en: Tuple[str, ...] = ()
+    tell_zh: str = ""  # 破绽
+    tell_en: str = ""
+
+    def reveal(self, lang: str = "zh") -> str:
+        return self.reveal_en if _is_en(lang) and self.reveal_en else self.reveal_zh
+
+    def pieces(self, lang: str = "zh") -> Tuple[str, ...]:
+        if _is_en(lang) and self.pieces_en:
+            return self.pieces_en
+        return self.pieces_zh or self.pieces_en
+
+    def tell(self, lang: str = "zh") -> str:
+        return self.tell_en if _is_en(lang) and self.tell_en else self.tell_zh
+
+
+def _fools(value: object) -> Tuple[Fool, ...]:
+    """解析一节小玩笑（愚人节）。花样不认识的、没写交代那句的、装乱码却没给字的都跳过：
+    玩笑一年只开一回，不能开成一个什么都看不见的。id 重复的留排在前面那个。"""
+    out: List[Fool] = []
+    seen: set = set()
+    for raw in value if isinstance(value, list) else ():
+        if not isinstance(raw, Mapping):
+            continue
+        fid = str(raw.get("id") or "").strip()
+        act = str(raw.get("act") or "").strip()
+        reveal = _words(raw.get("reveal"))
+        raw_pieces = raw.get("pieces") if isinstance(raw.get("pieces"), Mapping) else {}
+        pieces_zh = _strings(raw_pieces.get("zh"))
+        pieces_en = _strings(raw_pieces.get("en"))
+        if not fid or fid in seen or act not in FOOL_ACTS or not reveal:
+            continue
+        if act == "garble" and not (pieces_zh or pieces_en):
+            continue
+        seen.add(fid)
+        tell = _words(raw.get("tell"))
+        out.append(
+            Fool(
+                id=fid,
+                act=act,
+                reveal_zh=reveal[0],
+                reveal_en=reveal[1],
+                pieces_zh=pieces_zh,
+                pieces_en=pieces_en,
+                tell_zh=tell[0] if tell else "",
+                tell_en=tell[1] if tell else "",
+            )
+        )
+    return tuple(out)
+
+
+def garbled(fool: Fool, lang: str = "zh", rng: Optional[random.Random] = None) -> str:
+    """装出来的那句「乱码」：从 ``pieces`` 里抽几个，当中夹着破绽 ``tell``。
+    ``rng`` 不传就自己掷一份（只有开这个玩笑的时候才会调，平时不抽任何数）。"""
+    pieces = fool.pieces(lang)
+    if not pieces:
+        return ""
+    rng = rng or random.Random()
+    shown = [rng.choice(pieces) for _ in range(GARBLE_PIECES)]
+    tell = fool.tell(lang)
+    if tell:
+        shown.insert(rng.randrange(len(shown) + 1), tell)
+    return "".join(shown)
+
+
 def _parse_festival(item: object) -> Optional[Festival]:
     if not isinstance(item, Mapping):
         return None
@@ -305,15 +447,25 @@ def _parse_festival(item: object) -> Optional[Festival]:
                 clean = tuple(str(v).strip() for v in values if str(v).strip())
                 if clean:
                     lines[str(lang)] = clean
+    chatter: Dict[str, Tuple[str, ...]] = {}
+    raw_chatter = item.get("chatter")
+    if isinstance(raw_chatter, Mapping):
+        for lang, values in raw_chatter.items():
+            if isinstance(values, list):
+                clean = tuple(s.strip() for s in values if isinstance(s, str) and s.strip())
+                if clean:
+                    chatter[str(lang)] = clean
     raw_wish = item.get("wish") if isinstance(item.get("wish"), Mapping) else {}
     wish = (
         str(raw_wish.get("zh") or "").strip(),
         str(raw_wish.get("en") or "").strip(),
     )
     reward = _goods([item.get("reward")])
+    laugh = _words(item.get("laugh"))
     return Festival(
         id=fid,
         name=str(item.get("name") or fid),
+        name_en=str(item.get("name_en") or "").strip(),
         start=str(item.get("start") or ""),
         end=str(item.get("end") or ""),
         accessory=accessory if drawable(accessory) else None,
@@ -329,6 +481,10 @@ def _parse_festival(item: object) -> Optional[Festival]:
         riddles=_riddles(item.get("riddles")),
         reward=reward[0] if reward else None,
         card=bool(item.get("card")),
+        chatter=chatter,
+        doze=bool(item.get("doze")),
+        fools=_fools(item.get("fools")),
+        laugh=laugh,
     )
 
 
@@ -390,6 +546,10 @@ class FestivalEngine:
         self._riddle_asked: List[str] = []  # 问过哪些灯谜（完整日期 : 节日 id : 序号）
         self._card_days: List[str] = []  # 哪些天给过心意卡
         self._season_year = 0  # 年货和红包是哪一年的；换了一年重新攒
+        self._visited: List[str] = []  # 陪它过过的节日 id：配饰靠它到手（behavior/unlocks.py）
+        self._chattered: Dict[str, int] = {}  # 哪天的哪个节日，闲话说到了第几句
+        self._chatter_at = float("-inf")  # 上一句闲话是什么时候说的（不落盘）
+        self._fooled: Dict[str, str] = {}  # 玩笑 id -> 哪一年开过的
         if events is not None:
             self._events = tuple(events)
         else:
@@ -470,6 +630,23 @@ class FestivalEngine:
         """这个节日打招呼时的小动效（hop / hearts / dance）；没有就返回 ""。"""
         ev = self.find(festival_id)
         return ev.reaction if ev is not None else ""
+
+    @property
+    def visited(self) -> Tuple[str, ...]:
+        """陪它过过的节日 id（只往上走：过过的不会退回去）。"""
+        return tuple(self._visited)
+
+    def visit(self, festival_ids: Iterable[str]) -> bool:
+        """记下这几个节日是陪着一起过的。返回有没有新记下的。"""
+        changed = False
+        for festival_id in festival_ids:
+            if not isinstance(festival_id, str) or not festival_id:
+                continue  # 只认非空的字符串（和 load_dict 收存档时一个规矩）
+            fid = festival_id
+            if fid not in self._visited:
+                self._visited.append(fid)
+                changed = True
+        return changed
 
     def take_greeting(self, now: float) -> Optional[Festival]:
         """今天还没打过招呼的节日里挑一个，取走并记下（一天只主动说一次节日话）。
@@ -631,6 +808,59 @@ class FestivalEngine:
     # 老名字：初一到初七的每日一句
     take_new_year_daily_line = take_daily
 
+    CHATTER_GAP_SEC = 30.0  # 节日闲话两句之间至少隔这么久
+    CHATTER_KEPT = 40  # 闲话说到第几句，只留最近这么多天的
+
+    def take_chatter(self, now: float, lang: str = "zh") -> Optional[Tuple[str, bool]]:
+        """节日闲话的下一句，和「这是最后一句、说完要打盹」。今天都说完了、没有闲话，返回 None。
+
+        一天只说一遍，按顺序，一句一句来，两句之间至少隔 ``CHATTER_GAP_SEC``。说到第几句
+        记在存档里：中途退出，回来接着往下说，不从头再来。什么时候取由 sim 决定
+        （它发着呆、你在电脑前），这儿只管顺序和次数。"""
+        if not self.enabled or now - self._chatter_at < self.CHATTER_GAP_SEC:
+            return None
+        today = full_day(now)
+        for ev in self.active(now):
+            words = ev.chatter_for(lang)
+            if not words:
+                continue
+            key = today + ":" + ev.id
+            said = self._chattered.get(key, 0)
+            if said >= len(words):
+                continue
+            self._chattered[key] = said + 1
+            while len(self._chattered) > self.CHATTER_KEPT:
+                self._chattered.pop(next(iter(self._chattered)))
+            self._chatter_at = now
+            return words[said], said + 1 == len(words) and ev.doze
+        return None
+
+    # ------------------------------------------------------------ 愚人节的小玩笑
+    FOOL_KEPT_YEARS = 3  # 开过的玩笑按年记：只留最近这么多年的
+
+    def fools_pending(self, now: float) -> Tuple[Fool, ...]:
+        """今天还没开过的玩笑，按节日表里的先后。节日关着、不是那天，是空的。"""
+        year = str(time.localtime(now).tm_year)
+        return tuple(
+            fool
+            for ev in self.active(now)
+            for fool in ev.fools
+            if self._fooled.get(fool.id) != year
+        )
+
+    def note_fool(self, now: float, fool_id: str) -> None:
+        """记下这个玩笑今年开过了：一年一回，时针来回拨也不会再开一次。"""
+        self._fooled[str(fool_id)] = str(time.localtime(now).tm_year)
+        years = sorted(set(self._fooled.values()))[-self.FOOL_KEPT_YEARS :]
+        self._fooled = {k: v for k, v in self._fooled.items() if v in years}
+
+    def laugh_for(self, now: float, lang: str = "zh") -> str:
+        """此刻在档的节日里，玩笑开完它笑的那一句（第一个写了 ``laugh`` 的）；没有就是空的。"""
+        for ev in self.active(now):
+            if ev.fools and ev.laugh:
+                return ev.laugh_for(lang)
+        return ""
+
     def pocket(self, lang: str = "zh") -> List[Tuple[str, str]]:
         """口袋里的年货和红包小玩意：``[(图标, 名字), …]``。"""
         out: List[Tuple[str, str]] = []
@@ -713,6 +943,9 @@ class FestivalEngine:
             "rewards": list(self.rewards),
             "riddle_asked": list(self._riddle_asked[-400:]),
             "card_days": list(self._card_days[-30:]),
+            "visited": list(self._visited),
+            "chattered": dict(self._chattered),
+            "fooled": dict(self._fooled),
         }
 
     def load_dict(self, data: Optional[Mapping]) -> None:
@@ -739,3 +972,31 @@ class FestivalEngine:
             self._season_year = int(data.get("season_year") or 0)
         except (TypeError, ValueError):
             self._season_year = 0
+        self._visited = []
+        self.visit(_clean_list(data.get("visited")))  # 空的、重复的、不是字符串的都不要
+        # 这一段是后来才有的：打过招呼的节日一定是陪它过的，给老存档补上
+        self.visit(data.get("greeted") if isinstance(data.get("greeted"), Mapping) else ())
+        self._chattered = {}
+        raw_chatter = data.get("chattered")
+        if isinstance(raw_chatter, Mapping):
+            for key, value in raw_chatter.items():
+                try:
+                    self._chattered[str(key)] = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue  # 写坏的那一条不要，别的照留
+            while len(self._chattered) > self.CHATTER_KEPT:
+                self._chattered.pop(next(iter(self._chattered)))
+        self._fooled = {}
+        raw_fooled = data.get("fooled")
+        if isinstance(raw_fooled, Mapping):
+            for key, value in raw_fooled.items():
+                # 年份只认字符串和整数：写成别的（空值、小数、对象）的那条不要，别的照留
+                year = (
+                    str(value).strip()
+                    if isinstance(value, (str, int)) and not isinstance(value, bool)
+                    else ""
+                )
+                if str(key).strip() and year:
+                    self._fooled[str(key).strip()] = year
+            years = sorted(set(self._fooled.values()))[-self.FOOL_KEPT_YEARS :]
+            self._fooled = {k: v for k, v in self._fooled.items() if v in years}

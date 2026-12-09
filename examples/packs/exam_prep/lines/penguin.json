@@ -1,0 +1,104 @@
+{
+  "zh": {
+    "greeting": "嘎唧！陪读见习，冰冰报到",
+    "idle": [
+      "手记：一页，写满了",
+      "笔尖走的直线，比我直",
+      "台灯下面，站得最稳",
+      "橡皮停在脚边，绕不过去",
+      "桌上最亮的是荧光笔的印子",
+      "便签贴得齐，像在列队",
+      "窗外天色，记在页边",
+      "我的铅笔和你的一样长",
+      "草稿纸这摞，比我还稳",
+      "嘎唧~书脊排成一排小墙",
+      "翻页的声音，咔啦，记一笔"
+    ],
+    "timed": {
+      "morning": ["早安，手记翻到新的一页", "早安，扇风口那边最凉快", "早操：摇五下，很稳"],
+      "afternoon": ["午后的风扇呼呼的，凉快", "站岗换成阴凉的那一边"],
+      "evening": ["台灯亮了，手记看得清", "天暗了，我站夜班嘎唧"],
+      "late_night": ["手记：灯亮，人还在", "站着也能打个盹，嘎唧"],
+      "monday": ["手记从新的一页开始", "新的一周，站姿先摆好"],
+      "friday": ["书签挪了位置，记下来", "嘎唧，手记写满一页啦"],
+      "weekend": ["屏幕边没人抢，摇两圈", "嘎唧~桌外安静，适合散步"]
+    },
+    "mood": {
+      "calm": ["站得稳，纸也稳", "靠着书堆，很安心"],
+      "happy": ["嘎唧嘎唧！原地摇了两圈", "开心，手记里画个笑脸"],
+      "sleepy": ["嘎唧…枕着手记睡", "眼皮沉，先画个句号"],
+      "excited": ["嘎唧！绕书堆跑一圈", "翅膀拍起来，记不下啦"],
+      "curious": ["那是什么公式？记一下", "咦，红笔写的是什么"],
+      "sulking": ["嘎唧…摔进橡皮旁边了", "摇劲散了，先站一会儿"]
+    },
+    "personality": {
+      "clingy": ["嘎唧，离你近一点站得稳"],
+      "independent": ["见习生自己站得住"],
+      "lively": ["嘎唧！沿着书脊走钢丝"],
+      "quiet": ["笔响的时候，我小声嘎唧"],
+      "tsundere": ["谁要把你记进手记"],
+      "direct": ["嘎唧，你在，我站得更稳"]
+    },
+    "feed": {
+      "love": ["嘎唧！小鱼配纸香"],
+      "ok": ["嗯，记一笔：一般"],
+      "no": ["这个冰冰不吃，记下来"],
+      "full": ["吃撑了，站得像不倒翁"],
+      "tsundere": ["不好吃…再来一口，记两笔"],
+      "direct": ["香，直接记进手记"]
+    }
+  },
+  "en": {
+    "greeting": "Squink! Trainee Bingbing, study duty",
+    "idle": [
+      "Field notes: one page, filled up",
+      "Pen lines are straighter than me",
+      "Under the lamp I stand my steadiest",
+      "Eraser by my feet. No way round",
+      "Brightest thing here: highlighter marks",
+      "Sticky notes lined up like a queue",
+      "Sky color, noted in the margin",
+      "My pencil is as long as yours",
+      "This paper stack is steadier than me",
+      "Squink~ book spines make a little wall",
+      "Page turn: flick. Making a note"
+    ],
+    "timed": {
+      "morning": [
+        "Morning. Field notes, fresh page",
+        "Morning. Coolest spot is by the fan",
+        "Warm-up: five wobbles. Very steady"
+      ],
+      "afternoon": ["Afternoon fan is humming. Nice and cool", "Watch post moved to the shady side"],
+      "evening": ["Lamp's on. Notes are easy to read", "Dark out. Night watch, squink"],
+      "late_night": ["Notes: lamp on. You're still here", "Can doze standing up. Squink"],
+      "monday": ["Field notes start on a fresh page", "New week. Stance checked first"],
+      "friday": ["Bookmark moved. Noting it down", "Squink, a full page of notes today"],
+      "weekend": ["Screen edge is free. Two laps", "Squink~ quiet out there. Good walk"]
+    },
+    "mood": {
+      "calm": ["Standing steady. Paper's steady too", "Leaning on the book stack. Secure"],
+      "happy": ["Squink squink! Two wobbles on the spot", "Happy. Smiley face in the notes"],
+      "sleepy": ["Squink… napping on the field notes", "Heavy eyes. Drawing a full stop"],
+      "excited": ["Squink! Lapping the book stack", "Flippers flapping. Can't keep notes!"],
+      "curious": ["What's that formula? Noting it", "Ooh, what's written in red"],
+      "sulking": ["Squink… fell next to the eraser", "Wobble's gone. Standing a moment"]
+    },
+    "personality": {
+      "clingy": ["Squink, I stand steadier close to you"],
+      "independent": ["A trainee can stand on its own"],
+      "lively": ["Squink! Tightrope along the book spines"],
+      "quiet": ["Quiet squinks while the pen moves"],
+      "tsundere": ["Who said you'd go in my notes"],
+      "direct": ["Squink, with you here I stand steadier"]
+    },
+    "feed": {
+      "love": ["Squink! Fish with a hint of paper"],
+      "ok": ["Mm. Notes say: so-so"],
+      "no": ["Bingbing doesn't eat this. Noted"],
+      "full": ["So full. Wobbling like a roly-poly"],
+      "tsundere": ["Not tasty… one more bite. Noting twice"],
+      "direct": ["Tasty. Straight into the notes"]
+    }
+  }
+}

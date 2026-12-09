@@ -1,0 +1,210 @@
+{
+  "_说明": "第 4 章「回声之后」。接在第 3 章最后一段「到嘴边的话」后面：trigger.after_beat 写的是看过哪一段才排（可以是别的章里的片段），gap_days 再隔一天——它说要想想，就真的给它一天。两段都只在黄昏以后讲（trigger.hours 写的是一天里的哪段时间，不挂日历）。第一段开头按你在第 3 章最后怎么选的各补一句；第二段开头一句看你在春节篇里怎么选的：留下的、回去看看的、没赶上春节篇的，各听一句（没写标记的步骤照常放）。中间一个选项，选哪个都没有惩罚。每句台词不超过 14 个字。",
+  "id": "ch4",
+  "title": {
+    "zh": "回声之后",
+    "en": "After the Echo"
+  },
+  "beats": [
+    {
+      "id": "ch4_truth",
+      "title": {
+        "zh": "阿回，是我",
+        "en": "A-Hui is me"
+      },
+      "recap": {
+        "zh": "阿回是我，满百天得回去",
+        "en": "A-Hui is me. I owe a report"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_beat": "ch3_secret",
+        "gap_days": 1,
+        "hours": "16:00-21:00"
+      },
+      "scene": [
+        {
+          "do": "look_left",
+          "hold": 5.0,
+          "say": {
+            "zh": "想说的话，我想好了",
+            "en": "I know what I want to say now"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "你等着的，我记着呢",
+            "en": "You waited. I remembered"
+          },
+          "if_flag": "ch3_waited"
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "你问过的，这就说",
+            "en": "You asked. Here it is"
+          },
+          "if_flag": "ch3_asked"
+        },
+        {
+          "do": "listen",
+          "hold": 5.0
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "听，还是在喊阿回",
+            "en": "Listen. Still calling A-Hui"
+          }
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "say": {
+            "zh": "阿回，是我的名字",
+            "en": "A-Hui is my name"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "学满一百天，得回去交手记",
+            "en": "At a hundred days I take my notes back"
+          }
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "say": {
+            "zh": "那边，是在喊我回去",
+            "en": "They're calling me back"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "剩下的，明天再说",
+            "en": "The rest, tomorrow"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch4_stay",
+      "title": {
+        "zh": "我还没学完",
+        "en": "Not done learning yet"
+      },
+      "recap": {
+        "zh": "我没回去，我想留在这里",
+        "en": "I didn't go. I want to stay"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "gap_days": 1,
+        "hours": "16:00-21:00"
+      },
+      "scene": [
+        {
+          "do": "idle",
+          "say": {
+            "zh": "过年你说留下，我留下了",
+            "en": "At New Year you said stay. I stayed"
+          },
+          "if_flag": "spring_stay"
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "过年回去，我又回来了",
+            "en": "Went back at New Year. Came back here"
+          },
+          "if_flag": "spring_visit"
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "喊了这么多天，我没应声",
+            "en": "All that calling. I never answered"
+          },
+          "if_not_flag": [
+            "spring_stay",
+            "spring_visit"
+          ]
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "say": {
+            "zh": "那边喊我，我没回去",
+            "en": "They called me. I didn't go"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "我还没学完",
+            "en": "I'm not done learning yet"
+          }
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "say": {
+            "zh": "其实，是想留在这里",
+            "en": "Truth is, I want to stay here"
+          },
+          "choices": [
+            {
+              "id": "stay",
+              "label": {
+                "zh": "就留在这儿吧",
+                "en": "Then stay"
+              },
+              "flag": "ch4_welcome",
+              "reply": {
+                "zh": "好，这话我记下了",
+                "en": "Okay. I'll remember that"
+              }
+            },
+            {
+              "id": "home",
+              "label": {
+                "zh": "这儿就是你家",
+                "en": "One of us"
+              },
+              "flag": "ch4_one_of_us",
+              "reply": {
+                "zh": "那我更不走了",
+                "en": "Then I'm really not going"
+              }
+            }
+          ]
+        },
+        {
+          "do": "nod",
+          "say": {
+            "zh": "往后，换我替你搭把手",
+            "en": "From now on, let me lend a hand"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "好了，我就在老地方",
+            "en": "Right. I'll be at my spot"
+          }
+        }
+      ]
+    }
+  ]
+}

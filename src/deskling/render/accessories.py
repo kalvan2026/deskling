@@ -28,6 +28,7 @@ from PySide6.QtGui import (
 from deskling.characters import accessories as registry
 from deskling.characters.accessories import ScarfSpec
 from deskling.characters.base import find as find_character
+from deskling.render.pieces import draw_pieces
 
 HAT_RED = QColor(228, 86, 86)
 HAT_TRIM = QColor(255, 253, 248)
@@ -51,6 +52,7 @@ Params = Tuple[float, ...]
 
 SHAPE_HEAD_BAND = 0.3  # 轮廓的上三成算头顶那一带
 SHAPE_BAND_AT = 0.62  # 从头顶往下这么多比例的那一行，算身子中段（围巾带围在这儿）
+SHAPE_FACE_AT = 0.42  # 从头顶往下这么多比例的那一行，算脸的那一带（眼镜架在眼睛上）
 
 
 class Shape(NamedTuple):
@@ -93,6 +95,34 @@ def register_painter(
 def painter_for(name: str) -> Optional[Painter]:
     """按配饰 id 找画法，没有就 None（登记表里有、画法还没写的那种）。"""
     return _PAINTERS.get(name or "")
+
+
+PIECES = "pieces"  # 不写画法、用图元拼的那种配饰共用的画法（见 render/pieces.py）
+
+
+def painter_of(item: registry.Accessory) -> Optional[Painter]:
+    """这件配饰用哪个画法：按 id 登记的那个；没有、可它有图元，就是图元那一种。
+    两样都没有返回 None（画不出来）。"""
+    painter = _PAINTERS.get(item.id)
+    if painter is not None:
+        return painter
+    return _PAINTERS.get(PIECES) if item.has_painting() else None
+
+
+def pieces_painter() -> Optional[Painter]:
+    """图元那一种画法（没登记过就是 None）。"""
+    return _PAINTERS.get(PIECES)
+
+
+def _paint_pieces(p: QPainter, ax: float, ay: float, params: Optional[Params] = None) -> bool:
+    """图元拼的配饰。``params`` 是 ``(图元, 这个形态的配色)``，由 compose 递进来。"""
+    if not params:
+        return False
+    pieces, pal = params
+    return draw_pieces(p, pieces, ax, ay, pal)
+
+
+register_painter(PIECES, _paint_pieces)
 
 
 def registered_params(name: str, ax: float, ay: float) -> Params:

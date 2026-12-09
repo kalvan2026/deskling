@@ -1,6 +1,6 @@
 """完整应用里新接的线：存档、节日开关、记忆和对话、开场剧情、换语言、屏幕上的节日小物、
 菜单和托盘上的开关、锁屏、音量；喂它吃的东西、此刻才有的几样、梦、心意卡、收藏册、
-隐私中心、全局快捷键、给它打扮。
+隐私中心、全局快捷键、给它打扮；头一回见面那场小小的领养，和以后给它改名。
 
 每个测试都用自己的临时主目录、不出声；时间是固定的（2027 年春节前后），
 屏幕一律当「亮着、没锁」——测试结果不看出测试那天的日历，也不看这台机器锁没锁。
@@ -18,8 +18,10 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QSystemTrayIcon
 from test_hotkeys import FakeBackend
 
-from deskling import VERSION, app
+from deskling import APP_NAME, VERSION, app
 from deskling import platform as pet_platform
+from deskling.ai.chat import build_system_prompt
+from deskling.behavior.personality import START_OFFSET
 from deskling.core import i18n, paths
 from deskling.core.config import config_from_dict
 from deskling.core.update import AUTO_CHECK_FILE, UpdateInfo, read_last_attempt, write_last_attempt
@@ -1278,3 +1280,230 @@ def test_flipping_the_systems_reduce_motion_switch_is_followed_without_a_restart
     switch[0] = False  # 又关了
     tick_until(pet, clk, lambda: not pet.window._reduced_motion, limit=30.0)
     assert not pet.sim.reduced_motion
+
+
+# ---------------------------------------------------------------- 领养、改名
+def _finish_with(pet, dialog, name, plus=None):
+    """在领养的小窗里起了名、（要的话）挑一头性子。"""
+    dialog._name._edit.setText(name)  # noqa: SLF001
+    if plus is not None:
+        dialog._temper.rows()[0]._plus.setChecked(plus)  # noqa: SLF001
+
+
+def test_the_first_time_it_opens_the_adoption_once_it_has_walked_in(make_app, home, monkeypatch):
+    timers = _capture_timers(monkeypatch)
+    pet, clk = make_app()
+    lines = said(pet)
+    assert pet.state.introduced is False
+    assert saved_state(home)["pet"]["introduced"] is False, "没办过领养：存档里先记上一笔"
+
+    pet.window.show()
+    assert pet._adoption is None, "还没走到老地方：先不开"
+    pet.bus.emit("pet.entered", clk())
+    dialog = pet._adoption
+    assert dialog is not None and dialog.isVisible()
+    assert dialog.windowModality() == Qt.WindowModality.NonModal, "开着也不挡着逗它"
+    delays = [ms for ms, _fn in timers if ms < 10_000]
+    assert delays == [3000], "开领养的小窗不另排定时器：开场剧情照旧三秒后"
+
+    penguin = next(
+        tile for tile in dialog.tiles() if (tile.character_id, tile.variant_id) == ("penguin", "f")
+    )
+    penguin.click()
+    assert (pet.sim.character_id, pet.sim.variant) == ("penguin", "f"), "点哪一格，屏幕上就是哪只"
+    assert saved_state(home)["pet"]["character"] == "penguin"
+    lines.clear()
+    _finish_with(pet, dialog, "  皮皮  ", plus=True)
+    dialog.accept()  # 三页走完，「就是它了」
+    assert pet._adoption is None and pet.state.introduced
+    assert saved_state(home)["pet"] == {"character": "penguin", "variant": "f", "name": "皮皮"}
+    assert saved_state(home)["personality"] == {"clingy": START_OFFSET}, "挑的性子落进存档"
+    assert lines == ["皮皮，请多指教"], "它开口就这么叫自己"
+    role = pet.sim.character.role_name(pet.sim.variant)
+    prompt = build_system_prompt(pet.conversation._role_name())
+    assert f"名叫「皮皮」的{role}" in prompt, "AI 那边也按这个名字认它"
+    pet.show_companion_card()
+    assert pet._card_dialog._pet_name == "皮皮", "陪伴卡上也是这个名"  # noqa: SLF001
+
+    pet.bus.emit("pet.entered", clk())  # 再走进来一回：不再来
+    assert pet._adoption is None
+    again, clk2 = make_app()  # 重启：也不再来，名字还在
+    assert again.state.introduced and again.state.name == "皮皮"
+    assert again.sim.character_id == "penguin"
+    assert again.sim.personality.value("clingy") == START_OFFSET, "挑的性子重启后还在"
+    again.window.show()
+    again.bus.emit("pet.entered", clk2())
+    assert again._adoption is None
+
+
+def test_skipping_the_adoption_leaves_a_pet_that_works_and_never_comes_back(make_app, home):
+    pet, clk = make_app()
+    lines = said(pet)
+    pet.window.show()
+    pet.show_adoption()
+    pet._adoption.reject()  # 「先这样」
+    assert pet._adoption is None and pet.state.introduced
+    assert saved_state(home)["pet"] == {"character": "duck", "variant": "f"}, "默认那只，没起名"
+    assert "personality" not in saved_state(home), "没挑性子：什么都不多存"
+    assert lines == ["那我先住下啦"]
+    pet.show_adoption()
+    assert pet._adoption is None, "办过一回就不再来"
+    again, _clk = make_app()
+    again.window.show()
+    again.show_adoption()
+    assert again._adoption is None and again.state.introduced
+
+
+def test_what_you_picked_before_skipping_still_counts(make_app, home):
+    """哪一页上点「先这样」都行：跳之前换了谁、起了名、挑了性子，都算数。"""
+    pet, clk = make_app()
+    lines = said(pet)
+    pet.window.show()
+    pet.show_adoption()
+    dialog = pet._adoption
+    dialog.tiles()[0].click()  # 换成第一格那只
+    who = (dialog.tiles()[0].character_id, dialog.tiles()[0].variant_id)
+    dialog._temper.rows()[1]._minus.setChecked(True)  # noqa: SLF001
+    assert pet.state.introduced is False, "还没收尾：先不动存档里的记号"
+    assert lines == ["变身！", "变身完成~"], "换一只和右键菜单里走同一条路：它照旧喊那两声"
+    lines.clear()
+    dialog.skip()
+    assert (pet.sim.character_id, pet.sim.variant) == who
+    assert saved_state(home)["pet"]["character"] == who[0] and saved_state(home)["pet"]["variant"]
+    assert saved_state(home)["personality"] == {"lively": -START_OFFSET}
+    assert lines == ["那我先住下啦"], "没起名：换一句"
+
+
+def test_while_it_is_hidden_or_paused_the_adoption_waits(make_app, home):
+    pet, clk = make_app()
+    pet.window.hide()  # 你刚点了托盘的「藏起来」
+    pet.show_adoption()
+    assert pet._adoption is None and pet.state.introduced is False, "记号留着，下回见面再开"
+    pet.window.show()
+    pet.sim.pause()
+    pet.show_adoption()
+    assert pet._adoption is None
+    pet.sim.resume()
+    pet.show_adoption()
+    assert pet._adoption is not None and pet._adoption.isVisible()
+    pet._adoption.close()  # 直接关掉也算办过
+    assert pet._adoption is None and "introduced" not in saved_state(home)["pet"]
+
+
+def test_a_save_from_an_older_version_never_sees_the_adoption(make_app):
+    old = {"schema_version": 2, "pet": {"character": "cat", "variant": "m"}, "sound": {}}
+    pet, clk = make_app(state=old)
+    assert pet.state.introduced and pet.state.name == ""
+    pet.window.show()
+    pet.bus.emit("pet.entered", clk())
+    assert pet._adoption is None
+
+
+def test_a_save_that_still_says_the_ceremony_is_due_opens_it_next_time(make_app, home):
+    pet, clk = make_app()
+    pet.window.show()
+    pet.show_adoption()
+    assert pet._adoption is not None
+    assert saved_state(home)["pet"]["introduced"] is False, "开着没办完：记号还在"
+    again, clk2 = make_app()
+    again.window.show()
+    again.bus.emit("pet.entered", clk2())
+    assert again._adoption is not None
+
+
+def test_quitting_while_the_adoption_is_open_counts_as_done(make_app, home):
+    pet, clk = make_app()
+    lines = said(pet)
+    pet.window.show()
+    pet.show_adoption()
+    dialog = pet._adoption
+    _finish_with(pet, dialog, "皮皮")
+    pet._on_quit()
+    assert pet._adoption is None and not dialog.isVisible()
+    assert pet.state.introduced and "introduced" not in saved_state(home)["pet"]
+    assert pet.state.name == "", "没办完的不算：名字没落下"
+    assert lines == [], "退出的时候不用再打招呼"
+
+
+def test_renaming_from_the_menu_takes_effect_at_once(make_app, home):
+    pet, clk = make_app(tray=True)
+    lines = said(pet)
+    pet.window.show()
+    assert pet._menu_hooks()["rename_pet"] == pet.show_rename
+    assert pet.tray.toolTip() == APP_NAME, "没起名：提示语里就只有应用名"
+
+    pet.show_rename()
+    dialog = pet._rename
+    assert dialog.isVisible() and dialog.windowModality() == Qt.WindowModality.NonModal
+    assert dialog.name() == ""
+    dialog._page._edit.setText("  皮皮 ")  # noqa: SLF001
+    dialog.accept()  # 「就叫这个」
+    assert pet._rename is None and pet.state.name == "皮皮"
+    assert saved_state(home)["pet"]["name"] == "皮皮"
+    assert lines == ["以后叫皮皮了"]
+    assert pet.tray.toolTip() == f"{APP_NAME} · 皮皮"
+    assert "名叫「皮皮」的" in build_system_prompt(pet.conversation._role_name())
+
+    pet.show_rename()
+    pet._rename._page._edit.setText("毛毛")  # noqa: SLF001
+    pet._rename.reject()  # 「取消」
+    assert pet.state.name == "皮皮"
+    pet.show_rename()
+    pet._rename.close()  # 直接关掉
+    assert pet._rename is None and pet.state.name == "皮皮"
+    pet.show_rename()
+    pet._rename.accept()  # 名字没变：它不用再说一声
+    assert lines == ["以后叫皮皮了"]
+
+    pet.show_rename()
+    pet._rename._page._edit.setText("")  # noqa: SLF001
+    pet._rename.accept()  # 清空：还按形态叫
+    assert pet.state.name == "" and "name" not in saved_state(home)["pet"]
+    assert lines[-1] == "那就还叫小黄鸭妹妹"
+    assert pet.tray.toolTip() == APP_NAME
+    assert "名叫" not in build_system_prompt(pet.conversation._role_name())
+
+    pet.show_rename()
+    pet._rename._page._edit.setText("皮皮")  # noqa: SLF001
+    pet._rename.accept()
+    again, _clk = make_app(tray=True)  # 重启：名字还在
+    assert again.state.name == "皮皮" and again.tray.toolTip() == f"{APP_NAME} · 皮皮"
+
+
+def test_in_english_it_greets_with_the_name_too(make_app):
+    pet, clk = make_app(cfg={"ui": {"language": "en"}})
+    lines = said(pet)
+    pet.window.show()
+    pet.show_adoption()
+    dialog = pet._adoption
+    assert dialog.windowTitle() == "Bring it home"
+    _finish_with(pet, dialog, "Pip")
+    dialog.skip()
+    assert lines == ["Pip, nice to meet you"]
+    pet.show_rename()
+    pet._rename._page._edit.setText("")  # noqa: SLF001
+    pet._rename.accept()
+    assert lines[-1].startswith("Back to ") and lines[-1].endswith(", then")
+
+
+def test_the_open_adoption_and_rename_windows_follow_a_new_text_size_and_language(make_app):
+    pet, clk = make_app()
+    pet.window.show()
+    pet.show_adoption()
+    pet.show_rename()
+    adopt, rename = pet._adoption, pet._rename
+    assert pet._side_windows()[-2:] == [adopt, rename], "换字号、换语言时要带上这两个"
+    try:
+        pet.apply_settings(
+            replace(pet.config, ui=replace(pet.config.ui, text_size="l")), pet.sim.muted
+        )
+        assert pet._adoption is adopt and pet._rename is rename, "开着的小窗不关，跟着换"
+        assert fonts.text_factor() == pytest.approx(1.17)
+        pet.apply_settings(
+            replace(pet.config, ui=replace(pet.config.ui, language="en", text_size="l")),
+            pet.sim.muted,
+        )
+        assert adopt.windowTitle() == "Bring it home", "换了语言，开着的小窗也跟着换"
+        assert rename.windowTitle() == "Rename it"
+    finally:
+        fonts.set_text_size("m")  # 字号是全局的：别留给下一个测试

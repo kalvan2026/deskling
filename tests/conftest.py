@@ -95,6 +95,18 @@ class Recorder:
 
 
 @pytest.fixture(autouse=True)
+def no_pack_left_behind():
+    """每条测试前后都不留任何包。随程序发布的内置包是搭起桌宠（``silent_app``、``--check``）
+    时装上的，角色、叫声、围巾的戴法都登记在全局表里：不拍平的话，前一条测试搭过的桌宠
+    会让后一条多出一只角色来。"""
+    from deskling import packs
+
+    packs.restore_all()
+    yield
+    packs.restore_all()
+
+
+@pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     """测试一律不许联网。需要接口的地方都换成假的。"""
 

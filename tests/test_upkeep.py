@@ -138,3 +138,45 @@ def test_the_systems_reduce_motion_switch_is_asked_about_once_a_round():
     clk.advance(1.0)
     upkeep.tick(clk())
     assert len(asked) == 1, "每二十秒问一遍：主人在系统设置里改过，不用重启就跟上"
+
+
+def test_what_the_integrations_handed_over_lands_first_on_every_beat(monkeypatch):
+    """集成递来的东西在每一拍的最前面落地：这一拍里桌宠问「外面现在怎么样」，拿到的是最新的一手。"""
+    clk = Clock(_at(3, 3))
+    sim = _sim(clk)
+    order = []
+    signals = OwnerSignals()
+    update = signals.update
+
+    def note_update(now, idle):
+        order.append("signal")
+        return update(now, idle)
+
+    monkeypatch.setattr(signals, "update", note_update)
+    # 只有这条测试自己置的「有新东西要存」才算数：看一眼你这一步不改进度
+    monkeypatch.setattr(sim, "apply_context", lambda ctx, now: None)
+    upkeep = Upkeep(
+        sim,
+        None,
+        signals=signals,
+        idle_fn=lambda: 0.0,
+        persist=lambda: order.append("persist"),
+        pump=lambda now: order.append(("pump", now)),
+    )
+    monkeypatch.setattr(upkeep, "_housekeeping", lambda now: order.append("round"))
+    start = clk()
+    sim.progress_dirty = True
+
+    upkeep.tick(start)  # 第一拍：有新东西就存，别的先不做，拍子照走
+    assert order == [("pump", start), "signal", "persist"]
+    upkeep.tick(start + 20)
+    assert order[3:] == [("pump", start + 20), "signal", "round"], (
+        "到了一轮的时候：拍子仍然在最前面"
+    )
+    upkeep.tick(start + 61)  # 离上一回存了一分多钟，可是没有新东西：不存
+    assert order[-3:] == [("pump", start + 61), "signal", "round"]
+    sim.progress_dirty = True
+    upkeep.tick(start + 70)  # 有新东西：这一拍就存；还没到一轮，不做日常检查
+    assert order[-3:] == [("pump", start + 70), "signal", "persist"]
+    upkeep.tick(start + 81)
+    assert order[-3:] == [("pump", start + 81), "signal", "round"]

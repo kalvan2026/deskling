@@ -1,0 +1,178 @@
+{
+  "_说明": "小石头：一颗蹲在屏幕边的小石头。造型只有「团子」一种模板，这里把脚和肚皮关掉、身子压扁，让它看起来像一块石头。想照着做一只自己的，见 docs/MAKE_CHARACTER.md。",
+  "name": "小石头",
+  "names": {"en": "Pebble"},
+  "emoji": "⛰️",
+  "catchphrase": "咚",
+  "persona": "一颗蹲在屏幕边的小石头。话少，句子短，说得慢。不着急，也不催人，只说凉、重、稳这些摸得着的事，偶尔用石头开玩笑，句尾常带「咚」。",
+  "template": {
+    "body": {"rx": 45, "ry": 24, "cy": 76},
+    "colors": {
+      "out": [60, 72, 90],
+      "body_top": [190, 204, 218],
+      "body_bot": [118, 136, 158],
+      "blush": [234, 150, 160],
+      "eye": [40, 48, 64],
+      "belly": [214, 224, 234],
+      "foot": [104, 120, 142]
+    },
+    "eyes": {"dx": 11, "dy": 1, "rx": 3.8, "ry": 4.6},
+    "mouth": "dot",
+    "blush": {"show": true, "dx": 17, "dy": 8},
+    "belly": false,
+    "feet": false
+  },
+  "variants": [
+    {"id": "m", "name": "青石", "names": {"en": "Bluestone"}, "palette": {}},
+    {
+      "id": "f",
+      "name": "雨花石",
+      "names": {"en": "Flowerstone"},
+      "palette": {
+        "out": [128, 92, 62],
+        "body_top": [240, 214, 176],
+        "body_bot": [204, 156, 112],
+        "blush": [240, 140, 130],
+        "eye": [74, 46, 36],
+        "belly": [250, 232, 200],
+        "foot": [184, 142, 100]
+      },
+      "decor": ["lashes", "bow"]
+    }
+  ],
+  "lines": {
+    "zh": {
+      "greeting": "咚。小石头来了",
+      "idle": [
+        "咚。",
+        "今天也很凉",
+        "我坐得住",
+        "这边晒得到太阳",
+        "键盘声像下雨",
+        "搬不动我吧",
+        "我有的是时间",
+        "坐累了靠靠我",
+        "鼠标垫挺软",
+        "我又重了一点",
+        "稳得很",
+        "窗外的风停了",
+        "我替你压着桌角",
+        "摸摸我，凉的",
+        "影子挪了一格",
+        "屏幕的光暖暖的",
+        "石头不滚，只坐着",
+        "你忙你的，我看着",
+        "晒得热热的了"
+      ],
+      "land": ["咚。", "很稳", "落地无声", "纹丝不动"],
+      "sleep": ["Zzz…", "石头也要歇歇", "先躺一会儿"],
+      "wake": ["嗯？", "醒着呢", "一直都在", "没睡，只是闭眼"],
+      "owner_back": ["你回来了", "座位给你留着", "我一直坐这儿", "咚。是你呀"],
+      "come": ["来了，慢一点", "滚过来了"],
+      "morph": ["咚！换个样子", "石头翻了个面"],
+      "morph_variant": ["翻好啦", "另一面也挺好"],
+      "bye": ["我先坐回去了", "下次见", "滚回老地方"],
+      "timed": {
+        "morning": ["早安，太阳晒到我了", "早上的桌面有点凉"],
+        "afternoon": ["影子挪到这边了", "午后的光很软"],
+        "evening": ["灯开了，石头也亮", "天黑了，我还在"],
+        "late_night": ["夜里我替你守着", "夜深了，我陪你"],
+        "monday": ["周一，我先坐稳", "周一的石头最沉"],
+        "friday": ["周五，可以松一点了", "周五的桌面很轻"],
+        "weekend": ["周末，石头睡个懒觉", "周末的桌面真安静"]
+      },
+      "mood": {
+        "calm": ["这样待着就很好", "心里很平"],
+        "happy": ["今天轻了一点点", "石头也会开心"],
+        "sleepy": ["眼皮像石头", "先眯一会儿"],
+        "excited": ["石头蹦了一下", "心跳快了半拍"],
+        "curious": ["那边有声音", "有东西滚过来了"],
+        "sulking": ["哼，先不看那边", "揉一揉就好"]
+      },
+      "personality": {
+        "clingy": ["往你那边挪一点", "挨着桌腿坐"],
+        "independent": ["石头自己待着也行", "我去窗台坐会儿"],
+        "lively": ["今天滚了两圈", "石头也坐不住"],
+        "quiet": ["不说话，也在", "安静地坐着"],
+        "tsundere": ["才不是特意坐这儿", "哼，才不稀罕"],
+        "direct": ["你回来，我高兴", "石头想你了"]
+      },
+      "feed": {
+        "love": ["脆的，好吃", "石头牙口好"],
+        "ok": ["咽得下去", "味道还行"],
+        "no": ["石头不吃辣", "这个太软了"],
+        "full": ["肚子满了，圆了", "再吃就滚不动了"],
+        "tsundere": ["这口先凑合", "换一样行吗"],
+        "direct": ["好吃就是好吃", "再来一口"]
+      }
+    },
+    "en": {
+      "greeting": "Thunk. I'm in",
+      "idle": [
+        "Thunk.",
+        "Cool today.",
+        "I sit well.",
+        "Sun on my side",
+        "Taps like rain",
+        "Can't lift me",
+        "I've got time.",
+        "Lean on me.",
+        "Soft mousepad.",
+        "Heavier today",
+        "Steady.",
+        "Wind stopped.",
+        "A light wind",
+        "Desk stays put",
+        "Feel how cool",
+        "Shadow moved",
+        "Screen's warm",
+        "Still here.",
+        "I don't roll",
+        "Nice view here",
+        "Here if needed",
+        "Sun-warm stone"
+      ],
+      "land": ["Thunk.", "Solid.", "Landed quiet", "Didn't budge"],
+      "sleep": ["Zzz…", "Stones nap too", "Lying a bit"],
+      "wake": ["Hm?", "I'm up.", "Wide awake.", "Wasn't asleep"],
+      "owner_back": ["You're back.", "Seat's saved", "Never moved", "Thunk. You."],
+      "come": ["Coming. Slowly", "Rolling over"],
+      "morph": ["Thunk! New me", "Flipped over"],
+      "morph_variant": ["Flipped.", "Nice this side"],
+      "bye": ["To my spot", "See you", "Rolling home"],
+      "timed": {
+        "morning": ["Sun's on me", "Desk's cool"],
+        "afternoon": ["Shadow's here", "Soft light now"],
+        "evening": ["Lamp's on", "Dark out"],
+        "late_night": ["Keeping watch", "Me too."],
+        "monday": ["Heavy Monday", "I sit tight"],
+        "friday": ["Friday at last", "Light desk day"],
+        "weekend": ["Weekend. Slow", "Quiet weekend"]
+      },
+      "mood": {
+        "calm": ["Sitting. Nice.", "All settled"],
+        "happy": ["Light today", "Stones smile"],
+        "sleepy": ["Heavy eyelids", "A tiny nap"],
+        "excited": ["I hopped!", "Thump thump"],
+        "curious": ["What's that?", "A thing rolled"],
+        "sulking": ["Hmph.", "Pat fixes it"]
+      },
+      "personality": {
+        "clingy": ["Closer to you", "Near your desk"],
+        "independent": ["Fine on my own", "To the sill"],
+        "lively": ["Rolled twice", "Restless today"],
+        "quiet": ["Not talking", "Just sitting"],
+        "tsundere": ["Not waiting", "Who wants pats"],
+        "direct": ["Back? I'm glad", "Missed you"]
+      },
+      "feed": {
+        "love": ["Crunchy. Good.", "Strong teeth"],
+        "ok": ["Goes down", "Not bad"],
+        "no": ["No spice", "Too soft"],
+        "full": ["Round and full", "Can't roll now"],
+        "tsundere": ["It'll do", "Another one?"],
+        "direct": ["Good is good", "One more bite"]
+      }
+    }
+  }
+}

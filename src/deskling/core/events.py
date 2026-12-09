@@ -39,8 +39,12 @@ sim 只负责发事件，不关心谁在听。订阅者的异常会被隔离，�
 ``pet.item_given``         ``item`` 纪念物 id
 ``pet.item_found``         ``item``, ``emoji``, ``label``：它叼回来一件小东西，或者猜对灯谜赢来的
 ``pet.riddle_ended``       ``festival`` 节日 id, ``answered`` 你答没答
+``pet.fool``               ``fool`` 玩笑 id, ``act`` 花样：愚人节的一个小玩笑开始了
+``pet.weekly_report``      ``report`` 上一周的小报（behavior/report.py 的 WeeklyReport）
 ``pet.clock_shifted``      ``seconds`` 时针往回跳了多少秒（负数）
 ``owner.context_changed``  ``state`` 主人状态, ``slot`` 时段, ``late_night``, ``idle_sec``
+``plugin.<id>.<kind>``     集成递来的时刻：``<id>`` 是哪条集成，``<kind>`` 是什么事（``commit``），
+                           data 是它自己带的几项文字和数字（最多 8 项），不带主人的内容
 =========================  ==========================================================
 
 事件里只带时间、状态和它自己的动作，**不带**任何主人的内容：没有按键、没有鼠标

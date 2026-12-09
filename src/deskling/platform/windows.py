@@ -82,9 +82,55 @@ def pet_window_flags(Qt):
     return Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
 
 
+def home_window_flags(Qt):
+    # 和桌宠一样用 Tool 藏出任务栏和 Alt+Tab；不置顶（它要垫在别的窗口底下），
+    # 不接焦点（点它的食盆，你手头的窗口不该失焦）
+    return Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.Tool
+
+
 def tune_window(widget) -> bool:
     """目前没有需要调校的地方。"""
     return False
+
+
+HWND_BOTTOM = 0  # Z 序的最底下
+SWP_NOSIZE, SWP_NOMOVE, SWP_NOACTIVATE = 0x0001, 0x0002, 0x0010
+
+
+def sink_window(widget, user32=None) -> bool:
+    """把窗口垫到 Z 序的最底下：SetWindowPos(HWND_BOTTOM)，不动位置和大小，也不激活它。
+    调用方在窗口露面之前先调一次，露面之后再压一次。
+
+    返回系统收没收这一下。按官方接口实现，没有在真机验证：Tool 窗口可能被系统
+    排在它认的主窗口之上，调用方看到 False 就不该把窗口摆出来。
+    user32 可以替换（测试时用假的）。"""
+    try:
+        if user32 is None:
+            user32 = ctypes.windll.user32
+        user32.SetWindowPos.restype = wintypes.BOOL
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND,
+            wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
+        ]
+        return bool(
+            user32.SetWindowPos(
+                wintypes.HWND(int(widget.winId())),
+                HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+            )
+        )
+    except Exception:  # noqa: BLE001
+        log.debug("SetWindowPos 失败", exc_info=True)
+        return False
 
 
 def ui_font_family() -> str:

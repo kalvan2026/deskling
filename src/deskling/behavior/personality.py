@@ -1,7 +1,8 @@
-"""性格：三根轴上的缓慢偏移。以周计，只看你们怎么相处。
+"""性格：三根轴上的缓慢偏移。以周计，主要看你们怎么相处。
 
-它没有「设定」出来的脾气，底色在每个角色自己的台词里；这里记的只是跟你处久了以后
-慢慢显出来的那一点偏向。偏移是 0 的时候，它的言行和以前一模一样。
+它的底色在每个角色自己的台词里，这里记的只是一点点偏向：刚领养时你给它挑的那一口性子
+（``tint``，很轻，几天不管就淡回去），和跟你处久了以后慢慢显出来的那一部分。
+偏移是 0 的时候，它的言行和以前一模一样。挑的那一口只是个开头，之后照样按相处结算。
 
 - 黏人 ←→ 独立：话多它就黏你，陪着却不怎么说话，它就自己待着也自在。
 - 活泼 ←→ 安静：常摸它、常跟它玩，它就爱动爱闹；不然就安安静静。
@@ -29,6 +30,10 @@ MAX_OFFSET = 0.25  # 偏移的绝对值最多这么多
 TIME_CONSTANT_DAYS = 7.0  # 每天朝「这一天的样子」靠近七分之一
 CLEAR_AT = 0.08  # 偏移过了这条线才看得出来（大约连着三天都这样）
 MIN_DAY_SECONDS = 20 * 60  # 这天至少陪了这么久，才算「在一起相处的一天」
+# 领养时你给它挑的那一口性子落在哪：满偏移的一半。一来看得出，二来不碍事——
+# 中性的日子三天左右就淡回线内，相处反着来一天就看不出、不到一周翻到另一头，
+# 顺着来就照常慢慢涨满
+START_OFFSET = MAX_OFFSET / 2
 
 # 每小时几次：低于下限算少，高于上限算多，中间是过渡带
 _CHATS_PER_HOUR = (0.3, 1.5)
@@ -107,6 +112,8 @@ class Personality:
             except (TypeError, ValueError):
                 self.offset[axis] = 0.0
         self.day = str(day or "")
+        # 结算的节奏（天）：跟着关系阶段变，见 behavior/bond.py 的 pace_days。不存盘，每次启动重新给。
+        self.pace = TIME_CONSTANT_DAYS
 
     # ---- 读 ----
     def value(self, axis: str) -> float:
@@ -181,7 +188,7 @@ class Personality:
             if stat is not None and stat.seconds >= MIN_DAY_SECONDS:
                 targets = daily_targets(stat.seconds, stat.pats, stat.chats)
                 for axis, target in targets.items():
-                    self.offset[axis] = _move(self.offset[axis], target)
+                    self.offset[axis] = _move(self.offset[axis], target, self.pace)
                 moved = True
         # 时钟往回拨、或者昨天它没在：都只把日子翻过去，不动偏移
         self.day = today
@@ -194,14 +201,35 @@ class Personality:
             self.offset[axis] = 0.0
         return changed
 
+    def tint(self, picks: Optional[Mapping[str, object]]) -> bool:
+        """领养时你给它挑的那一口性子：``picks`` 是 ``{轴: -1、0 或 1}``（0 是没挑）。
+
+        挑了的那几根落在 ``START_OFFSET`` 上，没挑的不动。之后照样按相处结算，这里不再管。
+        返回这次动没动。
+        """
+        picks = picks if isinstance(picks, Mapping) else {}
+        moved = False
+        for axis in AXES:
+            try:
+                side = float(picks.get(axis, 0))
+            except (TypeError, ValueError):
+                side = 0.0
+            if side == 0.0:
+                continue
+            value = START_OFFSET if side > 0 else -START_OFFSET
+            if value != self.offset.get(axis, 0.0):
+                self.offset[axis] = value
+                moved = True
+        return moved
+
     # ---- 存 ----
     def to_dict(self) -> Dict[str, Any]:
         # 「结算到哪一天了」总是要存：不然重启以后每次都被当成第一天，永远不结算
-        data: Dict[str, Any] = {"day": self.day}
+        data: Dict[str, Any] = {"day": self.day} if self.day else {}
         for axis in AXES:
             if self.offset[axis]:
                 data[axis] = round(self.offset[axis], 4)
-        return data if self.day else {}
+        return data  # 领养时挑的那一口也要在第一次结算之前就落盘，不然重启一次就没了
 
     @classmethod
     def from_dict(cls, data: Any) -> Personality:
@@ -210,8 +238,10 @@ class Personality:
         return cls(data, str(data.get("day", "") or ""))
 
 
-def _move(current: float, target: float) -> float:
-    return _clamp(current + (target * MAX_OFFSET - current) / TIME_CONSTANT_DAYS)
+def _move(current: float, target: float, pace: float = TIME_CONSTANT_DAYS) -> float:
+    return _clamp(
+        current + (target * MAX_OFFSET - current) / max(1.0, float(pace or TIME_CONSTANT_DAYS))
+    )
 
 
 def _pick(pair: Tuple[str, str], lang: str) -> str:

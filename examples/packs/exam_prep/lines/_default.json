@@ -1,0 +1,96 @@
+{
+  "zh": {
+    "idle": [
+      "纸上又多了一页字",
+      "听着笔尖的沙沙声",
+      "台灯的光圈边上凉快",
+      "草稿纸的边角对得齐齐的",
+      "便签纸上的字，一行行排好",
+      "翻页声一下一下，数得清",
+      "灯座上放着一枚回形针",
+      "杯子边上放着一支笔",
+      "书签又往后挪了",
+      "键盘的缝里有一粒橡皮屑",
+      "桌角那一摞书，摆得真稳",
+      "窗外的天色，又换了一种"
+    ],
+    "timed": {
+      "morning": ["早安，窗帘缝里透光", "早安，桌面是凉的"],
+      "afternoon": ["午后的光斑爬上了桌角", "纸页晒得暖烘烘的"],
+      "evening": ["天暗下来，桌面还亮着", "对面的窗户一盏盏亮了"],
+      "late_night": ["灯亮着，我也醒着", "夜里的桌面，只听得见笔声"],
+      "weekend": ["窗外的光，今天是慢慢的", "桌角多了一杯热茶"]
+    },
+    "mood": {
+      "calm": ["挨着书堆，心里踏实", "灯下这一小块，最安稳"],
+      "happy": ["心情跟纸页一样轻", "今天心里亮堂堂"],
+      "sleepy": ["哈欠…在书堆的影子里睡", "眼皮沉了，先打个盹"],
+      "excited": ["页角翘起来，我按住了", "书堆的影子在跳舞"],
+      "curious": ["咦，页边写了一行小字", "笔袋里露出一截尺子"],
+      "sulking": ["摔了一下，先歇会儿", "哼，靠在书堆上"]
+    },
+    "personality": {
+      "clingy": ["我在，你伸手就摸得到"],
+      "independent": ["书堆旁边留了我的位置"],
+      "lively": ["我一会儿就要换个地方待"],
+      "quiet": ["我把动静收到了最小"],
+      "tsundere": ["又不是特意陪你，顺路"],
+      "direct": ["你来了，桌上就热闹"]
+    },
+    "feed": {
+      "love": ["这一口最香"],
+      "ok": ["慢慢嚼，也还挺好"],
+      "no": ["这个不吃，谢谢"],
+      "full": ["吃饱了，在灯下待一会儿"],
+      "tsundere": ["这口嘛，勉强"],
+      "direct": ["好吃，没话说"]
+    }
+  },
+  "en": {
+    "idle": [
+      "Another page of writing, done",
+      "Listening to the pen's scratch",
+      "Cool spot by the lamp's circle",
+      "Scratch paper edges lined up neat",
+      "Sticky notes in tidy little rows",
+      "Page turns, one by one. Countable",
+      "A paperclip sitting on the lamp base",
+      "A pen lying next to the cup",
+      "The bookmark moved again",
+      "An eraser crumb in the keyboard gap",
+      "That corner stack sits so steady",
+      "The sky outside changed color again"
+    ],
+    "timed": {
+      "morning": ["Morning. Light through the curtain gap", "Morning. The desk is still cool"],
+      "afternoon": ["Afternoon sun patch reached the corner", "Pages are toasty in the sun"],
+      "evening": ["Sky's dark. The desk's still lit", "Windows across the way light up slowly"],
+      "late_night": ["Lamp's on. I'm awake too", "Only pen sounds on the night desk"],
+      "weekend": ["Today the light outside is slow", "A hot cup of tea in the corner"]
+    },
+    "mood": {
+      "calm": ["By the book stack. Grounded", "This little patch of lamp is safest"],
+      "happy": ["Light as a page today", "Feeling bright today"],
+      "sleepy": ["Yawn… napping in the stack's shadow", "Heavy eyes. A quick doze first"],
+      "excited": ["Page corner lifted. Held it down", "The book stack's shadow is dancing"],
+      "curious": ["Hm, a tiny line of text in the margin", "A ruler sticking out of the pencil case"],
+      "sulking": ["Took a tumble. Resting a moment", "Hmph. Leaning on the books"]
+    },
+    "personality": {
+      "clingy": ["Right here. Reach out and I'm there"],
+      "independent": ["There's a spot for me by the books"],
+      "lively": ["I shift spots every little while"],
+      "quiet": ["I've gone as quiet as can be"],
+      "tsundere": ["Not keeping you company. Just passing"],
+      "direct": ["You're here. The desk feels alive"]
+    },
+    "feed": {
+      "love": ["Best bite ever"],
+      "ok": ["Chewing slowly. Not bad at all"],
+      "no": ["Not this one, thanks"],
+      "full": ["Full. Staying under the lamp a while"],
+      "tsundere": ["Hmph. This bite barely counts"],
+      "direct": ["Tasty. No notes"]
+    }
+  }
+}

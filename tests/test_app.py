@@ -314,6 +314,22 @@ def test_settings_save_is_applied_to_the_running_pet(
     assert autostart["calls"] == []  # 没动那个勾，就不碰系统
 
 
+def test_reloading_packs_tells_the_open_settings_window(silent_app, clean_env):
+    """重装完资源包跟开着的设置窗口说一声：哪个包没装全，它照实写在那个包的下面。"""
+    from types import SimpleNamespace
+
+    pet = silent_app()
+    pet.window.stop()
+    told = []
+    pet.settings = SimpleNamespace(show_pack_issues=lambda: told.append(1))
+    pet._apply_packs(config_from_dict({}, env={}))
+    assert told == [1]
+    pet.settings = SimpleNamespace()  # 没有这个口的窗口对象：不出事
+    pet._apply_packs(config_from_dict({}, env={}))
+    pet.settings = None  # 设置窗口没开着
+    pet._apply_packs(config_from_dict({}, env={}))
+
+
 def test_cancelling_settings_changes_nothing(silent_app, home, autostart, monkeypatch):
     monkeypatch.setattr(pet_platform, "open_file", lambda path: True)
     pet = silent_app()
@@ -414,3 +430,76 @@ def test_nested_event_loops_keep_working_after_windows_close(silent_app, qapp, q
     qtbot.wait(300)
     worker.wait()
     assert got == ["ok"]
+
+
+# ---------------------------------------------------------------- 集成
+def test_the_app_comes_with_the_integration_host_and_follows_the_switch(
+    silent_app, qapp, home, monkeypatch
+):
+    """应用带着宿主起来：开着的集成跑在它自己的线程里，事实落到 sim 问的那一个地方；
+    设置里关了它就收工；隐私中心照实写它能碰你什么；退出时收工。"""
+    from dataclasses import replace
+
+    from deskling.core import i18n
+    from deskling.plugins import host as plugin_host
+    from deskling.plugins.base import ACTIVE, OFF, PERM_SYSTEM, Integration
+
+    class Ticker(Integration):
+        id = "ticker"
+        permissions = (PERM_SYSTEM,)
+
+        def start(self, now):
+            self.set_status(ACTIVE)
+            self.fact("sky", "sunny", ttl=600)
+
+    monkeypatch.setattr(plugin_host, "builtin", lambda: (Ticker,))
+    i18n._ensure_loaded()
+    for code, name in ((i18n.ZH, "报天气的"), (i18n.EN, "Weather note")):
+        monkeypatch.setitem(
+            i18n._extra, code, {**i18n._catalogs.get(code, {}), "plug_name_ticker": name}
+        )
+    cfg = config_from_dict({"plugins": {"enabled": ["ticker", "ghost"]}}, env={})
+    pet = app.PetApp(home, cfg, silent=True)
+    pet.window.stop()
+    try:
+        assert pet.sim.world is pet.plugins.world
+        assert pet.plugins.enabled == ("ticker",), "配置里写了、这个版本里没有的，当没看见"
+        deadline = time.monotonic() + 5.0
+        while pet.plugins.status("ticker").level != ACTIVE and time.monotonic() < deadline:
+            time.sleep(0.005)
+        pet.plugins.pump()
+        assert pet.plugins.status("ticker").level == ACTIVE
+        assert pet.plugins.running() == ("ticker",)
+        assert pet.sim.world.get("ticker.sky") == "sunny"
+
+        pet.open_privacy()
+        assert pet._privacy.connections() == ("报天气的：开着。它能问系统要信息。",)
+        pet._privacy.close()
+
+        # 设置里存了一回，把它关了：立刻收工，事实收走
+        pet.apply_settings(replace(cfg, plugins=replace(cfg.plugins, enabled=())), muted=False)
+        pet.plugins.pump()
+        assert pet.plugins.enabled == () and pet.plugins.running() == ()
+        assert pet.plugins.status("ticker").level == OFF
+        assert pet.sim.world.snapshot() == {}
+        pet.open_privacy()
+        assert pet._privacy.connections() == ("报天气的：关着。打开的话，它能问系统要信息。",)
+        pet._privacy.close()
+
+        # 再打开：重新起来
+        pet.apply_settings(cfg, muted=False)
+        deadline = time.monotonic() + 5.0
+        while pet.plugins.status("ticker").level != ACTIVE and time.monotonic() < deadline:
+            time.sleep(0.005)
+        pet.plugins.pump()
+        assert pet.sim.world.get("ticker.sky") == "sunny"
+    finally:
+        pet.plugins.stop()
+    # 诊断里有一行说哪些开着
+    monkeypatch.setattr(pet_platform, "autostart_supported", lambda: True)
+    monkeypatch.setattr(pet_platform, "autostart_enabled", lambda: False)
+    text = app.describe(home, cfg)
+    assert "集成: ticker" in text
+    assert "集成: 都没开" in app.describe(
+        home, replace(cfg, plugins=replace(cfg.plugins, enabled=()))
+    )

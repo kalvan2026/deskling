@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 from dataclasses import dataclass, field
@@ -156,8 +157,8 @@ class CharacterError(ValueError):
     pass
 
 
-def _read_lines_file(path, lang: str) -> Lines:
-    """读一份台词方案文件，取其中一个语言的段。
+def _read_pools(path, lang: str) -> Mapping:
+    """读一份台词方案文件，取其中一个语言的段（原始的字典：栏名 → 台词）。
 
     台词是内容，不写在代码里：每种语言一段，缺哪个事件就用不上那份方案。
     文件缺失、不是合法 JSON、缺语言段都会抛 ``CharacterError``——让角色在
@@ -177,6 +178,42 @@ def _read_lines_file(path, lang: str) -> Lines:
         pools = nested.get(lang) if isinstance(nested, Mapping) else None
     if not isinstance(pools, Mapping):
         raise CharacterError(f"台词方案里没有 {lang!r} 这份: {path}")
+    return pools
+
+
+# 一个语言的台词段里的栏：前几栏是一串台词（greeting 是一句），后四节是 {键: 一串台词}
+_EVENTS = (
+    "idle",
+    "land",
+    "sleep",
+    "wake",
+    "owner_back",
+    "greeting",
+    "come",
+    "morph",
+    "morph_variant",
+    "bye",
+)
+GROUPS = ("timed", "mood", "personality", "feed")
+# 一份台词方案在每个语言下都得有的栏：和 ``Character.check`` 查的是同一批。落地、入睡、
+# 睡醒的时候是从这些栏里抽一句的，栏是空的就抽不出来
+REQUIRED_POOLS = ("idle", "land", "sleep", "wake", "owner_back")
+
+
+def _missing(lines: Lines) -> Optional[str]:
+    """必须的几栏里哪一栏是空的；都写了返回 None。"""
+    for event in REQUIRED_POOLS:
+        if not getattr(lines, event):
+            return event
+    return None if lines.greeting.strip() else "greeting"
+
+
+def _lines_from_pools(pools: Mapping, fallback: Optional[Lines] = None) -> Lines:
+    """一个语言的台词段 → ``Lines``。哪一栏不是列表就当没写。
+
+    ``fallback`` 是底下那一份台词（叠加之前的，或者角色自带的）：没写、写坏了、写成了
+    空列表的栏，照旧用它那一栏。想让哪一栏照旧就别写它——写个空列表抹不掉它。
+    """
 
     def pool(event: str) -> Tuple[str, ...]:
         items = pools.get(event, ())
@@ -204,7 +241,7 @@ def _read_lines_file(path, lang: str) -> Lines:
         if values:
             timed[tag] = values
 
-    return Lines(
+    lines = Lines(
         idle=pool("idle"),
         land=pool("land"),
         sleep=pool("sleep"),
@@ -220,6 +257,53 @@ def _read_lines_file(path, lang: str) -> Lines:
         personality=group("personality"),
         feed=group("feed"),
     )
+    if fallback is not None:
+        kept = {name: getattr(fallback, name) for name in _EVENTS if not getattr(lines, name)}
+        if kept:
+            lines = dataclasses.replace(lines, **kept)
+    return lines
+
+
+def missing_pools(segment: Mapping) -> Optional[str]:
+    """一个语言的台词段（JSON 里那一段原始的字典）缺了必须的哪一栏：没写、写坏了、
+    写成了空列表都算。写全了返回 None。资源包装台词文件的时候用它把关。"""
+    return _missing(_lines_from_pools(segment))
+
+
+def emptied_pools(segment: Mapping) -> Tuple[str, ...]:
+    """台词段里哪几栏被写成了空列表（按栏的声明顺序）。"""
+    return tuple(name for name in _EVENTS if segment.get(name) == [])
+
+
+def unknown_pools(segment: Mapping) -> Tuple[str, ...]:
+    """台词段里哪些键不是台词栏：拼错的栏目名、写错了位置的时段（``timed`` 里的小栏目）。
+    下划线开头的是写给人看的备注，不算。这些键会被悄悄忽略，不说道一声没人知道。"""
+    known = set(_EVENTS) | set(GROUPS) | set(TIME_TAGS)
+    unknown = [
+        str(key) for key in segment if str(key) not in known and not str(key).startswith("_")
+    ]
+    timed = segment.get("timed")
+    if isinstance(timed, Mapping):
+        unknown.extend(
+            f"timed.{key}"
+            for key in timed
+            if str(key) not in TIME_TAGS and not str(key).startswith("_")
+        )
+    return tuple(unknown)
+
+
+def _pools_of(lines: Lines) -> Mapping:
+    """``Lines`` 换回一个语言的台词段（给自带的台词往上叠加用）。"""
+    pools: Dict[str, object] = {}
+    for name in _EVENTS:
+        value = getattr(lines, name)
+        if value:
+            pools[name] = value
+    for name in GROUPS:
+        value = getattr(lines, name)
+        if value:
+            pools[name] = dict(value)
+    return pools
 
 
 # 资源包登记的台词方案文件（角色 id → 文件路径）。取词时先看这里，
@@ -236,37 +320,116 @@ def unregister_lines_source(character_id: str) -> None:
     _LINES_SOURCES.pop(character_id, None)
 
 
-def load_lines(character_id: str, lang: str = "zh") -> Lines:
-    """读一个角色一个语言的台词方案。
+# 台词叠加（资源包用）：一层一层往后叠，每层是 (给所有角色的那一份, {角色 id: 文件})。
+# 取词时先读底下的方案（上一段那两处），再按层的先后把写了的栏换掉。没有包时是空的。
+_LINES_OVERLAYS: List[Tuple[Optional[Path], Dict[str, Path]]] = []
 
-    依次看资源包登记的方案文件和内置的 ``lines/<角色id>.json``，第一份
-    能取到这个语言的就是它——资源包只译了中文时，英文自动落回内置方案。
-    两边都取不到时抛 ``CharacterError``（有包源时报包源的错误，更接近病因）。
-    """
+LINES_OVERLAY_DEFAULT = "_default"  # 台词叠加包里给所有角色的那一份：lines/_default.json
+
+
+def register_lines_overlay(default_path, sources) -> None:
+    """登记一层台词叠加：``sources`` 是 ``{角色 id: 方案文件}``。``default_path`` 先给
+    所有角色垫一层，有专属文件的再盖上去（没有就 None）。后登记的盖前面的。"""
+    _LINES_OVERLAYS.append(
+        (
+            Path(default_path) if default_path is not None else None,
+            {str(cid): Path(path) for cid, path in dict(sources or {}).items()},
+        )
+    )
+
+
+def unregister_lines_overlay() -> None:
+    """卸掉最后登记的那一层台词叠加。"""
+    if _LINES_OVERLAYS:
+        _LINES_OVERLAYS.pop()
+
+
+def _overlay(base: Mapping, top: Mapping) -> Mapping:
+    """``top`` 写了哪一栏就换掉哪一栏，没写的照旧。整栏换，不是往里添几句。
+    分组的四节（timed、mood……）按里面的键算栏：写了一个键只换那一个，别的键照旧。
+    写成空的一栏等于没写（见 ``_lines_from_pools``）。"""
+    out = dict(base)
+    for key, value in top.items():
+        if key in GROUPS and isinstance(value, Mapping):
+            merged = dict(out[key]) if isinstance(out.get(key), Mapping) else {}
+            merged.update({name: items for name, items in value.items() if items})
+            out[key] = merged
+        else:
+            out[key] = value
+    return out
+
+
+def _base_pools(character_id: str, lang: str) -> Tuple[Optional[Mapping], Optional[CharacterError]]:
+    """底下的方案：``(这个语言的台词段, None)``；两处都取不到是 ``(None, 错误)``。"""
     from deskling.core import paths
 
     pack_error = None
     source = _LINES_SOURCES.get(character_id)
     if source is not None:
         try:
-            return _read_lines_file(source, lang)
+            pools = _read_pools(source, lang)
+            # 少了必须的栏：这份在这个语言下用不了，落到内置的那份。装包的时候加载器
+            # 已经说过一声，这里是不让它带病上屏的最后一道
+            if _missing(_lines_from_pools(pools)) is None:
+                return pools, None
+            pack_error = CharacterError(f"台词方案缺了必须的栏: {source}")
         except CharacterError as e:
             pack_error = e
     path = paths.resource("lines") / f"{character_id}.json"
     try:
-        return _read_lines_file(path, lang)
-    except CharacterError:
-        if pack_error is not None:
-            raise pack_error from None
-        raise
+        return _read_pools(path, lang), None
+    except CharacterError as e:
+        # 有包源时报包源的错误，更接近病因
+        return None, pack_error or e
+
+
+def _with_overlays(character_id: str, lang: str, pools: Optional[Mapping]) -> Optional[Mapping]:
+    """把登记的台词叠加一层层换上去。读不到、或者没这个语言的叠加跳过（那一层只译了
+    中文时，英文照旧）。底下的方案没有、一层叠加也没用上就是 None。"""
+    for default_path, sources in _LINES_OVERLAYS:
+        for overlay in (default_path, sources.get(character_id)):
+            if overlay is None:
+                continue
+            try:
+                top = _read_pools(overlay, lang)
+            except CharacterError:
+                continue
+            pools = _overlay(pools, top) if pools is not None else dict(top)
+    return pools
+
+
+def load_lines(character_id: str, lang: str = "zh") -> Lines:
+    """读一个角色一个语言的台词方案。
+
+    底下的方案依次看资源包登记的方案文件和内置的 ``lines/<角色id>.json``，第一份
+    能取到这个语言、必须的栏都齐的就是它——资源包只译了中文时，英文自动落回内置方案。
+    再往上把登记的台词叠加按先后换上去（见 ``register_lines_overlay``），叠加里没写的栏
+    照旧。两边都取不到时抛 ``CharacterError``。
+    """
+    pools, error = _base_pools(character_id, lang)
+    below = _lines_from_pools(pools) if pools is not None else None
+    pools = _with_overlays(character_id, lang, pools)
+    if pools is None:
+        assert error is not None  # 一层叠加都没用上，错误就一定在
+        raise error
+    lines = _lines_from_pools(pools, fallback=below)
+    if below is None and _missing(lines) is not None:
+        assert error is not None
+        raise error  # 只有叠加、底下没有方案：叠出来的缺栏，交给调用方去回退
+    return lines
 
 
 def localized_lines(character: Character, lang: str) -> Lines:
-    """按语言取角色的台词：方案里有这份语言就用它，没有就退回角色自带的。"""
+    """按语言取角色的台词：方案里有这份语言就用它，没有就退回角色自带的。
+    登记过台词叠加的话，退回去的那份也要把叠加换上去。"""
     try:
         return load_lines(character.id, lang)
     except CharacterError:
-        return character.lines
+        if not _LINES_OVERLAYS:
+            return character.lines
+        # 没有方案文件（代码里写的角色，台词是自带的）：叠加照样换在自带的这份上
+        pools = _with_overlays(character.id, lang, _pools_of(character.lines))
+        return character.lines if pools is None else _lines_from_pools(pools, character.lines)
 
 
 def register(character: Character, *, replace: bool = False) -> Character:

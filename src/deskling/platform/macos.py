@@ -229,6 +229,64 @@ def tune_window(widget) -> bool:
         return False
 
 
+# 小窝窗口的层级：桌面图标（kCGDesktopIconWindowLevel = INT32_MIN + 40）上面一格，
+# 也就是所有普通窗口（level 0）的底下。
+_DESKTOP_ICON_LEVEL = -(1 << 31) + 40
+_HOME_LEVEL = _DESKTOP_ICON_LEVEL + 1
+# NSWindowCollectionBehavior：CanJoinAllSpaces | Stationary | IgnoresCycle 是桌面图标那一套
+# （每个桌面空间都在原处，不跟着挪，不进 Cmd+` 的窗口切换）；FullScreenAuxiliary 和桌宠一样，
+# 原生全屏的桌面空间里它也在，照样垫在全屏内容的底下。
+_HOME_COLLECTION_BEHAVIOR = 1 | (1 << 4) | (1 << 6) | (1 << 8)
+
+
+def home_window_flags(Qt):
+    """小窝的窗口：不用 Tool（应用失活时那种窗口会跟着藏起来，小窝得一直在），
+    也不置顶——它要垫在别的窗口底下。不接焦点：点它的食盆，你手头的窗口不该失焦。"""
+    return Qt.FramelessWindowHint | Qt.Window | Qt.WindowDoesNotAcceptFocus
+
+
+def sink_window(widget) -> bool:
+    """把窗口垫到别的窗口底下（小窝用）：层级设到桌面图标上面一格，关掉系统阴影。
+    调完把层级读回来核对，对上了才算成功。
+
+    调用方在窗口露面之前先调一次（句柄已经建出来了），露面之后再压一次。
+    和 tune_window 一样只在真正的 cocoa 窗口上做（离屏插件的句柄不是真的 NSView）。"""
+    from PySide6.QtGui import QGuiApplication
+
+    if QGuiApplication.platformName() != "cocoa":
+        return False
+    try:
+        libobjc = ctypes.cdll.LoadLibrary("/usr/lib/libobjc.dylib")
+        # 参数槽要和实际调用一一对应（同 tune_window）；setLevel: 的参数是有符号的整数
+        msg2 = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", libobjc)
+        )
+        msg_level = ctypes.CFUNCTYPE(
+            ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long
+        )(("objc_msgSend", libobjc))
+        get_level = ctypes.CFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p)(
+            ("objc_msgSend", libobjc)
+        )
+        sel = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_char_p)(("sel_registerName", libobjc))
+        view = ctypes.c_void_p(int(widget.winId()))
+        win = msg2(view, sel(b"window"))
+        if not win:
+            log.warning("home window: 拿不到 NSWindow")
+            return False
+        msg_level(win, sel(b"setLevel:"), _HOME_LEVEL)
+        msg_level(win, sel(b"setCollectionBehavior:"), _HOME_COLLECTION_BEHAVIOR)
+        msg_level(win, sel(b"setHasShadow:"), 0)
+        msg2(win, sel(b"orderBack:"), None)  # 按新的层级重新排一次
+        level = get_level(win, sel(b"level"))
+        if level != _HOME_LEVEL:
+            log.warning("home window: 层级没设上（现在是 %s）", level)
+            return False
+        return True
+    except Exception:  # noqa: BLE001
+        log.exception("小窝窗口贴底失败")
+        return False
+
+
 _UI_FONT_FAMILY: Optional[str] = None  # 进程内只查一次系统字体表
 
 

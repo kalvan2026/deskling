@@ -21,6 +21,7 @@ from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton
 from deskling import APP_NAME, VERSION
 from deskling.core import i18n, paths, privacy
 from deskling.core.config import ENV_API_KEY
+from deskling.plugins.base import PERM_FILES, PERM_LOCATION, PERM_NETWORK, PERM_SYSTEM, PERMISSIONS
 from deskling.ui import privacy_center
 from deskling.ui.privacy_center import GROUPS, PrivacyCenter
 
@@ -946,3 +947,59 @@ def test_every_privacy_key_exists_once_merged(full_home):
     assert in_zh == {key for key in en if key.startswith("privacy_")}
     for key in in_zh:
         assert _placeholders(zh[key]) == _placeholders(en[key]), key
+
+
+# ---------------------------------------------------------------- 它连着外面的什么
+def test_the_page_ends_with_what_it_connects_to_right_now(make_page, full_home):
+    # 应用交来的是「名字、开没开、它碰你什么的几个名字」。名字每次都现问现给：换了语言也跟着换
+    titles = {permission.id: permission.title for permission in PERMISSIONS}
+    rows = [("Git 同伴", True, (PERM_FILES,)), ("天气", False, (PERM_NETWORK, PERM_LOCATION))]
+
+    def connections():
+        return [(name, is_on, [titles[pid]() for pid in perms]) for name, is_on, perms in rows]
+
+    first = [
+        "Git 同伴：开着。它能读你指定的文件。",
+        "天气：关着。打开的话，它能联网、知道你的大致位置。",
+    ]
+    page, _calls, _opened = make_page(full_home, connections=connections)
+    # 开着的写它能碰什么；关着的也写——打开一个之前，先看的就是这一句
+    assert page.connections() == tuple(first)
+    sections = [label.text() for label in page.findChildren(QLabel, "sect")]
+    assert sections[-2:] == ["关于 AI 和联网", "它连着外面的什么"]  # 排在最后一节
+    assert "不存盘，也不导出。" in "".join(_labels(page))
+    assert len(page.findChildren(QPushButton)) == len(DELETABLE) + 4  # 这一节没有按钮
+
+    # 每次露面、每次盘点都现问：开关变了、名单空了、语言换了，都跟着变
+    del rows[:]
+    page.show()
+    assert page.connections() == ("现在还没有能连的东西。",)
+    rows.extend([("天气", True, (PERM_NETWORK, PERM_SYSTEM)), ("节拍器", False, ())])
+    page.refresh()
+    assert page.connections() == (
+        "天气：开着。它能联网、问系统要信息。",
+        "节拍器：关着。它不碰你的东西。",
+    )
+    page.hide()
+    rows[:] = [("Git 同伴", True, (PERM_FILES,)), ("天气", False, (PERM_NETWORK, PERM_LOCATION))]
+    i18n.set_language(i18n.EN)
+    page.retranslate()
+    assert page.connections() == (
+        "Git 同伴: on. It can read files you pick.",
+        "天气: off. If you turn it on, it can go online, know your rough location.",
+    )
+
+
+def test_a_page_nobody_asked_about_integrations_has_no_such_section(make_page, full_home):
+    page, _calls, _opened = make_page(full_home)
+    assert page.connections() == ()
+    assert "它连着外面的什么" not in _labels(page)
+
+
+def test_not_being_able_to_ask_is_shown_as_nothing_to_connect(make_page, full_home, caplog):
+    def broken():
+        raise RuntimeError("问不出来")
+
+    page, _calls, _opened = make_page(full_home, connections=broken)
+    assert page.connections() == ("现在还没有能连的东西。",)
+    assert "问不到集成此刻的样子" in caplog.text

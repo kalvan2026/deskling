@@ -1,4 +1,4 @@
-"""低频维护：台词热加载、每日台词、时段刷新、存档落盘、主人状态感知、剧情、节日话、元旦陪伴卡与情人节心意卡。"""
+"""低频维护：集成递来的东西落地、台词热加载、每日台词、时段刷新、存档落盘、主人状态感知、剧情、节日话、元旦陪伴卡与情人节心意卡。"""
 
 from __future__ import annotations
 
@@ -36,6 +36,7 @@ class Upkeep:
         on_new_year_card: Optional[Callable[[], None]] = None,
         on_note_card: Optional[Callable[[float], bool]] = None,
         on_motion_pref: Optional[Callable[[], None]] = None,
+        pump: Optional[Callable[[float], None]] = None,
     ) -> None:
         self.sim = sim
         self.linebook = linebook
@@ -48,12 +49,18 @@ class Upkeep:
         self._on_new_year_card = on_new_year_card
         self._on_note_card = on_note_card
         self._on_motion_pref = on_motion_pref
+        self._pump = pump
         self._last: Optional[float] = None  # 上一回低频维护是什么时候；还没跑过是 None
         self._last_persist = 0.0
         self._last_signal = 0.0
 
     def tick(self, now: Optional[float] = None) -> None:
         now = time.time() if now is None else now
+
+        # 0. 集成递来的东西（外面的事实、发生的事）在界面线程上落地。放在最前面：
+        #    这一拍里 sim 和别的人问「外面现在怎么样」，拿到的是最新的一手
+        if self._pump is not None:
+            self._pump(now)
 
         # 1. 主人状态感知（每秒一次，只用空闲秒数，不改任何行为）
         if self._signals is not None and now - self._last_signal >= self.SIGNAL_INTERVAL:
@@ -123,6 +130,8 @@ class Upkeep:
         # 节日：第一次过节的纪念、到点的拜年和跨年那一句、一天一次的小动效
         if self._festivals is not None and self._festivals.active(now):
             self.sim.note_milestone("first_festival", now)
+            # 陪它过过的节记下来：有的配饰过了哪个节才到手（behavior/unlocks.py）
+            self.sim.note_festival([ev.id for ev in self._festivals.active(now)], now)
             self.sim.festival_lines(now)
             self.sim.festival_reaction(now)
 

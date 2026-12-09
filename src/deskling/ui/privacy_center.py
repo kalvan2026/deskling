@@ -244,6 +244,8 @@ class PrivacyCenter(QWidget):
     类别，那是还没写盘的那一份也得清的意思。
     ``before_delete(ids)``：动手之前调，用来把占着文件的句柄放开（比如日志），
     Windows 上文件被占用着是删不掉的。
+    ``connections()``：问一句集成此刻的样子，回一个「名字、开没开、它能碰你什么」的
+    清单；写了就在页面末尾多一节「它连着外面的什么」，每次露面都现问。
     """
 
     def __init__(
@@ -253,11 +255,17 @@ class PrivacyCenter(QWidget):
         parent=None,
         *,
         before_delete: Optional[Callable[[Sequence[str]], None]] = None,
+        connections: Optional[Callable[[], Sequence[Tuple[str, bool, Sequence[str]]]]] = None,
     ) -> None:
         super().__init__(parent)
         self._home = Path(home)
         self._on_deleted = on_deleted
         self._before_delete = before_delete
+        # 问一句「集成此刻什么样」：每一行是名字、开没开、它能碰你什么（权限的名字）。
+        # 每次摆这一节都现问，所以开着关着、换了语言都是对的
+        self._connections = connections
+        self._links: Optional[QVBoxLayout] = None
+        self._link_labels: List[QLabel] = []
         self._tr: List[Tuple[Callable[[str], None], str, dict]] = []
         self._rows: Dict[str, PrivacyRow] = {}
         self._items: Dict[str, privacy.DataItem] = {}
@@ -399,6 +407,14 @@ class PrivacyCenter(QWidget):
         box.addLayout(doc_row)
         if self._doc_path is None:
             self._doc_button.hide()  # 打包版没带这份文档：按钮就不摆了
+        # 它连着外面的什么：每条集成一行。不登记文案，摆的时候现问、现拼
+        if self._connections is not None:
+            self._sect(box, "privacy_group_integrations")
+            self._note_key(box, "privacy_integrations_rule", gap=0)
+            self._links = QVBoxLayout()
+            self._links.setSpacing(4)
+            box.addSpacing(8)
+            box.addLayout(self._links)
         box.addStretch(1)
 
     # ------------------------------------------------------------ 看到的样子
@@ -427,6 +443,44 @@ class PrivacyCenter(QWidget):
         total = sum(item.bytes for item in self._items.values())
         self._home_label.setText(i18n.tr("privacy_home", path=str(self._home)))
         self._total_label.setText(i18n.tr("privacy_total", size=privacy.human_size(total)))
+        self._render_connections()
+
+    def connections(self) -> Tuple[str, ...]:
+        """「它连着外面的什么」那一节此刻的几行，从上到下。"""
+        return tuple(label.text() for label in self._link_labels)
+
+    def _render_connections(self) -> None:
+        """照着此刻的样子重摆那一节。每次露面、每次盘点、换语言都会走到这儿。"""
+        if self._links is None:
+            return
+        for label in self._link_labels:
+            self._links.removeWidget(label)
+            label.hide()
+            label.setParent(None)
+            label.deleteLater()
+        del self._link_labels[:]
+        rows: List[Tuple[str, bool, Sequence[str]]] = []
+        if self._connections is not None:
+            try:
+                rows = list(self._connections() or [])
+            except Exception:  # noqa: BLE001 - 问不出来就当没有，这一页照常
+                log.exception("问不到集成此刻的样子")
+        if not rows:
+            self._add_link(i18n.tr("privacy_integrations_none"))
+            return
+        for name, is_on, permission_titles in rows:
+            # 关着的也写它能碰什么：打开一个之前，先看的就是这一句
+            key = "privacy_integration_" + ("on" if is_on else "off")
+            titles = [str(title) for title in permission_titles]
+            if titles:
+                self._add_link(i18n.tr(key, name=name, perms=_join(titles)))
+            else:
+                self._add_link(i18n.tr(key + "_quiet", name=name))
+
+    def _add_link(self, text: str) -> None:
+        label = _note(text)
+        self._link_labels.append(label)
+        self._links.addWidget(label)
 
     def retranslate(self) -> None:
         """界面语言变了：把登记过的文案全部重放一遍，状态条回到默认那句话。"""

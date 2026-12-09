@@ -121,6 +121,8 @@ def build_tray(state):
         extra["extras"] = lambda: [
             (emoji, text, record(name)) for emoji, text, name in state["extras"]
         ]
+    if "pet_name" in state:
+        extra["pet_name"] = lambda: state["pet_name"]
     tray = TrayIcon(
         is_hidden=lambda: state["hidden"],
         set_hidden=record("hidden"),
@@ -683,6 +685,46 @@ def test_the_tray_icon_itself_has_a_name(qapp):
     tray.set_update_available("9.9.9", "https://example.invalid/v9.9.9")  # 提示语别被别的挤掉
     tray._rebuild_menu()
     assert tray.toolTip() == APP_NAME
+
+
+def test_the_tooltip_carries_the_name_you_gave_it(qapp, monkeypatch):
+    """起了名，停在托盘图标上看到的就是「应用名 · 它的名字」；没起名、清空了，就只剩应用名。
+    名字每次现问：改了名说一声（``refresh_tooltip``）就换过来，头像不用重画。"""
+    made = []
+    real = tray_module.make_icon
+    monkeypatch.setattr(
+        tray_module,
+        "make_icon",
+        lambda *args, **kwargs: made.append(1) or real(*args, **kwargs),
+    )
+    state = dict(hidden=False, muted=False, pet_name=None)
+    tray, _calls = build_tray(state)
+    made.clear()  # 构造时画过一次
+    assert tray.toolTip() == APP_NAME and tray.pet_name() == ""
+    state["pet_name"] = "皮皮"
+    assert tray.pet_name() == "皮皮"
+    assert tray.toolTip() == APP_NAME  # 没人说一声，先不换
+    tray.refresh_tooltip()
+    assert tray.toolTip() == f"{APP_NAME} · 皮皮"
+    state["pet_name"] = "  "  # 清空了（只剩空白也就是没起）
+    tray.refresh_tooltip()
+    assert tray.toolTip() == APP_NAME and tray.pet_name() == ""
+    assert made == []  # 改名只换字，不重画头像
+
+
+def test_the_tooltip_puts_the_name_before_the_focus_note(qapp):
+    state = full_state(focus=True, pet_name="皮皮")
+    tray, _calls = build_tray(state)
+    assert tray.toolTip() == f"{APP_NAME} · 皮皮 · 专注模式：它在一旁安静陪着"
+    state["focus"] = False
+    tray._rebuild_menu()  # 弹出之前现问专注状态，提示语跟着改，名字还在
+    assert tray.toolTip() == f"{APP_NAME} · 皮皮"
+
+
+def test_a_tray_without_a_name_callback_is_not_troubled(qapp):
+    tray, _calls = build_tray(dict(hidden=False, muted=False))
+    tray.refresh_tooltip()
+    assert tray.pet_name() == "" and tray.toolTip() == APP_NAME
 
 
 def test_the_tray_menu_reads_english_too(qapp):

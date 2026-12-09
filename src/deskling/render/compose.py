@@ -9,17 +9,20 @@ from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 
 from deskling.characters import accessories as registry
 from deskling.characters.accessories import (
+    FOLLOW_BODY,
     FOLLOW_HEAD,
     FOLLOW_NECK,
     HAT_DROP_MAX,
     SCARF_DROP_MAX,
     SCARF_FOLLOW_FROM,
     SCARF_FOLLOW_FULL,
+    SLOT_FACE,
+    Piece,
 )
 from deskling.characters.base import Character
 from deskling.layout import ART_DX, ART_DY, GROUND, SH, SW
 from deskling.render import accessories as painting
-from deskling.render.accessories import Shape, draw_accessory, painter_for
+from deskling.render.accessories import Shape
 from deskling.render.parts import GRIP
 from deskling.render.poses import POSES
 from deskling.render.primitives import ell, no_pen, pen, rrect
@@ -67,7 +70,8 @@ def draw_pet(
     （叼东西）时跟着挪一部分，免得带子横在脸上；小灯笼那种（``FOLLOW_NONE``）
     是挂在头顶上方的，钉在画布上、始终竖着，身子在底下摇。趴着睡觉时一律不戴
     （睡着就不戴帽子了）。没登记落点的角色照样戴得上：落点按它站着的样子
-    量出来（见 ``_shape``）。
+    量出来（见 ``_shape``）。用图元拼的配饰里标了 ``under`` 的那几个画在角色后面
+    （只对只跟身子的那种管用：背包的包身、披风），其余的照旧画在最上层。
     """
     p.translate(ART_DX, ART_DY)
     # 阴影(不随旋转/跳跃)
@@ -78,14 +82,24 @@ def draw_pet(
     p.setBrush(shadow)
     ell(p, 62, GROUND + 3, 42 - lift * 0.6, 5.5)
 
+    worn = worn_items(character, variant, pose, accessory, accessories)
+    pal = character.variant(variant).palette
     p.save()
     _body(p, pose)
+    for item, spot in worn:
+        # 背包那种（只跟身子）的包身、披风画在角色后面：同一个身子的变换里，先画
+        if spot.under and item.follow == FOLLOW_BODY:
+            p.save()
+            _place(p, spot)
+            ax, ay = spot.anchor
+            painting.draw_pieces(p, spot.under, ax, ay, pal, under=True)
+            p.restore()
     character.draw(p, pose, variant)
     prop = pose.get("prop")
     if prop:
-        draw_prop(p, prop, pose, character.variant(variant).palette)
+        draw_prop(p, prop, pose, pal)
     p.restore()
-    for item, spot in worn_items(character, variant, pose, accessory, accessories):
+    for item, spot in worn:
         p.save()
         if item.follow == FOLLOW_HEAD:
             _body(p, pose)
@@ -93,17 +107,26 @@ def draw_pet(
         elif item.follow == FOLLOW_NECK:
             _body(p, pose)
             _with_scarf(p, character, pose)
+        elif item.follow == FOLLOW_BODY:
+            _body(p, pose)
+        _place(p, spot)
         ax, ay = spot.anchor
-        if spot.scale != 1.0:
-            p.translate(ax, ay)
-            p.scale(spot.scale, spot.scale)
-            p.translate(-ax, -ay)
-        if spot.hand_over:
-            # 尺寸是估出来的，或者落点不是角色登记的那个头顶：画法自己查不到，递给它
-            draw_accessory(p, item.id, ax, ay, spot.params)
+        if spot.front is not None:
+            # 有画在角色后面的图元的：这一遍只画前面的那几个（后面的已经在角色底下画过）
+            painting.draw_pieces(p, spot.front, ax, ay, pal)
         else:
-            draw_accessory(p, item.id, ax, ay)
+            # 尺寸总是递给画法：估出来的、登记过的，或者（用图元拼的）图元和这个形态的配色
+            spot.painter.draw(p, ax, ay, spot.params)
         p.restore()
+
+
+def _place(p: QPainter, spot: "_Spot") -> None:
+    """把画笔挪到这件配饰的落点上，要缩放的绕着落点缩。"""
+    ax, ay = spot.anchor
+    if spot.scale != 1.0:
+        p.translate(ax, ay)
+        p.scale(spot.scale, spot.scale)
+        p.translate(-ax, -ay)
 
 
 def _body(p: QPainter, pose: dict) -> None:
@@ -121,8 +144,10 @@ class _Spot(NamedTuple):
 
     anchor: Tuple[float, float]
     scale: float
-    params: painting.Params
-    hand_over: bool  # 得把尺寸递给画法（见 draw_pet）
+    params: painting.Params  # 这个角色身上它的尺寸；估出来的也算，画法用不上可以不看
+    painter: painting.Painter
+    under: Optional[Tuple[Piece, ...]] = None  # 画在角色后面的那几个图元（没有就是 None）
+    front: Optional[Tuple[Piece, ...]] = None  # 有后面那几个时，照旧画在最上层的其余图元
 
 
 def worn_items(
@@ -134,8 +159,8 @@ def worn_items(
 ) -> Tuple[Tuple[registry.Accessory, _Spot], ...]:
     """这一帧身上实际画出来的配饰和各自的落点，按画的先后（层级低的在前）。
 
-    不认识的配饰、只有登记没有画法的，都跳过。趴着的帧只留 ``worn_lying`` 的。
-    ``accessories`` 可以是一个 id、一串 id，也可以是 ``{位置: 配饰 id}``。
+    不认识的配饰、画不出来的（没有画法也没有图元），都跳过。趴着的帧只留
+    ``worn_lying`` 的。``accessories`` 可以是一个 id、一串 id，也可以是 ``{位置: 配饰 id}``。
     精灵图库画之前先问这一句：一件也戴不上（没登记落点、没有画法）就不另画一份。
     """
     items = registry.resolve(registry.ids_of(accessory, accessories))
@@ -143,7 +168,7 @@ def worn_items(
         items = tuple(item for item in items if item.worn_lying)
     out: List[Tuple[registry.Accessory, _Spot]] = []
     for item in items:
-        painter = painter_for(item.id)
+        painter = painting.painter_of(item)
         if painter is None:
             continue
         spot = _spot(character, variant, item, painter)
@@ -158,8 +183,9 @@ def _spot(
     """这件配饰在这个角色身上的落点和尺寸。
 
     登记了落点就用登记的；没登记就用角色登记的头顶（``hat_anchor``）再挪 ``offset``；
-    连头顶都没登记的角色，量一量它站着的样子，取头顶最宽那一行的中心当头顶。
-    尺寸（围巾带那些数）同理：没登记的就照轮廓估一份。
+    连头顶都没登记的角色，量一量它站着的样子，取头顶最宽那一行的中心当头顶
+    （架在眼睛上的那种取头顶往下小半截，脸的那一带）。尺寸（围巾带那些数）同理：
+    没登记的就照轮廓估一份。用图元拼的配饰把图元和这个形态的配色一起交给画法。
     """
     fit = item.fit(character.id)
     base = character.hat_anchor
@@ -168,16 +194,30 @@ def _spot(
     if fit.anchor is None and (base is None or guessed):
         shape = _shape(character, variant)
         if base is None:
-            base = (shape.head_cx, shape.top)
+            base = (
+                (shape.head_cx, shape.top + (shape.bottom - shape.top) * painting.SHAPE_FACE_AT)
+                if item.slot == SLOT_FACE
+                else (shape.head_cx, shape.top)
+            )
     if fit.anchor is not None:
         ax, ay = fit.anchor
     else:
         ax, ay = base[0] + fit.offset[0], base[1] + fit.offset[1]
-    params = fit.params
-    if guessed:
+    params = fit.params or None  # 没登记尺寸的就是 None（画法用不上参数的不看它）
+    under = front = None
+    if painter is painting.pieces_painter():
+        pieces = item.pieces(character.id)
+        if not pieces:
+            return None  # 这个角色没有它的图样：宁可不戴
+        params = (pieces, character.variant(variant).palette)  # 图元和配色一起交给画法
+        under = tuple(piece for piece in pieces if piece.under)
+        if under and item.follow == FOLLOW_BODY:
+            # 只有只跟身子的那几种和角色在同一个身子的变换里，画得到它后面；戴在头上、脖子上、
+            # 钉在原地的标了 under 也照旧画在最上层（不然图元全标了 under 的那件一笔都不画）
+            under, front = under, tuple(piece for piece in pieces if not piece.under)
+    elif guessed:
         params = painter.guess(shape, ax, ay)
-    hand_over = guessed or (bool(params) and (ax, ay) != character.hat_anchor)
-    return _Spot((float(ax), float(ay)), float(fit.scale), params, hand_over)
+    return _Spot((float(ax), float(ay)), float(fit.scale), params, painter, under, front)
 
 
 # 量过的轮廓，按画法记（同一个角色的同一个画法只量一回）。画法没了，量过的也跟着扔

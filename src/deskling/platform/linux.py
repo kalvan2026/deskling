@@ -96,8 +96,30 @@ def pet_window_flags(Qt):
     return Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
 
 
+def home_window_flags(Qt):
+    # 和桌宠一样用 Tool 藏出任务栏；不置顶（它要垫在别的窗口底下），不接焦点
+    return Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus | Qt.Tool
+
+
 def tune_window(widget) -> bool:
     return False
+
+
+def sink_window(widget) -> bool:
+    """把窗口垫到别的窗口底下：Qt 的 lower()。调用方在窗口露面之前先调一次，露面之后
+    再压一次。窗口连句柄都还没有（拿不到 QWindow）返回 False。
+
+    没有在真机验证：X11 下要看窗口管理器认不认，Wayland 下叠放次序由合成器说了算，
+    应用自己多半改不动。调用方看到 False 就不该把窗口摆出来。"""
+    try:
+        handle = widget.windowHandle()
+        if handle is None:
+            return False
+        handle.lower()
+        return True
+    except Exception:  # noqa: BLE001
+        log.debug("窗口贴底失败", exc_info=True)
+        return False
 
 
 def _paplay_volume(volume: float) -> List[str]:

@@ -17,6 +17,13 @@
 它怎么回应在别处（``behavior/respond.py`` 和 ``behavior/sim.py``）：你连续工作时
 它进入专注模式——走到屏幕下角看书，不冒泡、不叫、不小憩；停下来时回到平时的节奏。
 这里只负责「猜」，一行回应的代码都没有。
+
+**外面的事实**（``WorldSignals``）。你亲手打开的集成（``plugins/``，比如以后的音乐、
+天气、日历）会把「此刻外面是什么样」放进这里：在放音乐、外面在下雨、这个点在开会。
+行为那边的代码问一句 ``world.get("music.playing")`` 就知道，不用认识是哪个集成放的。
+这个模块照样什么都不读：放进来什么就是什么；谁放的、凭什么放、放到什么时候，
+在 ``plugins/`` 那边按权限管。事实只在界面线程上改（宿主每一拍送一次），所以这里
+没有锁；事实会过期，放它的集成一旦不出声，它们自己就散了。
 """
 
 from __future__ import annotations
@@ -24,7 +31,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Optional, Tuple
+from typing import Any, Deque, Dict, Mapping, Optional, Tuple
 
 from deskling.behavior.lines import active_time_tags
 
@@ -159,9 +166,171 @@ class OwnerSignals:
         return self.context is not None and self.context.state != STATE_UNKNOWN
 
 
+# ---------------------------------------------------------------- 外面的事实
+
+FACT_TEXT_MAX = 200  # 一条事实里的文字最长这么多，超了的截掉
+FACT_ITEMS_MAX = 16  # 一条事实里最多装这么多项（列表的元素、字典的键）
+FACT_NAME_MAX = 48  # 事实的名字最长这么多
+
+
+@dataclass(frozen=True)
+class Fact:
+    """外面的一件事：谁放的、什么时候放的、放到什么时候。"""
+
+    name: str
+    value: Any
+    source: str
+    at: float
+    until: Optional[float]  # None：一直作数，等放的人来撤
+
+    def alive(self, now: float) -> bool:
+        return self.until is None or now < self.until
+
+
+def _tidy(value: Any) -> Any:
+    """把一条事实的值整理成小块的纯数据：文字、数字、是/否，或者由它们拼成的一层
+    列表和字典。别的（对象、字节、更深的一层）一律当成「没有」。"""
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return max(-(2**53), min(2**53, value))
+    if isinstance(value, float):
+        return value if value == value and -1e308 < value < 1e308 else None
+    if isinstance(value, str):
+        return value[:FACT_TEXT_MAX]
+    if isinstance(value, Mapping):
+        out: Dict[str, Any] = {}
+        for key, item in list(value.items())[:FACT_ITEMS_MAX]:
+            scalar = (
+                _tidy(item) if isinstance(item, (str, int, float, bool)) or item is None else None
+            )
+            if scalar is not None:
+                out[str(key)[:FACT_TEXT_MAX]] = scalar
+        return out or None
+    if isinstance(value, (list, tuple)):
+        items = [
+            _tidy(item)
+            for item in list(value)[:FACT_ITEMS_MAX]
+            if isinstance(item, (str, int, float, bool)) or item is None
+        ]
+        return tuple(items) if items else None
+    return None
+
+
+def _fact_name(name: Any) -> str:
+    """事实的名字：去两头空白、最长 48 个字。不是文字的（数字、对象）当没有名字。"""
+    return name.strip()[:FACT_NAME_MAX] if isinstance(name, str) else ""
+
+
+class WorldSignals:
+    """外面的事实：``{名字: Fact}``。只在界面线程上用，没有锁。"""
+
+    def __init__(self) -> None:
+        self._facts: Dict[str, Fact] = {}
+
+    def set(
+        self,
+        name: str,
+        value: Any,
+        *,
+        source: str,
+        now: float,
+        ttl: Optional[float] = None,
+    ) -> Optional[Fact]:
+        """放一条事实（或者改它）。值整理完是「没有」的，等于撤掉。
+
+        ``ttl`` 是它还能作数多久（秒）；不写就一直作数，等放的人来撤。
+        值和原来一样、又没有 ``ttl`` 就不动、返回 None；变了（放上了、改了）返回现在
+        这一条；撤掉了、或者放进去的东西本来就是「没有」，也返回 None——想分清
+        「没变」和「撤了」看 ``fact()``。带 ``ttl`` 的每一回都算续命，都会返回。
+        """
+        name = _fact_name(name)
+        if not name:
+            return None
+        old = self._facts.get(name)
+        if old is not None and not old.alive(now):
+            old = None
+        tidy = _tidy(value)
+        if old is not None and tidy == old.value and old.until is None:
+            return None
+        if tidy is None:
+            self._facts.pop(name, None)
+            return None
+        until = None
+        if ttl is not None:
+            try:
+                seconds = float(ttl)
+            except (TypeError, ValueError):
+                seconds = 0.0
+            until = now + max(0.0, seconds)
+            if until <= now:
+                self._facts.pop(name, None)
+                return None
+        fact = Fact(name, tidy, str(source or ""), float(now), until)
+        self._facts[name] = fact
+        return fact
+
+    def clear(self, name: str, *, source: Optional[str] = None) -> Optional[Fact]:
+        """撤掉一条事实。写了 ``source`` 就只撤那个来源放的（别的集成放的同名事实不动）。"""
+        name = _fact_name(name)
+        fact = self._facts.get(name)
+        if fact is None or (source is not None and fact.source != source):
+            return None
+        del self._facts[name]
+        return fact
+
+    def drop(self, source: str) -> Tuple[str, ...]:
+        """把某个来源放的事实全收走：它停了、出错了，或者权限没了。"""
+        source = str(source or "")
+        names = tuple(sorted(name for name, fact in self._facts.items() if fact.source == source))
+        for name in names:
+            del self._facts[name]
+        return names
+
+    def prune(self, now: float) -> Tuple[str, ...]:
+        """收走过期的，返回收走了哪些名字。"""
+        stale = tuple(sorted(name for name, fact in self._facts.items() if not fact.alive(now)))
+        for name in stale:
+            del self._facts[name]
+        return stale
+
+    def fact(self, name: str, now: Optional[float] = None) -> Optional[Fact]:
+        """此刻作数的那一条；没有、过期了都是 None。"""
+        fact = self._facts.get(_fact_name(name))
+        if fact is None or not fact.alive(time.time() if now is None else now):
+            return None
+        return fact
+
+    def get(self, name: str, now: Optional[float] = None) -> Any:
+        """此刻的值；没有、过期了都是 None。"""
+        fact = self.fact(name, now)
+        return None if fact is None else fact.value
+
+    def alive(self, name: str, now: Optional[float] = None) -> bool:
+        return self.fact(name, now) is not None
+
+    def names(self, now: Optional[float] = None) -> Tuple[str, ...]:
+        """此刻作数的全部名字，按字母排。"""
+        at = time.time() if now is None else now
+        return tuple(sorted(name for name, fact in self._facts.items() if fact.alive(at)))
+
+    def snapshot(self, now: Optional[float] = None) -> Dict[str, Any]:
+        """此刻作数的全部事实的值：``{名字: 值}``。给诊断和测试看的。"""
+        at = time.time() if now is None else now
+        return {name: fact.value for name, fact in sorted(self._facts.items()) if fact.alive(at)}
+
+    def clear_all(self) -> None:
+        self._facts.clear()
+
+
 __all__ = [
+    "Fact",
+    "FACT_ITEMS_MAX",
+    "FACT_NAME_MAX",
+    "FACT_TEXT_MAX",
     "OwnerContext",
     "OwnerSignals",
+    "WorldSignals",
     "STATE_ACTIVE",
     "STATE_AWAY",
     "STATE_FOCUSING",

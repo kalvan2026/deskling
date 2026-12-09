@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import functools
 import logging
+import math
 import time
 import traceback
 from typing import Callable, List, Optional, Sequence, Tuple
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFontMetrics, QPainter
+from PySide6.QtGui import QColor, QFontMetrics, QFontMetricsF, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from deskling import platform
@@ -242,7 +243,10 @@ class ChoiceBubble(QWidget):
         pill_h = scaled(PILL_H)
         font = self._buttons[0].font()
         fm = QFontMetrics(font)
-        widest = max(fm.horizontalAdvance(t) for _, t in pairs)
+        # 最宽的一句按真宽度往上取整。四舍五入有时比真宽度窄不到一个像素，而下面省略的判断
+        # 一点不让：真宽度 72.16 的「I think so」就被掐成了「I think …」
+        exact = QFontMetricsF(font)
+        widest = math.ceil(max(exact.horizontalAdvance(t) for _, t in pairs))
         w = min(scaled(PILL_MAX_W), max(scaled(PILL_MIN_W), widest + 2 * scaled(PILL_PAD_X) + 2))
         room = w - 2 * scaled(PILL_PAD_X) - 2
         for index, button in enumerate(self._buttons):

@@ -4,10 +4,13 @@
 import random
 import time
 
+import pytest
+
 from deskling.behavior.personality import (
     AXES,
     CLEAR_AT,
     MAX_OFFSET,
+    START_OFFSET,
     Personality,
     daily_targets,
     describe,
@@ -212,6 +215,85 @@ def test_axis_names_for_settings():
     assert describe("lively", False) == "安静"
 
 
+# ---------------------------------------------------------------- 领养时挑的那一口
+def test_the_tint_you_pick_at_adoption_is_small_and_shows_at_once():
+    p = Personality()
+    assert p.tint({"clingy": 1, "tsundere": -1}) is True
+    assert START_OFFSET == MAX_OFFSET / 2, "幅度小：满偏移的一半"
+    assert CLEAR_AT < START_OFFSET < MAX_OFFSET, "过了看得出来的线，离满还远"
+    assert p.value("clingy") == START_OFFSET and p.value("tsundere") == -START_OFFSET
+    assert p.value("lively") == 0.0, "没挑的那根不动"
+    assert p.traits() == ("clingy", "direct") and p.changed
+    assert p.tint({"clingy": 1, "tsundere": -1}) is False, "再挑一回一样的：不算动过"
+    assert p.tint({}) is False and p.tint(None) is False
+    assert Personality().tint({"no_such_axis": 1}) is False
+
+
+def test_a_tint_that_makes_no_sense_changes_nothing():
+    p = Personality()
+    assert p.tint({"clingy": None, "lively": "x", "tsundere": [1]}) is False
+    assert p.traits() == () and p.to_dict() == {}
+    assert p.tint("clingy") is False
+    leaning = Personality()
+    assert leaning.tint({"clingy": 0.5}) is True and leaning.value("clingy") == START_OFFSET
+    other = Personality()
+    other.tint({"clingy": -3})
+    assert other.value("clingy") == -START_OFFSET, "认得出正负就行"
+    still = Personality()
+    still.tint({"clingy": 0})
+    assert still.value("clingy") == 0.0 and still.to_dict() == {}
+
+
+def test_the_tint_is_saved_before_the_first_settlement():
+    """挑完就存：不然重启一回，那一口性子就没了。"""
+    p = Personality()
+    p.tint({"lively": 1})
+    assert p.to_dict() == {"lively": START_OFFSET}
+    assert Personality.from_dict(p.to_dict()).value("lively") == START_OFFSET
+    assert p.reset() is True and p.to_dict() == {}, "调回默认：那一口也清掉"
+
+
+def test_the_tint_still_settles_with_how_you_treat_it():
+    p = Personality()
+    p.tint({"clingy": 1})
+    _settle(p, 7)  # 第一次见面：只记下日子
+    assert p.value("clingy") == START_OFFSET
+    _settle(p, 8, chats=40)  # 顺着来：和没挑过的一样，照常慢慢涨
+    assert p.value("clingy") == pytest.approx(START_OFFSET + (MAX_OFFSET - START_OFFSET) / 7)
+
+    against = Personality()
+    against.tint({"clingy": 1})
+    _settle(against, 7)
+    for day in range(8, 14):  # 只摸不聊的人：一天就看不出黏人，第六天翻到另一头
+        _settle(against, day, pats=40)
+        if day == 8:
+            assert against.trait("clingy") == "", "反着来一天就看不出"
+        if day == 12:
+            assert against.trait("clingy") == "", "还没翻过去"
+    assert against.trait("clingy") == "independent"
+    assert -MAX_OFFSET < against.value("clingy") < -CLEAR_AT
+
+
+def test_left_alone_the_tint_fades_in_about_three_days():
+    """挑的那一口只是个开头：相处在正中间的日子，三天左右就淡回看不出来。"""
+    even = {  # 让这一根轴的目标是 0 的相处：(陪了多久, 摸了几下, 聊了几句)
+        "clingy": (72000, 35, 18),
+        "lively": (14400, 7, 4),
+        "tsundere": (14400, 5, 5),
+    }
+    for axis, (seconds, pats, chats) in even.items():
+        assert daily_targets(seconds, pats, chats)[axis] == pytest.approx(0.0), axis
+        p = Personality()
+        p.tint({axis: 1})
+        _settle(p, 7)
+        for day in (8, 9):
+            _settle(p, day, seconds=seconds, pats=pats, chats=chats)
+            assert p.trait(axis), (axis, day)
+        _settle(p, 10, seconds=seconds, pats=pats, chats=chats)
+        assert p.trait(axis) == "", (axis, "第三天淡回线内")
+        assert 0.0 < p.value(axis) < CLEAR_AT, "还在那儿，只是看不出来"
+
+
 # ---------------------------------------------------------------- 落到桌宠身上
 BOUNDS = Bounds(0, 1919, 1079)
 
@@ -316,6 +398,16 @@ def test_a_pet_with_a_leaning_sometimes_speaks_like_itself():
     said = _speak(sim, 12)
     assert set(said) <= set(pool), "换出来的都是这个脾气才会说的"
     assert all(a != b for a, b in zip(said, said[1:])), "不连着说同一句"
+
+
+def test_the_tint_shows_in_what_it_does_from_the_first_day():
+    """领养时挑的那一口，当天就看得见：安静的它会咽话，傲娇的它嘴挑。"""
+    sim, clk, stage = _pet(personality={"tsundere": START_OFFSET, "lively": -START_OFFSET})
+    assert sim.personality.traits() == ("quiet", "tsundere")
+    assert sim.personality.hold_back() == 0.4
+    assert sim.personality.taste("ok") == ("no", "tsundere")
+    assert sim._trait_pool(), "这个脾气才会说的那几句，它一开口就可能说"
+    assert sim.personality.to_dict() == {"tsundere": START_OFFSET, "lively": -START_OFFSET}
 
 
 def test_left_to_the_default_chance_about_three_in_ten_come_from_the_leaning():
