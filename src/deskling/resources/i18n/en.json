@@ -286,6 +286,8 @@
   "plug_answer_git_buddy_today": "You committed {n} times today",
   "plug_answer_git_buddy_streak": "{n} days in a row now",
   "plug_note_git_buddy_no_git": "No git command found on this machine.",
+  "plug_name_music": "Music buddy",
+  "plug_what_music": "You play music, it sways along. Asks only what's playing, never your playlists.",
   "privacy_group_integrations": "What it connects to",
   "privacy_integrations_rule": "Integrations connect the pet to things you use. An integration that is off runs no code at all. Before turning one on, read what it can touch. What they hand to the pet is only “what it is like outside right now”: not saved, not exported.",
   "privacy_integrations_none": "There is nothing to connect to yet.",

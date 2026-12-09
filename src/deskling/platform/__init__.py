@@ -27,6 +27,7 @@
                                 失败返回原因码（见下）
     hotkey_unregister(key, mods)
                                 注销；没登记过也静默
+    now_playing()               正在放的歌：(在放吗, 歌名)；问不成返回 None
 
 volume 是 0 到 1 的音量（越界会被夹紧），各平台尽力而为：实现不了音量的播放器
 照原声播放，不报错。1.0 时每个平台的命令行都和不带音量时一模一样。
@@ -293,3 +294,17 @@ def hotkey_unregister(key, mods) -> None:
         current().hotkey_unregister(key, mods)
     except Exception:  # noqa: BLE001
         log.debug("注销快捷键失败", exc_info=True)
+
+
+def now_playing():
+    """正在放的歌：``(在放吗, 歌名)``；问不成返回 ``None``。
+
+    「问不成」包括：这个系统没有这条路、外面的命令不在、卡住了、问的时候报错。
+    怎么问是各后端自己的事（macOS 问 Music 和 Spotify，Windows 问系统的媒体中心），
+    这里只转发，不抛异常。问出来也不代表真在放： ``(False, "")`` 就是没在放。
+    """
+    try:
+        return current().now_playing()
+    except Exception:  # noqa: BLE001 - 问不成就是问不成，别惊动调用方
+        log.debug("问「正在放什么」失败", exc_info=True)
+        return None

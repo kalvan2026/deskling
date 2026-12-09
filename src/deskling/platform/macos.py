@@ -10,10 +10,11 @@ import ctypes
 import logging
 import os
 import plistlib
+import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import Callable, NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional, Tuple
 
 from deskling import BUNDLE_ID
 from deskling.core import paths
@@ -878,3 +879,70 @@ def _release_all_hotkeys() -> None:
 
 
 atexit.register(_release_all_hotkeys)
+
+
+# ---------------------------------------------------------------- 音乐伴侣
+# 一个应用一段脚本：先问「跑没跑」（裸 tell 会把没在跑的应用拉起来），开着的那一个
+# 才编译这段去问。try 兜住拒绝授权之类；问不出歌名只有播放也照样算在放。
+_OSA_ONE_APP = (
+    'set out to ""\n'
+    "try\n"
+    '    tell application "{app}"\n'
+    "        if player state is playing then\n"
+    '            set out to out & "playing" & tab & (name of current track) & linefeed\n'
+    "        end if\n"
+    "    end tell\n"
+    "end try\n"
+    "out\n"
+)
+
+_OSAPPS = ("Music", "Spotify")
+_OSA_RUNNING_SEC = 5.0  # 「跑没跑」这一问的耐心
+_OSA_READ_SEC = 6.0  # 问歌名这一问的耐心（头一回放歌的机器慢一点）
+
+
+def _osa(exe: str, script: str, timeout: float) -> Optional[str]:
+    """跑一小段 AppleScript；卡住、起不来、退出码不是 0 都返回 None，不抛异常。"""
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [exe, "-e", script], capture_output=True, text=True, timeout=timeout
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
+def parse_applescript(text: str) -> Tuple[bool, str]:
+    """读 AppleScript 的答案：一行一个「playing\\t歌名」，谁先在放算谁的。"""
+    for line in str(text).splitlines():
+        parts = line.split("\t")
+        if parts and parts[0].strip() == "playing":
+            title = parts[1].strip() if len(parts) > 1 else ""
+            return True, title
+    return False, ""
+
+
+def now_playing() -> Optional[Tuple[bool, str]]:
+    """正在放的歌：(在放吗, 歌名)；问不成（没有 osascript、卡住、报错）返回 None。
+
+    先问每个播放器「跑没跑」——这一句不拉起应用、不要求它装没装；开着的那一个才
+    编译一段脚本去问歌名。第一次问一台正在放歌的机器，系统会问你要不要允许
+    「控制 Music/Spotify」——拒绝了这一问就问不成，返回 None。
+    """
+    exe = shutil.which("osascript")
+    if exe is None:
+        return None
+    out = ""
+    for app in _OSAPPS:
+        running = _osa(exe, f'application "{app}" is running', _OSA_RUNNING_SEC)
+        if running is None:
+            return None  # 「跑没跑」都问不成：这一刻整条路都不作数
+        if running.strip() != "true":
+            continue
+        answer = _osa(exe, _OSA_ONE_APP.format(app=app), _OSA_READ_SEC)
+        if answer is None:
+            return None
+        out += answer
+    return parse_applescript(out)

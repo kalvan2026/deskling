@@ -383,3 +383,9 @@ def hotkey_register(key, mods, handler) -> Optional[str]:
 def hotkey_unregister(key, mods) -> None:
     """注销一个全局快捷键。没登记过也静默；Linux 上什么都不做。"""
     return None
+
+
+# ---------------------------------------------------------------- 音乐伴侣
+def now_playing() -> Optional[Tuple[bool, str]]:
+    """正在放的歌：Linux 上还没有这条路，一律返回 None（「问不成」）。"""
+    return None

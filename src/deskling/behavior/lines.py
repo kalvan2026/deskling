@@ -119,6 +119,7 @@ class SharedLines:
         default_factory=dict
     )  # 关系阶段的话风，键是等级号
     report: Tuple[str, ...] = ()  # 拿出每周小报时说的
+    music: Tuple[str, ...] = ()  # 听见一首没听过的歌时说的
 
     def timed_lines(self, tags: Sequence[str]) -> Tuple[str, ...]:
         out: List[str] = []
@@ -197,6 +198,7 @@ def shared_lines(lang: str = "zh") -> SharedLines:
             if isinstance(raw_found, str):
                 raw_found = [raw_found]
             report = section.get("report")
+            music = section.get("music")
             result = SharedLines(
                 timed=group(section, "timed"),
                 mood=group(section, "mood"),
@@ -214,6 +216,9 @@ def shared_lines(lang: str = "zh") -> SharedLines:
                 stages=group(section, "stages"),
                 report=tuple(str(s).strip() for s in report if str(s).strip())
                 if isinstance(report, list)
+                else (),
+                music=tuple(str(s).strip() for s in music if str(s).strip())
+                if isinstance(music, list)
                 else (),
             )
     _shared_cache[key] = result

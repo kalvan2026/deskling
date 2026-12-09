@@ -322,6 +322,11 @@ class WorldSignals:
     def clear_all(self) -> None:
         self._facts.clear()
 
+    def music_actions(self, now: Optional[float] = None) -> Tuple[str, ...]:
+        """放音乐时它发呆时愿意多做的小动作（跟着点点头）。没在放就是空的。
+        「有没有在放」看的是 ``music.playing`` 这条事实（音乐伴侣放的）。"""
+        return ("nod",) if bool(self.get("music.playing", now)) else ()
+
 
 __all__ = [
     "Fact",

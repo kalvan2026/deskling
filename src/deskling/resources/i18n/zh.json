@@ -286,6 +286,8 @@
   "plug_answer_git_buddy_today": "今天提交了 {n} 次",
   "plug_answer_git_buddy_streak": "连续 {n} 天都有提交",
   "plug_note_git_buddy_no_git": "这台机器上没找到 git 命令。",
+  "plug_name_music": "音乐伴侣",
+  "plug_what_music": "你在听歌，它跟着晃。只问一句这会儿在放什么，不打听歌单。",
   "privacy_group_integrations": "它连着外面的什么",
   "privacy_integrations_rule": "集成是让它连上你正在用的东西。没打开的集成一行代码都不跑；打开一个之前，先看它能碰你什么。它们递给桌宠的只有「外面现在怎么样」，不存盘，也不导出。",
   "privacy_integrations_none": "现在还没有能连的东西。",

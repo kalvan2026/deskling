@@ -7,15 +7,17 @@ RegisterHotKey 登记全局快捷键。
 import atexit
 import ctypes
 import functools
+import json
 import logging
 import os
+import shutil
 import struct
 import subprocess
 import threading
 from collections import deque
 from ctypes import wintypes
 from pathlib import Path
-from typing import Callable, NamedTuple, Optional
+from typing import Callable, NamedTuple, Optional, Tuple
 
 from deskling.core import paths
 
@@ -793,3 +795,65 @@ def _hotkey_shutdown() -> None:
 
 
 atexit.register(_hotkey_shutdown)
+
+
+# ---------------------------------------------------------------- 音乐伴侣
+# 问系统的媒体中心（SMTC）：所有走系统播放指示的播放器都在这儿。PowerShell 的
+# WinRT 投影要一段样板把异步等到手，输出一行 JSON；头一回起 WinRT 慢一点。
+_SMTC_PS = (
+    "$ErrorActionPreference = 'Stop'\n"
+    "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n"
+    "$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | "
+    "Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and "
+    "$_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]\n"
+    "function Await($op, $t) { $m = $asTask.MakeGenericMethod($t); "
+    "$task = $m.Invoke($null, @($op)); $task.Wait(); $task.Result }\n"
+    "$kind = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,"
+    "Windows.Media.Control,ContentType=WindowsRuntime]\n"
+    "$mgr = Await ($kind::RequestAsync()) $kind\n"
+    "$best = $null\n"
+    "foreach ($s in $mgr.GetSessions()) { if ($null -eq $best -or $s.Name) { $best = $s } }\n"
+    "if ($null -eq $best) { '{ \"playing\": false }'; exit }\n"
+    "if (\"$($best.GetPlaybackInfo().PlaybackStatus)\" -ne 'Playing') "
+    "{ '{ \"playing\": false }'; exit }\n"
+    "$props = Await ($best.TryGetMediaPropertiesAsync()) "
+    "[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties]\n"
+    "@{ playing = $true; title = $props.Title } | ConvertTo-Json -Compress\n"
+)
+
+_SMTC_READ_SEC = 6.0  # 这一问的耐心（头一回起 WinRT 慢一点）
+
+
+def parse_smtc(text: str) -> Tuple[bool, str]:
+    """读 PowerShell 的答案：一行 JSON。看不懂的都当「没在放」。"""
+    text = str(text).strip()
+    if not text:
+        return False, ""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False, ""
+    if not isinstance(data, dict):
+        return False, ""
+    if data.get("playing") is True:
+        return True, str(data.get("title") or "").strip()
+    return False, ""
+
+
+def now_playing() -> Optional[Tuple[bool, str]]:
+    """正在放的歌：(在放吗, 歌名)；问不成（没有 PowerShell、卡住、报错）返回 None。"""
+    exe = shutil.which("powershell")
+    if exe is None:
+        return None
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [exe, "-NoProfile", "-NonInteractive", "-Command", _SMTC_PS],
+            capture_output=True,
+            text=True,
+            timeout=_SMTC_READ_SEC,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+    return parse_smtc(proc.stdout)

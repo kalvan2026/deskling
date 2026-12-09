@@ -237,6 +237,8 @@ class PetSim:
     # 步行速度必须与步幅同步（见 layout.py）: 4 × 8.4 / 0.84 = 40px/s, 否则滑步
     WALK_SPEED = 40.0  # 步行速度 px/s
     PAUSE_CHANCE = 0.004  # 随机命中概率(每帧): 70ms/帧 → 平均约 18 秒停一次
+    GROOVE_CHANCE = 0.3  # 放着音乐的时候，停下脚步有多大概率跟着晃一小段
+    GROOVE_SEC = 2.4  # 跟着音乐晃的一小段有多久
     IDLE_RANGE = (2.0, 5.0)  # 发呆时长(秒)
     NAP_COOLDOWN = 180.0  # 小憩冷却: 睡醒后多久内不再判睡(秒)
 
@@ -1977,6 +1979,18 @@ class PetSim:
                 )
             )
 
+    def on_new_track(self, now: Optional[float] = None) -> None:
+        """一首没听过的歌响起来了（音乐伴侣递来的那一刻）：说一句。
+        正忙着（专注、剧情、深夜）就不出声；歌名它自己知道就好，不带出来。"""
+        now = self._t(now)
+        if not self._free_for_chatter(now):
+            return
+        self._line(shared_lines(self._lang).music, KIND_EVENT, now, rng=self._vrng)
+
+    def _music_on(self) -> bool:
+        """你此刻在不在放音乐（音乐伴侣放进外面事实里的，见 behavior/signals.py）。"""
+        return bool(self.world.get("music.playing"))
+
     def command(
         self,
         action: Optional[str],
@@ -3277,6 +3291,9 @@ class PetSim:
                         and rng.random() < self._nap_chance
                     ):
                         self._turn_in("nap", now, bounds)
+                    elif self._music_on() and rng.random() < self.GROOVE_CHANCE:
+                        # 你在放音乐：不发呆，跟着晃一小段再走
+                        self.set_state("dance", duration=self.GROOVE_SEC, now=now)
                     else:
                         self.set_state("idle", now=now)
                 else:

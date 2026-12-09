@@ -73,6 +73,7 @@ BACKEND_API = (
     "hotkey_supported",
     "hotkey_register",
     "hotkey_unregister",
+    "now_playing",
 )
 
 
@@ -123,6 +124,9 @@ def test_every_backend_survives_running_on_a_foreign_system(tmp_path, name):
     assert backend.open_file(tmp_path / "nope.txt") in (True, False)
     assert isinstance(backend.screen_locked(), bool)
     assert isinstance(backend.screen_off(), bool)
+    # 「正在放什么」：别的系统上没有路，返回 None；跑得通的场合也是 (在放吗, 歌名)
+    answer = backend.now_playing()
+    assert answer is None or (len(answer) == 2 and isinstance(answer[0], bool))
 
 
 def test_facade_idle_seconds_is_a_non_negative_number():
@@ -247,6 +251,37 @@ def test_open_file_never_raises(monkeypatch, tmp_path):
 
     monkeypatch.setattr(platform, "current", lambda: Backend())
     assert platform.open_file(tmp_path / "x.txt") is False
+
+
+def test_now_playing_facade_never_raises(monkeypatch):
+    class Backend:
+        @staticmethod
+        def now_playing():
+            raise RuntimeError("后面的命令炸了")
+
+    monkeypatch.setattr(platform, "current", lambda: Backend())
+    assert platform.now_playing() is None
+
+
+@pytest.mark.parametrize("backend_name", ["macos", "windows"])
+def test_now_playing_survives_a_hanging_command(monkeypatch, backend_name):
+    """外面的命令卡住了：超时把它收掉，这一问当「问不成」，不炸也不挂。"""
+    import subprocess
+
+    backend = importlib.import_module("deskling.platform." + backend_name)
+
+    def hang(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=cmd[0], timeout=1)
+
+    monkeypatch.setattr(backend.subprocess, "run", hang)
+    monkeypatch.setattr(backend.shutil, "which", lambda name: "/usr/bin/fake")
+    assert backend.now_playing() is None
+
+
+def test_now_playing_has_no_road_on_linux():
+    from deskling.platform import linux
+
+    assert linux.now_playing() is None
 
 
 def test_os_detection_lives_in_one_place():

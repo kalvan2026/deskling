@@ -455,7 +455,10 @@ class PetApp:
             idle_actions=IdleActionScheduler(),
             accessory_for=self._worn,
             effect_for=lambda: self._effects(time.time()),
-            actions_for=lambda: self.festivals.idle_actions(time.time()),
+            actions_for=lambda: (
+                *self.festivals.idle_actions(time.time()),
+                *self.world.music_actions(),  # 你在放音乐：发呆时它跟着点点头
+            ),
             show_companion_card=self.show_companion_card,
             bus=self.bus,
             menu_hooks=self._menu_hooks,
@@ -492,6 +495,8 @@ class PetApp:
         self.bus.subscribe("pet.item_found", lambda _event: self._home_trinkets())
         # 你提交了一次（Git 同伴）：它为你冒一串爱心，不说话、不凑过来
         self.bus.subscribe("plugin.git_buddy.new_commit", lambda _event: self.sim.celebrate())
+        # 一首没听过的歌响起来了（音乐伴侣）：说一句「这首还没听过」
+        self.bus.subscribe("plugin.music.new_track", lambda _event: self.sim.on_new_track())
 
         # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
         self.hotkeys = HotkeyManager(backend=self.hotkey_backend)
