@@ -34,7 +34,7 @@ from deskling.render.motion import FOOL_FLIP_LIFT_PX, fool_flip
 from deskling.ui import pet_window
 
 SCREEN = Bounds(0, 1920, 1080)
-YEAR = 1970  # 测试用的年份：存档里记的就是它
+YEAR = 2000  # 测试用的年份：存档里记的就是它。前后拨一年都还在 Windows 的 mktime 范围里
 REVEAL_ZH, REVEAL_EN = "逗你玩呢，我好好的", "Just kidding, I'm fine"
 FLIP_ZH, FLIP_EN = "翻了个面，毫发无伤", "Flipped over! Not a scratch"
 LAUGH_ZH, LAUGH_EN = "嘿嘿，愚人节快乐", "Hehe, happy April Fools'"

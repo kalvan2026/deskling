@@ -259,7 +259,8 @@ def _license_destination(title: str, version: str, relative: str) -> str:
     if parts[0].lower().endswith(".dist-info"):
         parts = parts[1:]
     folder = re.sub(r"[^A-Za-z0-9._-]", "_", f"{title}-{version}")
-    return str(Path("Qt") / folder / Path(*parts))
+    # zip 里的路径按规范一律正斜杠；Windows 上 str(Path) 会给出反斜杠
+    return (Path("Qt") / folder / Path(*parts)).as_posix()
 
 
 def qt_license_files(distributions=None) -> List[Tuple[str, str]]:

@@ -169,9 +169,15 @@ def _prepare(build, monkeypatch, tmp_path: Path) -> None:
 
 
 def _always_shipped(names: list, top) -> set:
-    """zip 里的文件名单：确认最外层只有 top 这几样，再去掉随打包环境走的许可文件。"""
+    """zip 里的文件名单：确认最外层只有 top 这几样，再去掉随打包环境走的许可文件
+    （Python / PyInstaller 的两个；Qt 的 wheel 带哪些许可见打包环境，
+    ``licenses/Qt/`` 整个目录都是它说了算）。"""
     assert all(Path(name).parts[0] in top for name in names), names
-    return {name for name in names if Path(name).name not in ENV_DEPENDENT}
+    return {
+        name
+        for name in names
+        if Path(name).name not in ENV_DEPENDENT and "Qt" not in Path(name).parts
+    }
 
 
 # ---------------------------------------------------------------- 找 Inno Setup

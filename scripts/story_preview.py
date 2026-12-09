@@ -811,10 +811,11 @@ def main(
             if sheet is not None:
                 tiles = preview.make_sheet(sheet)
                 out("")
-                out(f"对照图：{sheet}（{tiles} 格）")
+                # 路径打成教材里能照着敲的样子：分隔符跟教程一致，不用系统的那个
+                out(f"对照图：{Path(sheet).as_posix()}（{tiles} 格）")
             if folder is not None:
                 (folder / "timeline.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-                out(f"每一帧：{folder}（{preview.frames} 帧）")
+                out(f"每一帧：{folder.as_posix()}（{preview.frames} 帧）")
             steps, spoken, skipped_steps = preview.counts()
             out("")
             out(f"走到了第 {steps} 步、放出来 {spoken} 句（跳过 {skipped_steps} 步）。")

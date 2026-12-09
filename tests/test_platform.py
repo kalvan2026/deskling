@@ -88,8 +88,10 @@ def test_every_backend_declares_the_full_interface(name, qapp):
     for member in BACKEND_API:
         assert callable(getattr(backend, member, None)), (name, member)
     family = backend.ui_font_family()
-    if name == "macos" and "PingFang SC" not in QFontDatabase.families():
-        # mac 的实现查完字体表才发现这台机器没有中文界面字体时，宁可空着交给 Qt 兜底
+    families = QFontDatabase.families()
+    if name == "macos" and families and "PingFang SC" not in families:
+        # mac 的实现查完字体表才发现这台机器没有中文界面字体时，宁可空着交给 Qt 兜底；
+        # 字体表整个拿不到（离屏的 Windows CI 是张空表）时它按原样报，不猜
         assert family == "", (name, family)
     else:
         assert family, (name, family)  # 各平台报自己的界面字体
