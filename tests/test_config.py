@@ -816,4 +816,5 @@ def test_writing_an_export_leaves_no_half_file_and_keeps_it_private(tmp_path):
     blocked.write_text("这是个文件", encoding="utf-8")
     with pytest.raises(OSError):  # 写不进去：只抛异常，不留临时文件
         cfg.write_export(blocked / "x.json", "{}\n")
-    assert [p.name for p in tmp_path.iterdir()] == ["out", "not-a-folder"]
+    # 目录项给出来什么顺序是文件系统说了算（NTFS 按名字排，ext4 按哈希）：排好了再比
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["not-a-folder", "out"]

@@ -400,6 +400,12 @@ def _json_hint(e: json.JSONDecodeError, text: str) -> str:
         return "多半是用成了中文引号"
     if char == "'":
         return "多半是引号用成了单个的"
+    if e.msg.startswith("Illegal trailing comma"):
+        # 3.13 起解析器自己认得尾逗号，报错点就落在逗号上（旧版本指到后面的括号、
+        # 报的是「想要一个键名」）；那句报错里自带是数组还是对象
+        if "array" in e.msg:
+            return "多半是数组最后一项后面多了一个逗号"
+        return "多半是最后一项后面多了一个逗号"
     if e.msg.startswith("Expecting property name"):
         if char == "}":
             return "多半是最后一项后面多了一个逗号"

@@ -1,6 +1,7 @@
 """资源包：扫描、装载、卸载、冲突与恢复。坏包不能致命，卸载必须干净。"""
 
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -153,9 +154,13 @@ def test_broken_json_says_where_and_what_is_probably_wrong(home):
         return packs.scan(home)[0].issues
 
     manifest.write_text('{\n  "id": "typo",\n  "name": "小石头",\n}\n', encoding="utf-8")
-    assert issues() == (
-        "pack.json 不是合法的 JSON（第 4 行第 1 列：多半是最后一项后面多了一个逗号）",
-    )
+    # 3.13 起解析器认得尾逗号，报错点落在逗号上（第 3 行第 16 列）；
+    # 旧版本指到下一行的花括号（第 4 行第 1 列）
+    if sys.version_info >= (3, 13):
+        expected = "pack.json 不是合法的 JSON（第 3 行第 16 列：多半是最后一项后面多了一个逗号）"
+    else:
+        expected = "pack.json 不是合法的 JSON（第 4 行第 1 列：多半是最后一项后面多了一个逗号）"
+    assert issues() == (expected,)
     (info,) = packs.scan(home)  # 读不出内容就只说这一句，不再跟着「缺 name」那些
     assert info.id == "typo" and info.path == root and not info.name
 
