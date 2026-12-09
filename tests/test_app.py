@@ -458,7 +458,10 @@ def test_the_app_comes_with_the_integration_host_and_follows_the_switch(
         monkeypatch.setitem(
             i18n._extra, code, {**i18n._catalogs.get(code, {}), "plug_name_ticker": name}
         )
-    cfg = config_from_dict({"plugins": {"enabled": ["ticker", "ghost"]}}, env={})
+    # ui.language 不写死的话，应用会按系统语言猜（CI 的 LANG 是 C → en），下面中文断言全翻车
+    cfg = config_from_dict(
+        {"ui": {"language": "zh"}, "plugins": {"enabled": ["ticker", "ghost"]}}, env={}
+    )
     pet = app.PetApp(home, cfg, silent=True)
     pet.window.stop()
     try:

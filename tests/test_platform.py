@@ -11,6 +11,7 @@ import subprocess
 import types
 
 import pytest
+from PySide6.QtGui import QFontDatabase
 
 from deskling import platform
 from deskling.core import paths
@@ -82,11 +83,16 @@ def test_current_backend_is_importable():
 
 
 @pytest.mark.parametrize("name", BACKENDS)
-def test_every_backend_declares_the_full_interface(name):
+def test_every_backend_declares_the_full_interface(name, qapp):
     backend = importlib.import_module("deskling.platform." + name)
     for member in BACKEND_API:
         assert callable(getattr(backend, member, None)), (name, member)
-    assert backend.ui_font_family()  # 每个平台都有自己的界面字体
+    family = backend.ui_font_family()
+    if name == "macos" and "PingFang SC" not in QFontDatabase.families():
+        # mac 的实现查完字体表才发现这台机器没有中文界面字体时，宁可空着交给 Qt 兜底
+        assert family == "", (name, family)
+    else:
+        assert family, (name, family)  # 各平台报自己的界面字体
 
 
 @pytest.mark.parametrize("name", BACKENDS)

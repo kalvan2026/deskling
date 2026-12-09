@@ -1,6 +1,7 @@
 """资源包：扫描、装载、卸载、冲突与恢复。坏包不能致命，卸载必须干净。"""
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -620,7 +621,10 @@ def test_the_pet_still_sleeps_and_wakes_under_such_a_pack(home, monkeypatch):
     monkeypatch.setattr(sim, "speak", said.append)
     sim.set_language("zh", force=True)
     own = get("cat").lines
-    sim.set_state("sleep", kind="manual", now=0.0, announce=True)
+    local = time.localtime()
+    noon = time.mktime((local.tm_year, local.tm_mon, local.tm_mday, 12, 0, 0, 0, 0, -1))
+    # 它自己想说的话深夜不发（本地 22 点到次日 5 点安静）：给本地正午，哪个时区都算白天
+    sim.set_state("sleep", kind="manual", now=noon, announce=True)
     assert sim.state == "sleep" and said[0] in own.sleep
     sim.start_walk(now=1.0)  # 睡着时叫它走：先说一句睡醒的
     assert sim.state == "walk" and said[-1] in own.wake

@@ -432,7 +432,8 @@ TRANSFER_KEYS = {
     "import_failed_title",
     "import_err_unreadable",
     "import_err_too_big",
-    "import_err_bad_json",
+    # import_err_bad_json（不带行号的那句）不在这里：走到它靠旧解释器对超深 JSON 直接
+    # RecursionError（不给行号），新解释器报得出行号、走的是带行号那句。单测直接问映射钉住它
     "import_err_bad_json_line",
     "import_err_not_object",
     "import_err_empty",
@@ -908,3 +909,28 @@ def test_the_advanced_search_and_transfer_words_are_really_used_by_the_ui(
     assert any("3" in text for text in notes)
     for lang in ("zh", "en"):  # 读不出来的那句，两种语言都真的弹出来过
         assert i18n.translated("import_err_unreadable", lang) in shown
+
+
+def test_the_plain_bad_json_word_is_really_used(monkeypatch):
+    """JSON 写坏、不带行号的那句只有「套得太深」才走到：旧解释器对超深 JSON 直接
+    RecursionError（不给行号），新解释器给得出行号、走的是带行号那句。沿 UI 的路
+    问不出它，直接问弹窗文案的映射，把这个词和带行号那句一起钉住。"""
+    from deskling.core.config import ConfigImportError
+    from deskling.ui.settings import SettingsDialog
+
+    i18n._ensure_loaded()
+    zh, en = i18n._catalogs["zh"], i18n._catalogs["en"]
+    assert "import_err_bad_json" in zh and "import_err_bad_json" in en
+    assert "import_err_bad_json_line" in zh and "import_err_bad_json_line" in en
+
+    asked = []
+    real = i18n.tr
+
+    def spy(key, **kw):
+        asked.append(key)
+        return real(key, **kw)
+
+    monkeypatch.setattr(i18n, "tr", spy)
+    SettingsDialog._import_error(ConfigImportError("bad_json"))
+    SettingsDialog._import_error(ConfigImportError("bad_json", 4))
+    assert asked == ["import_err_bad_json", "import_err_bad_json_line"]
