@@ -42,6 +42,8 @@ a = Analysis(
         # platform 包按名字动态导入后端，静态分析看不到。只带当前系统的那个就够了。
         "deskling.platform." + {"darwin": "macos", "win32": "windows"}.get(
             sys.platform, "linux"),
+        # 集成也按名字动态导入（plugins/builtin.py 的名单），同样要一个个列上。
+        "deskling.plugins.git_buddy",
     ],
     hookspath=[],
     hooksconfig={},

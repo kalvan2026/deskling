@@ -490,6 +490,8 @@ class PetApp:
         self.plugins.start()  # 配置里打开了的集成，这时才起（默认一个都没有）
         # 叼回来一样东西：小窝边上摆的那几件跟着换
         self.bus.subscribe("pet.item_found", lambda _event: self._home_trinkets())
+        # 你提交了一次（Git 同伴）：它为你冒一串爱心，不说话、不凑过来
+        self.bus.subscribe("plugin.git_buddy.new_commit", lambda _event: self.sim.celebrate())
 
         # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
         self.hotkeys = HotkeyManager(backend=self.hotkey_backend)

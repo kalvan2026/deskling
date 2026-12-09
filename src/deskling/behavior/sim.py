@@ -1965,6 +1965,18 @@ class PetSim:
         self._switch("fall", now)
         self.frame_i = 0
 
+    def celebrate(self) -> None:
+        """为你高兴一下：冒一串爱心，不说话、不凑过来、不打断正在做的事。
+        你提交了一次代码，它就这样恭喜你（Git 同伴递来的那一刻）。"""
+        for _ in range(7):
+            self.hearts.append(
+                Heart(
+                    PAD + SW // 2 + self._rng.uniform(-20, 20),
+                    BUBBLE_AREA + 26,
+                    self._rng,
+                )
+            )
+
     def command(
         self,
         action: Optional[str],
@@ -2015,14 +2027,7 @@ class PetSim:
         elif action == "dance":
             self.set_state("dance", now=now)
         elif action == "hearts":
-            for _ in range(7):
-                self.hearts.append(
-                    Heart(
-                        PAD + SW // 2 + self._rng.uniform(-20, 20),
-                        BUBBLE_AREA + 26,
-                        self._rng,
-                    )
-                )
+            self.celebrate()
         elif action == "come":
             self.come_x = cursor_x
             self._come_purpose = "come"

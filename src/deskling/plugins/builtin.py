@@ -21,8 +21,8 @@ from deskling.plugins.base import Integration, problems_of
 
 log = logging.getLogger(__name__)
 
-# 内置集成的名单（文件名，不带 .py）。现在一个都还没有。
-BUILTIN: Tuple[str, ...] = ()
+# 内置集成的名单（文件名，不带 .py）。
+BUILTIN: Tuple[str, ...] = ("git_buddy",)
 
 
 def builtin() -> Tuple[Type[Integration], ...]:
