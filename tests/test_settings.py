@@ -926,12 +926,12 @@ def test_volume_slider_saves_the_volume(make, clean_env):
     dialog.volume.setValue(64)
     assert dialog.volume_label.text() == "64 %"  # 旁边的百分数立刻跟着动
     assert _settled(dialog) and len(saved) == 1
-    assert read(home)["sound"] == {"volume": 0.64}
+    assert read(home)["sound"] == {"volume": 0.64, "voice": False}
     (new_config, _muted) = saved[0]
     assert new_config.sound.volume == 0.64
     dialog.volume.setValue(0)
     assert _settled(dialog)
-    assert read(home)["sound"] == {"volume": 0.0}  # 拉到头是 0，不是「没存」
+    assert read(home)["sound"] == {"volume": 0.0, "voice": False}  # 拉到头是 0，不是「没存」
 
 
 def test_volume_slider_paints_its_own_track():
@@ -1130,7 +1130,7 @@ def test_saving_one_thing_leaves_the_untouched_keys_alone(make, clean_env):
     assert (behavior["bedtime_weekday"], behavior["bedtime_weekend"]) == ("22:45", "00:30")
     assert (behavior["quiet_hours_start"], behavior["quiet_hours_end"]) == ("21:00", "07:30")
     data = read(home)
-    assert data["sound"] == {"volume": 0.2}
+    assert data["sound"] == {"volume": 0.2, "voice": False}
     assert data["pomodoro"] == {"work_min": 45, "break_min": 15}
 
 
@@ -1522,7 +1522,7 @@ def test_switching_language_with_the_dialog_open_carries_the_rest_along(make, cl
     dialog.language.setCurrentIndex(dialog.language.findData("en"))
     data = read(home)
     assert data["ui"] == {"language": "en", "text_size": "m", "high_contrast": False}
-    assert data["sound"] == {"volume": 0.5} and data["pomodoro"]["work_min"] == 40
+    assert data["sound"] == {"volume": 0.5, "voice": False} and data["pomodoro"]["work_min"] == 40
     assert data["behavior"]["hourly_line_budget"] == 2
     assert data["behavior"]["bedtime_weekday"] == "23:30"
 
@@ -2713,6 +2713,7 @@ SAMPLE = {
     ("plugins", "enabled"): _one("plugins", "enabled", ["sample"]),
     ("plugins", "settings"): _one("plugins", "settings", {"sample": {"city": "北京", "unit": "f"}}),
     ("sound", "volume"): _one("sound", "volume", 0.37),
+    ("sound", "voice"): _one("sound", "voice", True),
     ("pomodoro", "work_min"): _one("pomodoro", "work_min", 45),
     ("pomodoro", "break_min"): _one("pomodoro", "break_min", 15),
     # 小窝的四项在桌宠右键菜单里改，设置窗口里没有控件；读配置时原样认下
@@ -2726,6 +2727,7 @@ SAMPLE = {
 SWITCHES = {
     ("ui", "high_contrast"): "high_contrast",
     ("update", "auto_check"): "update_auto",
+    ("sound", "voice"): "voice_say",
     ("behavior", "bedtime_enabled"): "bedtime",
     ("behavior", "focus_mode"): "focus_mode",
     ("behavior", "return_ritual"): "return_ritual",
@@ -3757,7 +3759,10 @@ def test_import_overlays_the_config_and_rebuilds_every_page(make, monkeypatch, t
     dialog.nap_max.setValue(45)  # 导入之后接着改：导入进来的值不会被冲回去
     assert dialog._flush_save()
     after = read(home)
-    assert after["sound"] == {"volume": 0.2} and after["behavior"]["hourly_line_budget"] == 6
+    assert (
+        after["sound"] == {"volume": 0.2, "voice": False}
+        and after["behavior"]["hourly_line_budget"] == 6
+    )
     assert after["sleep"]["auto_max"] == 45
     assert saved[-1][0].sound.volume == 0.2
     dialog._search.setText("音量")  # 重建过的窗口照样搜

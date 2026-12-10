@@ -306,7 +306,7 @@ class PetApp:
         from deskling.ai.chat import Conversation
         from deskling.ai.daily_lines import DailyLinesService
         from deskling.ai.history import ChatHistory
-        from deskling.audio import SoundPlayer
+        from deskling.audio import SoundPlayer, VoiceOver
         from deskling.behavior.festivals import FestivalEngine
         from deskling.behavior.foods import food_book
         from deskling.behavior.idle_actions import IdleActionScheduler
@@ -403,6 +403,12 @@ class PetApp:
         )  # 冒烟模式不出声
         player.volume = config.sound.volume
         self.player = player
+        # 把它的话读出来（可选，默认关）：只在本地合成，读放在它自己的线程里
+        self.voice = VoiceOver(
+            speak=(lambda *a, **k: True) if silent else None,
+            work_dir=home / paths.CACHE_DIR / "tts",
+        )
+        self.voice.enabled = config.sound.voice
         # 对话记录存在本地主目录里，换一句话的上下文时只带最近三天（见 docs/PRIVACY.md）
         self.chat_store = ChatHistory(home / paths.CHAT_HISTORY_FILE)
         self.conversation = Conversation(
@@ -530,6 +536,8 @@ class PetApp:
             "pet.weekly_report",
             lambda event: self.show_weekly_report(event.data.get("report")),
         )
+        # 气泡出现时把它的话读出来（设置里开了才读，见 _voice_say）
+        self.bus.subscribe("pet.said", lambda event: self._voice_say(event.data.get("text")))
 
         # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
         self.hotkeys = HotkeyManager(backend=self.hotkey_backend)
@@ -1306,6 +1314,28 @@ class PetApp:
         self.sim.set_muted(muted)
         self._persist()
 
+    def _voice_say(self, text: object) -> None:
+        """气泡出现了：把它的话读出来。设置里没开就不读；静音不读；音量是 0 不读。
+        免打扰时段、开会里的话在行为那边（respond.py）就被挡下了，到不了这儿。"""
+        if not text or not self.config.sound.voice or self.sim.muted:
+            return
+        self.voice.say(
+            str(text),
+            self.sim.character_id,
+            i18n.language(),
+            self.player.volume,
+        )
+
+    def preview_voice(self) -> None:
+        """设置里的「试听一句」：用当前角色的声音读一句固定的话。你自己点的这一下，
+        静音也响；音量还是跟着全局的走。"""
+        self.voice.say(
+            i18n.tr("voice_preview_line"),
+            self.sim.character_id,
+            i18n.language(),
+            self.player.volume,
+        )
+
     def open_settings(self) -> None:
         """打开设置窗口。已经开着就把它提到前面。"""
         from deskling.ui.settings import SettingsDialog
@@ -1332,6 +1362,7 @@ class PetApp:
                 hotkeys_supported=pet_platform.hotkey_supported,
                 hotkey_failures=lambda: dict(self._hotkey_failures),
                 integrations=self.plugins,
+                preview_voice=self.preview_voice,
             )
             self.settings.finished.connect(self._forget_settings)
         self.settings.show()
@@ -1549,6 +1580,7 @@ class PetApp:
         self.window.chat.refresh_language()
         self.sim.apply_config(config)
         self.player.volume = config.sound.volume
+        self.voice.enabled = config.sound.voice  # 「把它的话读出来」的开关拨一下就生效
         self.festivals.set_enabled(config.behavior.festivals_enabled)
         if self.festivals.enabled != festivals_were:
             self._on_festivals_toggled(self.festivals.enabled)

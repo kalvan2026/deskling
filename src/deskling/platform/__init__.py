@@ -30,6 +30,7 @@
     now_playing()               正在放的歌：(在放吗, 歌名)；问不成返回 None
     fullscreen_app()            前台是不是一个全屏应用；是/否/问不出 → True/False/None
     clipboard_snapshot()        剪贴板里此刻有什么：(类型, 文字或记号)；问不出返回 None
+    tts_speak(text, ...)        用系统自带的语音读一句话；读完才返回，读不成 False
 
 volume 是 0 到 1 的音量（越界会被夹紧），各平台尽力而为：实现不了音量的播放器
 照原声播放，不报错。1.0 时每个平台的命令行都和不带音量时一模一样。
@@ -347,3 +348,31 @@ def clipboard_snapshot() -> Optional[Tuple[str, str]]:
     if kind not in ("text", "image", "none") or not isinstance(value, str):
         return None
     return kind, value
+
+
+def tts_speak(
+    text: str,
+    *,
+    lang: str = "zh",
+    rate: float = 1.0,
+    pitch: float = 1.0,
+    volume: float = 1.0,
+    work_dir=None,
+) -> bool:
+    """用系统自带的语音把一句话读出来。读完才返回——调用方把它放在自己的线程里，
+    界面线程不要碰。读不成（这个系统没有这条路、命令不在、卡住、报错）返回 False。
+
+    只走系统自带的语音合成：声音在本地合成，一句话都不往外发。``rate`` 和
+    ``pitch`` 是相对系统默认的倍率（1.0 就是不动，各平台尽力而为，做不到的平台
+    照实忽略）；``volume`` 是 0 到 1。``work_dir`` 是程序自己的缓存目录：需要
+    落地临时文件的平台（macOS）把合成的东西写在那儿，读完就删；用不上的平台忽略它。
+    """
+    try:
+        return bool(
+            current().tts_speak(
+                text, lang=lang, rate=rate, pitch=pitch, volume=volume, work_dir=work_dir
+            )
+        )
+    except Exception:  # noqa: BLE001 - 读不出就是读不出，别惊动调用方
+        log.debug("读一句话失败", exc_info=True)
+        return False

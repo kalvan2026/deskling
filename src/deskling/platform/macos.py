@@ -6,6 +6,7 @@ Carbon 登记全局快捷键。
 """
 
 import atexit
+import contextlib
 import ctypes
 import logging
 import os
@@ -13,6 +14,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, NamedTuple, Optional, Tuple
@@ -990,6 +992,111 @@ def clipboard_snapshot() -> Optional[Tuple[str, str]]:
             size = re.search(re.escape(mark) + r"[»\w ]*,\s*(\d+)", info)
             return ("image", f"{mark}:{size.group(1)}" if size else mark)
     return ("none", "")
+
+
+# ---------------------------------------------------------------- 说话（系统语音）
+
+_TTS_TIMEOUT_SEC = 30.0  # 合成加播放一共的耐心
+_TTS_LIST_SEC = 5.0  # 列一遍系统里装了哪些声音的耐心
+_TTS_BASE_RATE = 175  # 系统默认语速（词/分钟）的约数，角色倍率乘在它上面
+# 每种语言先找这几个声音（按中英文各备三个），都没装就找语言代码开头的任何一个，
+# 还没有就空着（不指定声音，系统用它的默认）
+_TTS_VOICE_BY_LANG = {
+    "zh": ("Tingting", "Meijia", "Sinji"),
+    "en": ("Samantha", "Karen", "Moira"),
+}
+
+_tts_voices_cached: dict = {}  # {语言前缀: 声音名或 ""}；装新声音要重启程序才认
+
+
+def tts_speak(
+    text: str,
+    *,
+    lang: str = "zh",
+    rate: float = 1.0,
+    pitch: float = 1.0,
+    volume: float = 1.0,
+    work_dir=None,
+) -> bool:
+    """用系统自带的语音把一句话读出来，读完才返回（调用方放在自己的线程里）。
+    读不成（没有 say、卡住、报错）返回 False。只在这台 Mac 上验证过。
+
+    合成和播放是两步：``say`` 合成进 ``work_dir`` 里的一个临时文件（命令行的 say
+    给不了音量，这一步带不上音高，``pitch`` 在 macOS 上使不上），``afplay`` 按音量
+    放出来，放完把临时文件删掉。``rate`` 是相对系统默认语速的倍率，``volume`` 是
+    0 到 1。声音只在本地合成，一句话都不往外发。
+    """
+    exe = shutil.which("say")
+    if exe is None:
+        return False
+    body = str(text).strip()[:200]
+    if not body:
+        return False
+    voice = _tts_voice(lang)
+    out = (Path(work_dir) if work_dir else Path(tempfile.gettempdir())) / "deskling-tts-now.aiff"
+    try:
+        out.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return False
+    cmd = [exe]
+    if voice:
+        cmd += ["-v", voice]
+    cmd += [
+        "-r",
+        str(max(40, int(round(_TTS_BASE_RATE * max(0.2, float(rate)))))),
+        "-o",
+        str(out),
+        body,
+    ]
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            cmd, capture_output=True, timeout=_TTS_TIMEOUT_SEC
+        )
+        if proc.returncode != 0:
+            return False
+        loudness = min(1.0, max(0.0, float(volume)))
+        play = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [AFPLAY, "-v", f"{loudness:.2f}", str(out)],
+            capture_output=True,
+            timeout=_TTS_TIMEOUT_SEC,
+        )
+        return play.returncode == 0
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    finally:
+        with contextlib.suppress(OSError):
+            out.unlink(missing_ok=True)
+
+
+def _tts_voice(lang: str) -> str:
+    """挑一个装好了的声音。列表只查一次（装新声音要重启程序才认）。"""
+    prefix = "zh" if str(lang or "").lower().startswith("zh") else "en"
+    if prefix in _tts_voices_cached:
+        return _tts_voices_cached[prefix]
+    exe = shutil.which("say")
+    voice = ""
+    rows = []
+    if exe is not None:
+        try:
+            proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+                [exe, "-v", "?"], capture_output=True, text=True, timeout=_TTS_LIST_SEC
+            )
+            if proc.returncode == 0:
+                rows = [line.split() for line in proc.stdout.splitlines()]
+        except (subprocess.TimeoutExpired, OSError):
+            rows = []
+    names = {parts[0] for parts in rows if len(parts) >= 2}
+    for wanted in _TTS_VOICE_BY_LANG.get(prefix, ()):
+        if wanted in names:
+            voice = wanted
+            break
+    if not voice:
+        for parts in rows:  # 候选都没装：语言代码开头（zh_CN、en_US 这类）的都行
+            if len(parts) >= 2 and parts[1].lower().startswith(prefix):
+                voice = parts[0]
+                break
+    _tts_voices_cached[prefix] = voice
+    return voice
 
 
 # ---------------------------------------------------------------- 全屏应用

@@ -906,6 +906,77 @@ def clipboard_snapshot() -> Optional[Tuple[str, str]]:
     return ("none", "")
 
 
+# ---------------------------------------------------------------- 说话（系统语音）
+
+_TTS_READ_SEC = 60.0  # PowerShell 起来慢，合成一句话也给它宽裕
+# 挑中文字音：装了这几个里的哪一个就用哪一个（Win10/11 的桌面语音、新的核心语音），
+# 都没有就找语言代码开头（zh*）的任何一个，还没有就系统默认
+_TTS_PS = (
+    "$ErrorActionPreference = 'Stop'\n"
+    "Add-Type -AssemblyName System.Speech\n"
+    "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer\n"
+    "$zh = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' } "
+    "| Select-Object -First 1\n"
+    "if ($zh) { $s.SelectVoice($zh.VoiceInfo.Name) }\n"
+    "$s.Volume = $args[0]\n"
+    "$s.Rate = $args[1]\n"
+    "if ($args[2]) { $s.SpeakSsml($args[2]) } else { $s.Speak($args[3]) }\n"
+)
+
+
+def tts_speak(
+    text: str,
+    *,
+    lang: str = "zh",
+    rate: float = 1.0,
+    pitch: float = 1.0,
+    volume: float = 1.0,
+    work_dir=None,
+) -> bool:
+    """用系统自带的语音把一句话读出来，读完才返回（调用方放在自己的线程里）。
+    读不成（没有 PowerShell、卡住、报错）返回 False。只在纸面上核过，没在真机上试过。
+
+    走的是系统自带的 System.Speech：音量、语速直接设，音高用一小段 SSML
+    （``prosody pitch``，老接口只有 SSML 带得上音高）。声音只在本地合成，
+    一句话都不往外发。``work_dir`` 在 Windows 上用不上（不落盘，直接读）。
+    """
+    exe = shutil.which("powershell")
+    if exe is None:
+        return False
+    body = str(text).strip()[:200]
+    if not body:
+        return False
+    rate_n = max(-10, min(10, int(round((max(0.2, float(rate)) - 1.0) * 10))))
+    volume_n = int(round(min(1.0, max(0.0, float(volume))) * 100))
+    shift = round((min(2.0, max(0.5, float(pitch))) - 1.0) * 100)
+    ssml = ""
+    if shift:
+        xml_body = body.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        ssml = (
+            '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+            f'xml:lang="zh-CN"><prosody pitch="{shift:+d}%">{xml_body}</prosody></speak>'
+        )
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [
+                exe,
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                _TTS_PS,
+                str(volume_n),
+                str(rate_n),
+                ssml,
+                body,
+            ],
+            capture_output=True,
+            timeout=_TTS_READ_SEC,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return proc.returncode == 0
+
+
 # ---------------------------------------------------------------- 全屏应用
 
 # SHQueryUserNotificationState 里「别打扰用户」的那几个状态：全屏应用在跑、

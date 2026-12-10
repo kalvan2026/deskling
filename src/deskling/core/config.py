@@ -81,7 +81,7 @@ KNOWN_KEYS = {
     "update": {"auto_check"},
     "packs": {"enabled"},
     "plugins": {"enabled", "settings"},
-    "sound": {"volume"},
+    "sound": {"volume", "voice"},
     "pomodoro": {"work_min", "break_min"},
     "home": {"enabled", "hidden", "screen", "corner"},
 }
@@ -217,9 +217,13 @@ class BehaviorConfig:
 
 @dataclass(frozen=True)
 class SoundConfig:
-    """叫声与呼噜的音量（0~1）。免打扰时段里一律不出声，和音量无关。"""
+    """叫声与呼噜的音量（0~1）。免打扰时段里一律不出声，和音量无关。
+
+    ``voice`` 是「把它的话读出来」（系统语音合成）：默认关，开了才会在气泡出现时
+    出声，音高语速随角色不同（audio/tts.py 的 ``VOICE_SPECS``）。"""
 
     volume: float = 1.0
+    voice: bool = False
 
 
 @dataclass(frozen=True)
@@ -421,6 +425,7 @@ def settings_values(cfg: AppConfig) -> dict:
         },
         "sound": {
             "volume": cfg.sound.volume,
+            "voice": cfg.sound.voice,
         },
         "pomodoro": {
             "work_min": cfg.pomodoro.work_min,
@@ -513,7 +518,10 @@ def _behavior_config(raw: Mapping) -> BehaviorConfig:
 
 def _sound_config(raw: Mapping) -> SoundConfig:
     sec = _section(raw, "sound")
-    return SoundConfig(volume=round(min(max(_float(sec.get("volume"), 1.0), 0.0), 1.0), 2))
+    return SoundConfig(
+        volume=round(min(max(_float(sec.get("volume"), 1.0), 0.0), 1.0), 2),
+        voice=bool(sec.get("voice", False)),
+    )
 
 
 def _home_config(raw: Mapping) -> HomeConfig:
@@ -706,6 +714,7 @@ _FLAT_EXTRA_KEYS = {
     "memory_enabled": ("behavior", "memory_enabled"),
     "weekly_report": ("behavior", "weekly_report"),
     "volume": ("sound", "volume"),
+    "sound_voice": ("sound", "voice"),
     "health_sitting": ("health", "sitting"),
     "health_water": ("health", "water"),
     "health_eyes": ("health", "eyes"),

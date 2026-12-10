@@ -821,6 +821,7 @@ class SettingsDialog(QDialog):
         hotkeys_supported: Optional[HotkeysSupported] = None,
         hotkey_failures: Optional[HotkeyFailures] = None,
         integrations: Optional[IntegrationSource] = None,
+        preview_voice: Optional[Callable[[], None]] = None,
         parent=None,
     ) -> None:
         """
@@ -853,6 +854,7 @@ class SettingsDialog(QDialog):
         self._personality_fn = personality
         self._reset_personality = reset_personality
         self._open_privacy = open_privacy
+        self._preview_voice = preview_voice
         self._chat_count_fn = chat_history_count
         self._clear_chat_history = clear_chat_history
         self._original = config
@@ -1434,6 +1436,23 @@ class SettingsDialog(QDialog):
         self.volume_label.setText(f"{self.volume.value()} %")
         self.volume.valueChanged.connect(self._show_volume)
 
+        # 「把它的话读出来」：气泡出现时用系统语音读一句。默认关。
+        self.voice_say = _Switch(config.sound.voice)
+        self.voice_say.toggled.connect(lambda _on: self._queue_save())
+        voice_ctl = QWidget()
+        voice_row = QHBoxLayout(voice_ctl)
+        voice_row.setContentsMargins(0, 0, 0, 0)
+        voice_row.setSpacing(10)
+        self.voice_preview = QPushButton()
+        self.voice_preview.clicked.connect(self._preview_voice_line)
+        self.voice_preview.setEnabled(self._preview_voice is not None and config.sound.voice)
+        self.voice_say.toggled.connect(
+            lambda on: self.voice_preview.setEnabled(on and self._preview_voice is not None)
+        )
+        voice_row.addWidget(self.voice_preview)
+        voice_row.addWidget(self.voice_say)
+        self._put(self.voice_preview.setText, "voice_preview")
+
         self.language = QComboBox()
         for value, label in self._language_choices():
             self.language.addItem(label, value)
@@ -1479,6 +1498,9 @@ class SettingsDialog(QDialog):
                 keys=(("ui", "high_contrast"),),
             ),
             self._row_block("sound", sound_ctl, "volume_hint", keys=(("sound", "volume"),)),
+            # 「把它的话读出来」：704 屏上常规页放不下带说明的一行，说明写在
+            # docs/CONFIGURATION.md 的声音一节里
+            self._row("voice_say", voice_ctl, keys=(("sound", "voice"),)),
         )
         self._sect(box, "sect_launch")
         self._rows(
@@ -1574,6 +1596,14 @@ class SettingsDialog(QDialog):
         self._companion_text.setText(
             i18n.tr("companion_value", stage=stage, days=days, hours=hours)
         )
+
+    def _preview_voice_line(self) -> None:
+        """「试听一句」：交给应用层用当前角色的声音读。点的那一下是安全的。"""
+        if self._preview_voice is not None:
+            try:
+                self._preview_voice()
+            except Exception:  # noqa: BLE001 - 界面上的回调不许把窗口带倒
+                log.exception("试听语音失败")
 
     def _show_volume(self, value: int) -> None:
         """滑块动一下：旁边的百分数立刻跟着换，落盘照旧等半秒。"""
@@ -3436,6 +3466,7 @@ class SettingsDialog(QDialog):
         raw["update"]["auto_check"] = self.update_auto.isChecked()
         raw["packs"]["enabled"] = list(self.packs_enabled())
         raw["sound"]["volume"] = self.volume.value() / 100.0
+        raw["sound"]["voice"] = self.voice_say.isChecked()
         raw["pomodoro"].update(
             work_min=self.pomodoro_work.value(), break_min=self.pomodoro_break.value()
         )

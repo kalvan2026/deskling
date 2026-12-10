@@ -449,6 +449,47 @@ def clipboard_snapshot() -> Optional[Tuple[str, str]]:
     return ("none", "") if ran else None
 
 
+# ---------------------------------------------------------------- 说话（系统语音）
+
+_TTS_READ_SEC = 60.0  # 读一句短话的耐心
+
+
+def tts_speak(
+    text: str,
+    *,
+    lang: str = "zh",
+    rate: float = 1.0,
+    pitch: float = 1.0,
+    volume: float = 1.0,
+    work_dir=None,
+) -> bool:
+    """用系统自带的语音（speech-dispatcher）把一句话读出来，读完才返回
+    （调用方放在自己的线程里）。读不成（没有 spd-say、卡住、报错）返回 False。
+    只在纸面上核过，没在真机上试过。
+
+    语速和音高按 speech-dispatcher 的 -100~100 给，音量没有对应的参数，
+    跟随系统音量。声音只在本地合成，一句话都不往外发。``work_dir`` 用不上。
+    """
+    exe = shutil.which("spd-say")
+    if exe is None:
+        return False
+    body = str(text).strip()[:200]
+    if not body:
+        return False
+    locale = "zh" if str(lang or "").lower().startswith("zh") else "en"
+    rate_n = max(-100, min(100, int(round((max(0.2, float(rate)) - 1.0) * 50))))
+    pitch_n = max(-100, min(100, int(round((min(2.0, max(0.5, float(pitch))) - 1.0) * 50))))
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [exe, "-l", locale, "-w", "-r", str(rate_n), "-p", str(pitch_n), body],
+            capture_output=True,
+            timeout=_TTS_READ_SEC,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return proc.returncode == 0
+
+
 def fullscreen_app() -> Optional[bool]:
     """Linux 上没有一条不装扩展就靠得住的路（GNOME、KDE 各要各的接口）：
     照实说问不出，免打扰只按日历上的时段算。"""
