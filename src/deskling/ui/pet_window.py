@@ -23,7 +23,7 @@ import logging
 import time
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QScreen
 from PySide6.QtWidgets import QApplication, QDialog, QTextEdit, QVBoxLayout, QWidget
 
@@ -1080,6 +1080,22 @@ class PetWindow(QWidget):
                 alpha = b.alpha()
                 p.setBrush(QColor(255, 253, 248, int(130 * alpha)))
                 p.drawEllipse(QPointF(b.x, b.y), b.size, b.size * 0.74)
+            p.restore()
+
+        # 撒花的彩纸：一小把打着转下落的纸片，跟爱心一样记的是窗口坐标
+        if sim.confetti:
+            p.save()
+            p.translate(0.0, self._bubble_extra)
+            p.setPen(Qt.PenStyle.NoPen)
+            for c in sim.confetti:
+                alpha = c.alpha()
+                p.save()
+                p.translate(c.x, c.y)
+                p.rotate(c.life * c.spin)  # 边落边转，纸片才像纸片
+                color = c.color
+                p.setBrush(QColor(color[0], color[1], color[2], int(235 * alpha)))
+                p.drawRect(QRectF(-c.size, -c.size * 0.6, c.size * 2, c.size * 1.2))
+                p.restore()
             p.restore()
 
     def _fool_flip(self, now: float, visual_state: str) -> Optional[Tuple[float, float]]:

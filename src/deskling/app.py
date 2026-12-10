@@ -514,6 +514,10 @@ class PetApp:
         self.bus.subscribe(
             "plugin.calendar.meeting_soon", lambda _event: self.sim.on_meeting_soon()
         )
+        # 划掉一件待办（任务伴侣）：为你高兴一下，不说话、不凑过来
+        self.bus.subscribe("plugin.tasks.done", lambda _event: self.sim.celebrate())
+        # 待办清空了（任务伴侣）：撒一把彩纸，闲着再说一句
+        self.bus.subscribe("plugin.tasks.all_done", lambda _event: self.sim.on_tasks_clear())
 
         # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
         self.hotkeys = HotkeyManager(backend=self.hotkey_backend)

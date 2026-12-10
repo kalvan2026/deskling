@@ -24,6 +24,40 @@ class Heart:
         return max(0.0, 1.0 - self.life / 1.1)
 
 
+CONFETTI_COLORS = (
+    (255, 122, 156),  # 粉
+    (255, 202, 90),  # 黄
+    (126, 217, 163),  # 绿
+    (108, 178, 255),  # 蓝
+    (197, 149, 255),  # 紫
+)
+
+
+class Confetti:
+    """撒花的一把彩纸：从一处抛出去，打着转、慢慢悠悠地落下来。"""
+
+    __slots__ = ("x", "y", "vx", "vy", "life", "size", "spin", "color")
+
+    def __init__(self, x, y, rng=random):
+        self.x, self.y = x, y
+        self.vx = rng.uniform(-55, 55)
+        self.vy = rng.uniform(-150, -70)
+        self.life = 0.0
+        self.size = rng.uniform(3.0, 5.5)
+        self.spin = rng.uniform(6.0, 13.0) * (-1 if rng.random() < 0.5 else 1)
+        self.color = CONFETTI_COLORS[rng.randrange(len(CONFETTI_COLORS))]
+
+    def tick(self, dt):
+        self.life += dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        self.vy += 210 * dt  # 纸片轻，落得慢
+        self.vx *= max(0.0, 1.0 - 0.8 * dt)  # 水平上散一散就停
+
+    def alpha(self):
+        return max(0.0, 1.0 - self.life / 1.6)
+
+
 class Breath:
     """雪天呼出的白汽：一小团往上飘、慢慢散开、淡掉。冷得越真，喘气越看得见。"""
 

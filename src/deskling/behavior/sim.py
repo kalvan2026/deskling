@@ -42,7 +42,7 @@ from deskling.behavior.foods import EMPTY_FOODS, FoodBook
 from deskling.behavior.lines import LineBook, active_time_tags, shared_lines
 from deskling.behavior.memory import MemoryStore
 from deskling.behavior.mood import MoodTracker, mood_lines_for, prompt_hint
-from deskling.behavior.particles import Breath, Heart
+from deskling.behavior.particles import Breath, Confetti, Heart
 from deskling.behavior.personality import Personality
 from deskling.behavior.pomodoro import PomodoroEvent, PomodoroTimer
 from deskling.behavior.report import take_weekly
@@ -393,6 +393,7 @@ class PetSim:
         self._anim_counter = 0
         self.hearts: List[Heart] = []
         self.breaths: List[Breath] = []  # 雪天呼出的白汽（weather.condition 是 snow 才有）
+        self.confetti: List[Confetti] = []  # 撒花的一把彩纸（待办清空那一下才有）
         self._fullscreen = False  # 前台是全屏应用（窗口每拍取一次看门线程的答案）
         self._sleep_lo = cfg.sleep.auto_min
         self._sleep_hi = cfg.sleep.auto_max
@@ -2013,6 +2014,23 @@ class PetSim:
             self._hops_until = now + self.REACTION_HOP_SEC
         self._line(shared_lines(self._lang).calendar, KIND_EVENT, now, rng=self._vrng)
 
+    def on_tasks_clear(self, now: Optional[float] = None) -> None:
+        """待办清空了（任务伴侣递来的那一刻）：撒一把彩纸，不忙的话再说一句。
+        彩纸不用挑时候——高兴是它自己的事，不打断你也不占你的注意力；
+        话就只在闲着的时候说。划掉其中一件的庆祝是冒一串爱心（celebrate）。"""
+        now = self._t(now)
+        for _ in range(26):
+            self.confetti.append(
+                Confetti(
+                    PAD + SW // 2 + self._rng.uniform(-24, 24),
+                    BUBBLE_AREA + 30,
+                    self._rng,
+                )
+            )
+        if not self._free_for_chatter(now):
+            return
+        self._line(shared_lines(self._lang).tasks, KIND_EVENT, now, rng=self._vrng)
+
     def _music_on(self) -> bool:
         """你此刻在不在放音乐（音乐伴侣放进外面事实里的，见 behavior/signals.py）。"""
         return bool(self.world.get("music.playing"))
@@ -3203,6 +3221,9 @@ class PetSim:
         for h in self.hearts:
             h.tick(dt)
         self.hearts = [h for h in self.hearts if h.alpha() > 0]
+        for c in self.confetti:
+            c.tick(dt)
+        self.confetti = [c for c in self.confetti if c.alpha() > 0]
         for b in self.breaths:
             b.tick(dt)
         self.breaths = [b for b in self.breaths if b.alpha() > 0]
