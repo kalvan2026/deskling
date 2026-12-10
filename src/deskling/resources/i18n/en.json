@@ -145,6 +145,8 @@
   "companion_card_save_failed": "Couldn't save the image: {path}",
   "companion_card_saved": "Saved to {path}",
   "companion_card_close": "Close",
+  "report_card_title": "Weekly Report",
+  "report_card_save": "Save image",
   "volume": "Volume",
   "volume_hint": "How loud its chirps and purrs are. It stays silent during quiet hours.",
   "sect_bedtime": "Late nights",

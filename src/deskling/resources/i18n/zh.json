@@ -145,6 +145,8 @@
   "companion_card_save_failed": "没能存下图片：{path}",
   "companion_card_saved": "已保存到 {path}",
   "companion_card_close": "关闭",
+  "report_card_title": "陪伴周报",
+  "report_card_save": "保存图片",
   "volume": "音量",
   "volume_hint": "叫声和呼噜声的大小。免打扰的时段里它不出声。",
   "sect_bedtime": "深夜作息",

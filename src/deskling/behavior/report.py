@@ -22,7 +22,13 @@ KEPT_WEEKS = 8  # 只记着最近这么多张出过了：够认「这周出没�
 
 @dataclass(frozen=True)
 class WeeklyReport:
-    """一张小报上要写的数。``week`` 是那一周周一的日期（``年-月-日``），只用来认是哪一周。"""
+    """一张小报上要写的数。``week`` 是那一周周一的日期（``年-月-日``），只用来认是哪一周。
+
+    ``moment`` 是这一周记得的一个瞬间 ``(kind, day, n)``：升级了就写升级（``level``）；
+    不然挑番茄钟最多的那一天（``focus``）、或被摸最多的那一天（``pats``）；哪一样都
+    没有过就是空串，卡上这一行不写。``day`` 也是那一天的日期。数字全都来自陪伴统计
+    和羁绊里早就记下的数，不新采集任何东西。
+    """
 
     week: str
     days: int  # 在一起的天数
@@ -34,6 +40,10 @@ class WeeklyReport:
     level: int  # 现在到第几级了
     rose: Tuple[int, ...]  # 那一周新到的等级
     traits: Tuple[str, ...]  # 它最近显出来的脾气（behavior/personality.py 的 TRAITS）
+    moment: Tuple[str, str, int] = ("", "", 0)  # (kind, 那天的日期, 数)
+
+
+MOMENT_PATS_MIN = 4  # 一天被摸了这么多下才算「记得的瞬间」：三两下是日常，不算
 
 
 def _day(now: float) -> str:
@@ -55,6 +65,27 @@ def _together(stat: DayStat) -> bool:
     return bool(stat.seconds > 0 or stat.pats or stat.chats or stat.pomodoros or stat.feeds)
 
 
+def _pick_moment(
+    week_days: list[tuple[str, DayStat]], rose: Tuple[int, ...]
+) -> Tuple[str, str, int]:
+    """这一周记得的一个瞬间：升级了就写升级；不然挑番茄钟最多的那一天、或被摸
+    最多的那一天（两样都够格时选数字大的那个大的，一样大选专注）；都没有就空着。"""
+    if rose:
+        return ("level", "", rose[-1])
+    focus_day, focus_n = "", 0
+    pats_day, pats_n = "", 0
+    for key, d in week_days:
+        if d.pomodoros > focus_n:
+            focus_day, focus_n = key, d.pomodoros
+        if d.pats > pats_n:
+            pats_day, pats_n = key, d.pats
+    if focus_n >= 1 and focus_n >= pats_n:
+        return ("focus", focus_day, focus_n)
+    if pats_n >= MOMENT_PATS_MIN:
+        return ("pats", pats_day, pats_n)
+    return ("", "", 0)
+
+
 def summarize(stats: CompanionStats, bond: BondTracker, personality: Personality, now: float):
     """把上一周拢一拢。不够格（没怎么见面）就是 None；只算数，不记账。"""
     start, end = last_week(now)
@@ -62,6 +93,8 @@ def summarize(stats: CompanionStats, bond: BondTracker, personality: Personality
     days = [d for d in days if _together(d)]
     if len(days) < MIN_DAYS:
         return None
+    rose = bond.levels_reached_between(start, end)
+    week_days = [(key, d) for key, d in sorted(stats.days.items()) if start <= key < end]
     return WeeklyReport(
         week=start,
         days=len(days),
@@ -71,8 +104,9 @@ def summarize(stats: CompanionStats, bond: BondTracker, personality: Personality
         pomodoros=sum(d.pomodoros for d in days),
         feeds=sum(d.feeds for d in days),
         level=bond.level.level,
-        rose=bond.levels_reached_between(start, end),
+        rose=rose,
         traits=personality.traits(),
+        moment=_pick_moment(week_days, rose),
     )
 
 

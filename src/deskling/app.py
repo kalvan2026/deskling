@@ -478,6 +478,7 @@ class PetApp:
         self.sim.attach_sink(self.window)
         self.settings: Optional[object] = None
         self._card_dialog: Optional[object] = None
+        self._report_dialog: Optional[object] = None  # 陪伴周报的小窗
         self._privacy: Optional[object] = None  # 隐私中心的小窗（非模态：开着也不挡着逗它）
         self._collection: Optional[object] = None  # 收藏册的小窗
         self._note_card: Optional[object] = None  # 心意卡的小窗
@@ -519,6 +520,11 @@ class PetApp:
         self.bus.subscribe("plugin.tasks.done", lambda _event: self.sim.celebrate())
         # 待办清空了（任务伴侣）：撒一把彩纸，闲着再说一句
         self.bus.subscribe("plugin.tasks.all_done", lambda _event: self.sim.on_tasks_clear())
+        # 每周一张的小报：它递出来的时候，把卡片摆到屏幕上给你看
+        self.bus.subscribe(
+            "pet.weekly_report",
+            lambda event: self.show_weekly_report(event.data.get("report")),
+        )
 
         # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
         self.hotkeys = HotkeyManager(backend=self.hotkey_backend)
@@ -1004,6 +1010,26 @@ class PetApp:
             save_dir=self.home,
         )
         self._card_dialog = dialog
+        dialog.show()
+        dialog.raise_()
+
+    def show_weekly_report(self, report) -> None:
+        """把每周小报的卡片摆出来（非模态）。report 是 sim 递来的 WeeklyReport；
+        拿不到（比如关掉后又发了一遍）就不摆。"""
+        from deskling.ui.report import WeeklyReportDialog
+
+        if report is None:
+            return
+        old = self._report_dialog
+        if old is not None:
+            old.close()
+        dialog = WeeklyReportDialog(
+            report,
+            self._pet_name(),
+            lang=i18n.language(),
+            save_dir=self.home,
+        )
+        self._report_dialog = dialog
         dialog.show()
         dialog.raise_()
 
