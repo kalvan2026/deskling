@@ -2223,6 +2223,38 @@ class SettingsDialog(QDialog):
         )
         if companion_ctl is not None:
             self._rows(box, self._row("companion", companion_ctl))
+
+        # 健康提醒：久坐、喝水、护眼，全部默认关。到点它做个小动作、说一句话，
+        # 不用系统通知；每种一小时至多一次，专注和免打扰里不说（behavior 层管）
+        health = config.health
+        self.health_sitting = _Switch(health.sitting)
+        self.health_water = _Switch(health.water)
+        self.health_eyes = _Switch(health.eyes)
+        for switch in (self.health_sitting, self.health_water, self.health_eyes):
+            switch.toggled.connect(lambda _on: self._queue_save())
+        self._sect(box, "sect_health")
+        self._rows(
+            box,
+            self._row(
+                "health_sitting",
+                self.health_sitting,
+                hint_key="health_sitting_hint",
+                keys=(("health", "sitting"),),
+            ),
+            self._row(
+                "health_water",
+                self.health_water,
+                hint_key="health_water_hint",
+                keys=(("health", "water"),),
+            ),
+            self._row(
+                "health_eyes",
+                self.health_eyes,
+                hint_key="health_eyes_hint",
+                keys=(("health", "eyes"),),
+            ),
+            self._hint_row("health_note"),
+        )
         box.addStretch(1)
         return page
 
@@ -3364,6 +3396,11 @@ class SettingsDialog(QDialog):
         # 其余（没动过、文件里也没另写）这里什么都不放：读的时候按现在选的服务商自动带，
         # 和读文件是同一个规矩。写了反而会把它钉死在文件里
         raw["sleep"].update(auto_min=lo, auto_max=hi, idle_sleep_sec=float(self.idle_sleep.value()))
+        raw["health"].update(
+            sitting=self.health_sitting.isChecked(),
+            water=self.health_water.isChecked(),
+            eyes=self.health_eyes.isChecked(),
+        )
         quiet_on = self.quiet.isChecked()
         raw["behavior"].update(
             nap_chance=self.nap_chance.value() / 100.0,

@@ -75,6 +75,7 @@ KNOWN_KEYS = {
         "weekly_report",
     },
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
+    "health": {"sitting", "water", "eyes"},
     "ui": {"language", "text_size", "high_contrast"},
     "hotkeys": {"enabled", "come", "pat", "chat", "mute", "palette", "ignore_fullscreen"},
     "update": {"auto_check"},
@@ -237,6 +238,16 @@ class SleepConfig:
 
 
 @dataclass(frozen=True)
+class HealthConfig:
+    """健康提醒：久坐、喝水、护眼。全部默认关——提醒本身是好意，不合时宜就是打扰，
+    要它开口才开。每种一小时最多一次，专注和免打扰里不说（behavior 层管）。"""
+
+    sitting: bool = False  # 久坐提醒：到点伸个懒腰，邀你一起起来晃晃
+    water: bool = False  # 喝水提醒：到点低头抿一口，你也抿一口
+    eyes: bool = False  # 护眼提醒：到点望向远处，你也看看远处
+
+
+@dataclass(frozen=True)
 class UIConfig:
     """界面偏好。language: auto 跟随系统，或 "zh" / "en"。
     text_size 是气泡字号的三档（s / m / l），high_contrast 是高对比气泡。"""
@@ -320,6 +331,7 @@ class AppConfig:
     ai: AIConfig = field(default_factory=AIConfig)
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     sleep: SleepConfig = field(default_factory=SleepConfig)
+    health: HealthConfig = field(default_factory=HealthConfig)
     ui: UIConfig = field(default_factory=UIConfig)
     update: UpdateConfig = field(default_factory=UpdateConfig)
     packs: PacksConfig = field(default_factory=PacksConfig)
@@ -344,6 +356,11 @@ def settings_values(cfg: AppConfig) -> dict:
             "auto_min": cfg.sleep.auto_min,
             "auto_max": cfg.sleep.auto_max,
             "idle_sleep_sec": cfg.sleep.idle_sleep_sec,
+        },
+        "health": {
+            "sitting": cfg.health.sitting,
+            "water": cfg.health.water,
+            "eyes": cfg.health.eyes,
         },
         "behavior": {
             "nap_chance": cfg.behavior.nap_chance,
@@ -521,6 +538,15 @@ def _pomodoro_config(raw: Mapping) -> PomodoroConfig:
 
 # ui.language 认的值。"auto" 跟随系统；别的语言代码交给 core.i18n.register_language，
 # 这里只放行不认识的一律回 auto，免得手滑写错值把界面弄成空文案。
+def _health_config(raw: Mapping) -> HealthConfig:
+    sec = _section(raw, "health")
+    return HealthConfig(
+        sitting=_bool(sec.get("sitting"), False),
+        water=_bool(sec.get("water"), False),
+        eyes=_bool(sec.get("eyes"), False),
+    )
+
+
 def _ui_config(raw: Mapping) -> UIConfig:
     sec = _section(raw, "ui")
     language = str(sec.get("language") or "auto").strip().lower()
@@ -680,6 +706,9 @@ _FLAT_EXTRA_KEYS = {
     "memory_enabled": ("behavior", "memory_enabled"),
     "weekly_report": ("behavior", "weekly_report"),
     "volume": ("sound", "volume"),
+    "health_sitting": ("health", "sitting"),
+    "health_water": ("health", "water"),
+    "health_eyes": ("health", "eyes"),
     "pomodoro_work_min": ("pomodoro", "work_min"),
     "pomodoro_break_min": ("pomodoro", "break_min"),
     "text_size": ("ui", "text_size"),
@@ -785,6 +814,7 @@ def config_from_dict(
         ai=_ai_config(raw, env),
         behavior=_behavior_config(raw),
         sleep=_sleep_config(raw),
+        health=_health_config(raw),
         ui=_ui_config(raw),
         update=_update_config(raw),
         packs=_packs_config(raw),

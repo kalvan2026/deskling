@@ -475,7 +475,8 @@ def test_meeting_silences_every_sound_but_answers():
 
 def test_meeting_flag_turning_off_restores_everything():
     policy = _policy()
-    now = time.time()
+    # 固定在一个白天正午：真实的此刻可能是深夜，auto 那句会被就寝挡住，跟会议无关
+    now = time.mktime((2027, 1, 13, 12, 0, 0, 0, 0, -1))
     policy.set_meeting(True)
     policy.set_meeting(False)
     assert policy.allows("event", now).allow is True

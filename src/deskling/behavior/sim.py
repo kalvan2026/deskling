@@ -285,6 +285,11 @@ class PetSim:
     NIGHT_SPEED = 0.6  # 夜深了步速放慢
     NIGHT_WAKE_SEC = 300.0  # 深夜里被摸醒之后，这么久之内不再躺回去
     BEDTIME_CARE_PROBE_SEC = 20.0  # 多久看一次「要不要劝你睡」
+    HEALTH_PROBE_SEC = 60.0  # 多久看一次健康提醒到没到点
+    HEALTH_SIT_EVERY_SEC = 3600.0  # 久坐提醒隔多久说一次：一小时一次
+    HEALTH_WATER_EVERY_SEC = 5400.0  # 喝水提醒隔多久说一次
+    HEALTH_EYES_EVERY_SEC = 3600.0  # 护眼提醒隔多久说一次（20-20-20 的意思，一小时至多提醒一次）
+    HEALTH_POSE_SEC = 2.4  # 提醒时那个小动作摆多久
     MEMORY_RECALL_COOLDOWN = 3 * 3600.0  # 两次提起你说过的事，至少隔这么久
     CLOCK_BACK_SEC = 5.0  # 时针往回跳了这么多：各个倒计时跟着挪
     SCENE_MAX_GAP_SEC = 300.0  # 隔了这么久才有下一拍（电脑睡着了）：没放完的剧情先搁下
@@ -517,6 +522,12 @@ class PetSim:
         self._night_wake_until = 0.0
         self._last_yawn = 0.0
         self._bedtime_probe = 0.0
+        self._health_sitting = cfg.health.sitting
+        self._health_water = cfg.health.water
+        self._health_eyes = cfg.health.eyes
+        self._health_since = self._last  # 三种提醒都从露面这一刻起算
+        self._health_next: Dict[str, float] = {}  # 每种健康提醒下一次到点的时刻
+        self._health_probe = 0.0
         self._last_recall = 0.0
         self._chatter_probe = 0.0
         self._report_probe = self._last  # 露面后先待一分钟，再想小报的事
@@ -692,6 +703,9 @@ class PetSim:
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
         self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
+        self._health_sitting = cfg.health.sitting
+        self._health_water = cfg.health.water
+        self._health_eyes = cfg.health.eyes
         if not self._focus_enabled and self.policy.focus_mode:
             # 把专注模式整个关掉了：托盘上强制的也好、自动判断也好，都现在就安静地退出来
             self.policy.set_manual_focus(None, self._now)
@@ -1190,6 +1204,7 @@ class PetSim:
         self._night_tick(now, bounds)
         self._pomodoro_tick(now)
         self._care_tick(now, idle_now)
+        self._health_tick(now, idle_now)
         self._chatter_tick(now, idle_now, bounds)
         self._fool_tick(now, idle_now)
         self._fetch_tick(now, idle_now)
@@ -1337,6 +1352,52 @@ class PetSim:
         self._hops_left = 0
         self.dir, self.flip = -1, True
         self._set_overlay("listen", now + self.SIGNAL_SEC, now)
+
+    def _health_tick(self, now: float, idle_now: Callable[[], float]) -> None:
+        """健康提醒：久坐、喝水、护眼，三种全部默认关。到点的那个用一个小动作
+        加一句话说（伸个懒腰、低头抿一口、望向远处），不用系统通知。免打扰时段、
+        开会（含全屏）、专注、夜深里都不说；每种一小时至多一次（policy 那边还有
+        一道冷却），也不占它自己想说话的额度。三种都关着的时候这一拍什么都不做。
+
+        你不在电脑前就不提醒——对着空椅子说「坐好久了」没有意义。
+        """
+        if not (self._health_sitting or self._health_water or self._health_eyes):
+            return
+        if now - self._health_probe < self.HEALTH_PROBE_SEC:
+            return
+        self._health_probe = now
+        if (
+            self._in_scene
+            or self._riddle is not None
+            or self._exiting
+            or self._quiet_mode()
+            or self.state not in ("idle", "walk")
+            or self.come_x is not None
+        ):
+            return
+        try:
+            present = idle_now() < self._away_sec()
+        except Exception:
+            present = True
+        if not present:
+            return
+        due = (
+            ("sitting", self._health_sitting, self.HEALTH_SIT_EVERY_SEC, "health_sit", "stretch"),
+            ("water", self._health_water, self.HEALTH_WATER_EVERY_SEC, "health_water", "eat"),
+            ("eyes", self._health_eyes, self.HEALTH_EYES_EVERY_SEC, "health_eyes", "listen"),
+        )
+        for key, on, every, line_key, pose in due:
+            if not on or now < self._health_next.get(key, self._health_since + every):
+                continue
+            if not self.policy.can_health(key, now):
+                continue  # 这一刻不合适：推迟到下一拍再看，不排下一次
+            if not self._care_line(line_key, now, kind=KIND_EVENT):
+                self._health_next[key] = now + every  # 台词今天都说过了：这一轮跳过，不空转
+                continue
+            self.policy.note_health(key, now)
+            self._set_overlay(pose, now + self.HEALTH_POSE_SEC, now)
+            self._health_next[key] = now + every
+            return  # 这一拍至多提醒一种
 
     def _report_tick(self, now: float, idle_now: Callable[[], float]) -> None:
         """每周一张的小报（behavior/report.py）：这一周里头一回「它发着呆、你在电脑前」
@@ -1784,6 +1845,8 @@ class PetSim:
         self.pomodoro.shift(shift)
         self._last = self._now
         self._bedtime_probe = self._now
+        self._health_probe = self._now
+        self._health_since += shift
         if self._bus is not None:
             self._bus.emit("pet.clock_shifted", self._now, seconds=round(gap, 1))
 

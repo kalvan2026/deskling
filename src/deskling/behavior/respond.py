@@ -39,6 +39,7 @@ NIGHT_SLEEP_HOUR = 2  # 凌晨两点以后它先睡
 NIGHT_WAKE_HOUR = 7  # …睡到早上 7 点
 FOCUS_GREET_MIN_SEC = 600.0  # 专注满这么久，结束时才轻轻问候一句
 FOCUS_GREET_COOLDOWN = 600.0  # 问候最多十分钟一次
+HEALTH_COOLDOWN_SEC = 3600.0  # 健康提醒每种一小时最多一次，不占闲聊的额度
 
 # 回来仪式分档阈值（秒）
 RETURN_SHORT_MAX = 600.0  # 10 分钟内：点个头
@@ -177,6 +178,7 @@ class ResponsePolicy:
     _last_session: float = 0.0  # 刚结束的那一段专注有多长（退出之后还问得到）
     _last_focus_greet: float = -1e9
     _last_bedtime_care: float = -1e9
+    _last_health: Dict[str, float] = field(default_factory=dict)  # 每种健康提醒上次说的时刻
     _meeting: bool = False  # 开会中（日历上的会，或者全屏应用在前面）
 
     # ------------------------------------------------------------ 专注模式
@@ -293,6 +295,23 @@ class ResponsePolicy:
     def note_bedtime_care(self, now: float) -> None:
         self._last_bedtime_care = now
 
+    # ------------------------------------------------------------ 健康提醒
+    def can_health(self, key: str, now: float) -> bool:
+        """健康提醒（久坐/喝水/护眼）此刻能不能说：免打扰、开会、专注、夜深都不说，
+        每种一小时最多一次，也不占闲聊的额度——开了提醒不该把别的话挤掉。"""
+        if self.is_quiet_hours(now) or self._meeting or self.focus_mode:
+            return False
+        if self.is_past_bedtime(now) or self.should_sleep_early(now):
+            return False
+        last = self._last_health.get(key, -1e12)
+        if last > now:  # 时钟被拨回去了：当作还没说过
+            self._last_health[key] = -1e12
+            last = -1e12
+        return now - last >= HEALTH_COOLDOWN_SEC
+
+    def note_health(self, key: str, now: float) -> None:
+        self._last_health[key] = now
+
     # ------------------------------------------------------------ 预算与去重
     @staticmethod
     def day_key(now: float) -> str:
@@ -308,6 +327,9 @@ class ResponsePolicy:
             self._last_bedtime_care = -1e9
         if self._last_focus_greet > now:
             self._last_focus_greet = -1e9
+        for key, last in self._last_health.items():
+            if last > now:
+                self._last_health[key] = -1e12
 
     def within_budget(self, now: float) -> bool:
         """这一小时主动说的话还没到上限。上限写 0 是不限（和设置面板的说法一致）。"""
@@ -391,6 +413,7 @@ class ResponsePolicy:
             self._last_bedtime_care += shift
         if self._last_focus_greet > -1e8:
             self._last_focus_greet += shift
+        self._last_health = {k: t + shift for k, t in self._last_health.items()}
         if self._focus_started > 0.0:
             self._focus_started += shift
 
