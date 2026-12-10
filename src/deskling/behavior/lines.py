@@ -123,6 +123,9 @@ class SharedLines:
     weather: Tuple[str, ...] = ()  # 外面忽然冷下来了时说的
     calendar: Tuple[str, ...] = ()  # 快开会了时说的
     tasks: Tuple[str, ...] = ()  # 待办清空、撒花的时候说的
+    clipboard: Mapping[str, Tuple[str, ...]] = field(
+        default_factory=dict
+    )  # 你复制了个新东西时好奇的话，按类型分栏：link / code / image / text
 
     def timed_lines(self, tags: Sequence[str]) -> Tuple[str, ...]:
         out: List[str] = []
@@ -156,6 +159,11 @@ class SharedLines:
         """猜灯谜时说的话：``right`` 猜对了（没有小东西可给的时候说）、``wrong`` 猜错了
         （``{answer}`` 换成正确答案）。"""
         return self.riddle.get(key, ())
+
+    def clipboard_lines(self, kind: str) -> Tuple[str, ...]:
+        """你复制了个新东西时好奇的话：按类型取（``link`` / ``code`` / ``image`` /
+        ``text``）；没配这一类就按一般文字说。"""
+        return self.clipboard.get(kind) or self.clipboard.get("text") or ()
 
 
 EMPTY_SHARED = SharedLines(timed={}, mood={}, bond={}, bye=())
@@ -235,6 +243,7 @@ def shared_lines(lang: str = "zh") -> SharedLines:
                 tasks=tuple(str(s).strip() for s in tasks if str(s).strip())
                 if isinstance(tasks, list)
                 else (),
+                clipboard=group(section, "clipboard"),
             )
     _shared_cache[key] = result
     return result

@@ -391,6 +391,64 @@ def now_playing() -> Optional[Tuple[bool, str]]:
     return None
 
 
+# ---------------------------------------------------------------- 剪贴板
+
+_CLIP_TEXT_SEC = 2.0  # 读一次文本的耐心
+_CLIP_TARGETS_SEC = 2.0  # 列一遍剪贴板里有哪些类的耐心
+
+
+def clipboard_snapshot() -> Optional[Tuple[str, str]]:
+    """剪贴板里此刻有什么：``("text", 文字)`` / ``("image", target 列表的记号)`` /
+    ``("none", "")``；问不出（wl-paste 和 xclip 都不在）返回 ``None``。
+    只在纸面上核过，没在真机上试过。
+
+    Wayland 和 X11 各有一条路，哪条在用哪条答。文字只在这一问的答案里过一道手
+    （认一认有没有、压一枚指纹是剪贴板伙伴的事），不落盘、不外发。桌面的剪贴板
+    管理器千差万别，读不到就算了，不重试。图片的「记号」是图片类的 target 名，
+    够认「换了没有」，不是内容。
+    """
+    ran = False  # 至少一条路在：问不出和「空剪贴板」是两回事
+    for name, args in (
+        ("wl-paste", ()),  # Wayland
+        ("xclip", ("-selection", "clipboard", "-o")),  # X11
+    ):
+        exe = shutil.which(name)
+        if exe is None:
+            continue
+        ran = True
+        try:
+            proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+                [exe, *args], capture_output=True, timeout=_CLIP_TEXT_SEC
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+        if proc.returncode == 0:
+            text = proc.stdout.decode("utf-8", errors="replace")
+            if text.strip():
+                return ("text", text)
+    # 没有文字：看一眼是不是一张图片（列 target，有 image/* 就是）
+    exe = shutil.which("xclip")
+    if exe is not None:
+        ran = True
+        try:
+            proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+                [exe, "-selection", "clipboard", "-o", "-t", "TARGETS"],
+                capture_output=True,
+                timeout=_CLIP_TARGETS_SEC,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            proc = None
+        if proc is not None and proc.returncode == 0:
+            marks = sorted(
+                line.strip()
+                for line in proc.stdout.decode("utf-8", errors="replace").splitlines()
+                if line.strip().startswith("image/")
+            )
+            if marks:
+                return ("image", ",".join(marks))
+    return ("none", "") if ran else None
+
+
 def fullscreen_app() -> Optional[bool]:
     """Linux 上没有一条不装扩展就靠得住的路（GNOME、KDE 各要各的接口）：
     照实说问不出，免打扰只按日历上的时段算。"""

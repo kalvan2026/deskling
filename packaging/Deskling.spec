@@ -48,6 +48,7 @@ a = Analysis(
         "deskling.plugins.weather",
         "deskling.plugins.calendar",
         "deskling.plugins.tasks",
+        "deskling.plugins.clipboard",
     ],
     hookspath=[],
     hooksconfig={},

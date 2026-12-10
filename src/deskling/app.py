@@ -520,6 +520,11 @@ class PetApp:
         self.bus.subscribe("plugin.tasks.done", lambda _event: self.sim.celebrate())
         # 待办清空了（任务伴侣）：撒一把彩纸，闲着再说一句
         self.bus.subscribe("plugin.tasks.all_done", lambda _event: self.sim.on_tasks_clear())
+        # 复制了个新东西（剪贴板伙伴）：按类型好奇一句，只带类型不带内容
+        self.bus.subscribe(
+            "plugin.clipboard.copied",
+            lambda event: self.sim.on_clipboard(str(event.data.get("what") or "text")),
+        )
         # 每周一张的小报：它递出来的时候，把卡片摆到屏幕上给你看
         self.bus.subscribe(
             "pet.weekly_report",

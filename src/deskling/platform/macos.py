@@ -10,6 +10,7 @@ import ctypes
 import logging
 import os
 import plistlib
+import re
 import shutil
 import subprocess
 import time
@@ -946,6 +947,49 @@ def now_playing() -> Optional[Tuple[bool, str]]:
             return None
         out += answer
     return parse_applescript(out)
+
+
+# ---------------------------------------------------------------- 剪贴板
+
+_CLIP_TEXT_SEC = 2.0  # pbpaste 很快，等它两秒足够
+_CLIP_INFO_SEC = 3.0  # 问「剪贴板里有什么类」的耐心
+_CLIP_IMAGE_MARKS = ("PNGf", "JPEG", "TIFF")  # 剪贴板信息里图片类的几种写法
+
+
+def clipboard_snapshot() -> Optional[Tuple[str, str]]:
+    """剪贴板里此刻有什么：``("text", 文字)`` / ``("image", 图片的记号)`` /
+    ``("none", "")``；问不出（没有 pbpaste、卡住、报错）返回 ``None``。
+    只在这台 Mac 上验证过。
+
+    文字只在这一问的答案里过一道手（认一认有没有、压一枚指纹是剪贴板伙伴的事），
+    不落盘、不外发。图片的「记号」是图片类名和字节数——够认「换了没有」，不是内容。
+    """
+    exe = shutil.which("pbpaste")
+    if exe is None:
+        return None
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [exe], capture_output=True, timeout=_CLIP_TEXT_SEC
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+    text = proc.stdout.decode("utf-8", errors="replace")
+    if text.strip():
+        return ("text", text)
+    # 没有文字：看一眼是不是一张图片（截图、从浏览器抄来的画片儿）
+    osa = shutil.which("osascript")
+    if osa is None:
+        return ("none", "")
+    info = _osa(osa, "clipboard info", _CLIP_INFO_SEC)
+    if info is None:
+        return ("none", "")
+    for mark in _CLIP_IMAGE_MARKS:
+        if mark in info:
+            size = re.search(re.escape(mark) + r"[»\w ]*,\s*(\d+)", info)
+            return ("image", f"{mark}:{size.group(1)}" if size else mark)
+    return ("none", "")
 
 
 # ---------------------------------------------------------------- 全屏应用

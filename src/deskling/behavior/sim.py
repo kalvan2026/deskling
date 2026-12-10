@@ -2094,6 +2094,20 @@ class PetSim:
             return
         self._line(shared_lines(self._lang).tasks, KIND_EVENT, now, rng=self._vrng)
 
+    def on_clipboard(self, kind: str = "text", now: Optional[float] = None) -> None:
+        """你复制了个新东西（剪贴板伙伴递来的那一刻，只带类型不带内容）：好奇地说一句。
+        正忙着（专注、剧情、深夜）就不出声。是什么它不说，我们也不问——按类型
+        说一句通用的话就够了。递进来之前那边已经限好了频率，这边不多嘴。"""
+        now = self._t(now)
+        if not self._free_for_chatter(now):
+            return
+        self._line(
+            shared_lines(self._lang).clipboard_lines(str(kind or "text")),
+            KIND_EVENT,
+            now,
+            rng=self._vrng,
+        )
+
     def _music_on(self) -> bool:
         """你此刻在不在放音乐（音乐伴侣放进外面事实里的，见 behavior/signals.py）。"""
         return bool(self.world.get("music.playing"))

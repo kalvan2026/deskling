@@ -29,6 +29,7 @@
                                 注销；没登记过也静默
     now_playing()               正在放的歌：(在放吗, 歌名)；问不成返回 None
     fullscreen_app()            前台是不是一个全屏应用；是/否/问不出 → True/False/None
+    clipboard_snapshot()        剪贴板里此刻有什么：(类型, 文字或记号)；问不出返回 None
 
 volume 是 0 到 1 的音量（越界会被夹紧），各平台尽力而为：实现不了音量的播放器
 照原声播放，不报错。1.0 时每个平台的命令行都和不带音量时一模一样。
@@ -55,7 +56,7 @@ import importlib
 import logging
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 from deskling.core import paths
 
@@ -324,3 +325,25 @@ def fullscreen_app() -> Optional[bool]:
         log.debug("全屏检测失败", exc_info=True)
         return None
     return value if isinstance(value, bool) else None
+
+
+def clipboard_snapshot() -> Optional[Tuple[str, str]]:
+    """剪贴板里此刻有什么：``("text", 文字)`` / ``("image", 记号)`` / ``("none", "")``；
+    问不出（这个系统没有路、命令不在、卡住、报错）返回 ``None``。
+    只有剪贴板伙伴用它，开了才问，隔十几秒问一次。
+
+    「问不出」是这条路不通，不是「剪贴板是空的」（那是 ``("none", "")``）。
+    文字只在这一问的答案里过一道手——认一认有没有、当场认类型、压一枚指纹，
+    由剪贴板伙伴做；怎么读是各后端自己的事，这里只转发，不抛异常。
+    """
+    try:
+        answer = current().clipboard_snapshot()
+    except Exception:  # noqa: BLE001 - 问不成就是问不成，别惊动调用方
+        log.debug("看一眼剪贴板失败", exc_info=True)
+        return None
+    if not isinstance(answer, tuple) or len(answer) != 2:
+        return None
+    kind, value = answer
+    if kind not in ("text", "image", "none") or not isinstance(value, str):
+        return None
+    return kind, value

@@ -1,5 +1,5 @@
 {
-  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。性格台词（personality，按偏向分栏，键见 behavior/personality.py 的 TRAITS）、投喂台词（feed，按爱吃程度分栏：love / ok / no / full；tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）、叼着东西回来时说的那几句（found）和猜灯谜时说的那两句（riddle：right 猜对了、wrong 猜错了，{answer} 换成正确答案）也在这里；角色自己的方案里写了同名的一节，就先说角色的。关系阶段的话风（stages，按等级号分栏：键是 behavior/bond.py 里 LEVELS 的等级号，到了哪一级，闲逛时偶尔就多说出那一栏里的话）、拿出每周小报时说的（report）、听见一首没听过的歌时说的（music）、外面忽然冷下来了时说的（weather）、快开会了时说的（calendar）和待办清空撒花时说的（tasks）也在这里。",
+  "_说明": "所有角色共用的一份台词，是兜底用的：角色自己的方案（lines/<角色id>.json）里没配的分时段台词和心情台词，从这里取；羁绊升级时说的话、退出时的道别、关心你的那几句（care）也一样。格式和角色方案相同：一种语言一段，缺的语言回退 zh。每句不超过 14 个字。性格台词（personality，按偏向分栏，键见 behavior/personality.py 的 TRAITS）、投喂台词（feed，按爱吃程度分栏：love / ok / no / full；tsundere、direct 两栏可选，是脾气把「还行」的那一口改了口味时说的，没写就按口味说）、叼着东西回来时说的那几句（found）和猜灯谜时说的那两句（riddle：right 猜对了、wrong 猜错了，{answer} 换成正确答案）也在这里；角色自己的方案里写了同名的一节，就先说角色的。关系阶段的话风（stages，按等级号分栏：键是 behavior/bond.py 里 LEVELS 的等级号，到了哪一级，闲逛时偶尔就多说出那一栏里的话）、拿出每周小报时说的（report）、听见一首没听过的歌时说的（music）、外面忽然冷下来了时说的（weather）、快开会了时说的（calendar）、待办清空撒花时说的（tasks）和你复制了个新东西时按类型好奇的话（clipboard，按 link / code / image / text 分栏，没配的那一类按 text 说）也在这里。",
   "zh": {
     "timed": {
       "morning": ["早安，屏幕亮啦", "刚开机，键帽还凉着"],
@@ -96,6 +96,12 @@
     "weather": ["外面凉了，添件衣裳", "要变天了，穿厚一点"],
     "calendar": ["要开会了，去吧", "快开会了，我陪着你"],
     "tasks": ["都做完啦，撒花！", "一件不剩，歇会儿吧"],
+    "clipboard": {
+      "link": ["抄了个链接呀", "新链接，收好了"],
+      "code": ["抄了段代码呀", "看不懂，但厉害"],
+      "image": ["抄了张图片呀", "图片也收好了"],
+      "text": ["抄了一小段字", "写了这么些字"]
+    },
     "riddle": {
       "right": ["猜对啦，小脑袋瓜真灵", "答对啦，真机灵"],
       "wrong": ["其实是{answer}呀", "原来是{answer}呀"]
@@ -197,6 +203,12 @@
     "weather": ["It's getting chilly. Wrap up", "A cold snap. Dress warm"],
     "calendar": ["Meeting soon. Go get ready", "Almost time. I'm right here"],
     "tasks": ["All done. Confetti time!", "Empty list. Go rest a bit"],
+    "clipboard": {
+      "link": ["A new link, I see", "Copied a link. Noted"],
+      "code": ["Some fresh code, nice", "No idea what it does. Neat"],
+      "image": ["A picture this time", "Copied a picture, huh"],
+      "text": ["Copied some words", "Lots of words today"]
+    },
     "riddle": {
       "right": ["Got it! Sharp mind", "Right answer. Clever you"],
       "wrong": ["It's {answer}, actually", "It was {answer}"]

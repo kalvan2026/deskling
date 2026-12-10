@@ -859,6 +859,53 @@ def now_playing() -> Optional[Tuple[bool, str]]:
     return parse_smtc(proc.stdout)
 
 
+# ---------------------------------------------------------------- 剪贴板
+
+_CLIP_READ_SEC = 10.0  # PowerShell 起来慢，多等一会儿
+# 一问两答：有文字报文字，没文字看是不是图片。标记行在最前面，内容跟在后面
+_CLIP_PS = (
+    "$ErrorActionPreference = 'SilentlyContinue'\n"
+    "$t = Get-Clipboard -Raw\n"
+    "if ($t) { 'TEXT:'; $t }\n"
+    "else {\n"
+    "  $i = Get-Clipboard -Format Image\n"
+    "  if ($i) { 'IMAGE:'; \"$($i.Width)x$($i.Height)\" } else { 'NONE:' }\n"
+    "}\n"
+)
+
+
+def clipboard_snapshot() -> Optional[Tuple[str, str]]:
+    """剪贴板里此刻有什么：``("text", 文字)`` / ``("image", 宽高的记号)`` /
+    ``("none", "")``；问不出（没有 PowerShell、卡住、报错）返回 ``None``。
+    只在纸面上核过，没在真机上试过。
+
+    文字只在这一问的答案里过一道手（认一认有没有、压一枚指纹是剪贴板伙伴的事），
+    不落盘、不外发。答案经过 PowerShell 的本机编码，个别字符可能走样——反正
+    只认类型，走样的部分不妨事。图片的「记号」是宽和高，够认「换了没有」。
+    """
+    exe = shutil.which("powershell")
+    if exe is None:
+        return None
+    try:
+        proc = subprocess.run(  # noqa: S603 - 命令清单是写死的
+            [exe, "-NoProfile", "-NonInteractive", "-STA", "-Command", _CLIP_PS],
+            capture_output=True,
+            text=True,
+            timeout=_CLIP_READ_SEC,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0:
+        return None
+    out = proc.stdout.strip()
+    if out.startswith("TEXT:"):
+        body = out[len("TEXT:") :].strip("\r\n")
+        return ("text", body) if body.strip() else ("none", "")
+    if out.startswith("IMAGE:"):
+        return ("image", out[len("IMAGE:") :].strip())
+    return ("none", "")
+
+
 # ---------------------------------------------------------------- 全屏应用
 
 # SHQueryUserNotificationState 里「别打扰用户」的那几个状态：全屏应用在跑、
