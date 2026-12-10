@@ -437,8 +437,8 @@ class PetApp:
 
         self._watch = watch = ScreenWatch(self._screen_is_off)  # 锁屏、息屏的时候停下来
         # 全屏应用看着（游戏、放映、全屏开会）：答案放进 sim，开会免打扰用。
-        # 只给日历伴侣服务（_sync_fullscreen_watch）：它不开就不去问前台——那一问
-        # 在 macOS 上要辅助功能的授权，不该为没人用的功能弹窗
+        # 只有日历伴侣和「全屏时快捷键不触发」用得到（_sync_fullscreen_watch）：都没开
+        # 就不去问前台——那一问在 macOS 上要辅助功能的授权，不该为没人用的功能弹窗
         self._fullscreen_watch = FullscreenWatch(pet_platform.fullscreen_app)
         from deskling.ui.home import HomeWindow
 
@@ -482,6 +482,7 @@ class PetApp:
         self._collection: Optional[object] = None  # 收藏册的小窗
         self._note_card: Optional[object] = None  # 心意卡的小窗
         self._wardrobe: Optional[object] = None  # 衣柜的小窗（给它打扮）
+        self._palette: Optional[object] = None  # 命令面板的小窗（用到了才建）
         self._adoption: Optional[object] = None  # 领养的小窗（只在没有存档的第一次出现）
         self._rename: Optional[object] = None  # 改名的小窗
         self._update_timer = None  # 排着的那一次自动检查（单次定时器，到点才联网）
@@ -569,9 +570,11 @@ class PetApp:
         return answer.text if answer is not None else None
 
     def _sync_fullscreen_watch(self) -> None:
-        """看前台的线程跟不跟着跑：日历伴侣开着才跑（全屏信号只是会议免打扰的
-        补充），那一条 macOS 上要辅助功能授权，不为没人用的功能去弹窗。"""
-        if self.plugins.is_enabled("calendar"):
+        """看前台的线程跟不跟着跑：日历伴侣开着（全屏是会议免打扰的补充信号）、
+        或者快捷键开着并且勾了「全屏时不触发」，这才开始看前台。那一条 macOS 上要
+        辅助功能授权，不为没人用的功能去弹窗。"""
+        hotkeys = self.config.hotkeys
+        if self.plugins.is_enabled("calendar") or (hotkeys.enabled and hotkeys.ignore_fullscreen):
             self._fullscreen_watch.start()
         else:
             self._fullscreen_watch.stop()
@@ -1387,7 +1390,13 @@ class PetApp:
             self._hotkey_failures = {}
         else:
             self._hotkey_failures = self.hotkeys.apply(
-                {"come": hotkeys.come, "pat": hotkeys.pat, "chat": hotkeys.chat}
+                {
+                    "come": hotkeys.come,
+                    "pat": hotkeys.pat,
+                    "chat": hotkeys.chat,
+                    "mute": hotkeys.mute,
+                    "palette": hotkeys.palette,
+                }
             )
         show = getattr(self.settings, "show_hotkey_failures", None)
         if callable(show):
@@ -1395,16 +1404,81 @@ class PetApp:
             show(dict(self._hotkey_failures))
 
     def _on_hotkey(self, action: str) -> None:
-        """快捷键按下了：「叫它过来」「摸一下」「和它聊天」。你把它藏在托盘里的时候，先请它出来。"""
+        """快捷键按下了：「叫它过来」「摸一下」「和它聊天」「静音」「命令面板」。
+        你把它藏在托盘里的时候，先请它出来。游戏全屏、勾了「全屏时不触发」的时候
+        一个都不响应——全屏里把宠物叫走、弹个窗都会把人吓一跳。"""
+        if self._fullscreen_watch.active and self.config.hotkeys.ignore_fullscreen:
+            return
         if not self.window.isVisible():
             self.window.set_hidden(False)
         if action == "come":
             self.come_to_cursor()
         elif action == "pat":
-            x, y = HOTKEY_PAT_SPOT
-            self.sim.pat(x, y - self.window._bubble_extra)  # 睡着的话会摸醒，和用鼠标点一样
+            self._pat_from_hotkey()
         elif action == "chat":
             self.window.toggle_chat()
+        elif action == "mute":
+            self.set_muted(not self.sim.muted)
+        elif action == "palette":
+            self.open_palette()
+
+    def _pat_from_hotkey(self) -> None:
+        """快捷键「摸一下」：落在身子中间（窗口坐标），睡着的话会摸醒，和用鼠标点一样。"""
+        x, y = HOTKEY_PAT_SPOT
+        self.sim.pat(x, y - self.window._bubble_extra)
+
+    # ------------------------------------------------------------ 命令面板
+    def open_palette(self) -> None:
+        """命令面板：常用的事列成一列，打两个字、回车就办了。它在哪块屏上出、
+        跟鼠标走。静音那一项的写法跟着此刻的状态走（静音/不静音了）。"""
+        if self._palette is None:
+            from deskling.ui.palette import CommandPalette
+
+            self._palette = CommandPalette()
+        muted = self.sim.muted
+        commands = [
+            ("come", i18n.tr("palette_come"), self.come_to_cursor),
+            ("pat", i18n.tr("palette_pat"), self._pat_from_hotkey),
+            ("chat", i18n.tr("palette_chat"), self.window.toggle_chat),
+            ("speak", i18n.tr("menu_speak"), self.sim.speak_random),
+            ("sleep", i18n.tr("palette_sleep"), lambda: self.sim.command("sleep")),
+            ("walk", i18n.tr("menu_walk"), lambda: self.sim.command("walk")),
+            ("dance", i18n.tr("menu_dance"), lambda: self.sim.command("dance")),
+            (
+                "mute",
+                i18n.tr("palette_unmute" if muted else "palette_mute"),
+                lambda: self.set_muted(not muted),
+            ),
+            ("hide", i18n.tr("palette_hide"), self._hide_from_palette),
+            ("settings", i18n.tr("tray_settings"), self.open_settings),
+        ]
+        spot = self._palette_spot()
+        if spot is None:
+            return
+        self._palette.open_commands(
+            commands,
+            i18n.tr("palette_open"),
+            i18n.tr("palette_title"),
+            *spot,
+        )
+
+    def _hide_from_palette(self) -> None:
+        """面板里「藏一会儿」：和托盘里那句一样，从托盘找回来。"""
+        self.window.set_hidden(True)
+
+    def _palette_spot(self) -> Optional[Tuple[int, int]]:
+        """面板该出的位置：鼠标所在那块屏的下沿中间（拿不到鼠标位置就 None，不出）。"""
+        from PySide6.QtCore import QPoint, QRect
+
+        pos = self._cursor_pos()
+        if pos is None:
+            return None
+        screen = self.app.screenAt(QPoint(*pos))
+        geo = screen.availableGeometry() if screen is not None else QRect(0, 0, 800, 600)
+        return (
+            geo.center().x() - self._palette.width() // 2,
+            geo.bottom() - self._palette.height() - 48,
+        )
 
     def come_to_cursor(self) -> None:
         """快捷键「叫它过来」：鼠标在另一块屏幕上，就挪到那块屏幕去；在同一块上，就走过来。"""
@@ -1455,6 +1529,8 @@ class PetApp:
         self.pet_home.apply(config.home)  # 小窝：有没有、放哪儿、收没收起来
         for widget in self._side_windows():  # 开着的陪伴卡、收藏册、心意卡、隐私中心、衣柜也跟着换
             fonts.refresh_text(widget, size_was)
+        if self._palette is not None:  # 命令面板开着的话也跟着换一遍字号
+            self._palette.refresh_text_size()
         self._apply_hotkeys(config.hotkeys)
         self._sync_update_watch(config.update.auto_check, update_was_on)
         # 新打开的起来，关掉的收工；你改了它问的东西的那条从头来一遍

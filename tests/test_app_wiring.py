@@ -1101,6 +1101,13 @@ def test_what_you_delete_in_the_privacy_center_is_gone_from_its_head_and_the_sav
 
 
 # ---------------------------------------------------------------- 全局快捷键
+def _palette_labels(pet) -> set:
+    """此刻命令面板里列着的名字。"""
+    palette = pet._palette
+    assert palette is not None and palette.isVisible()
+    return {palette.list.item(i).text() for i in range(palette.list.count())}
+
+
 def test_global_hotkeys_stay_off_until_you_turn_them_on_and_then_do_what_you_asked(
     make_app, monkeypatch
 ):
@@ -1120,8 +1127,10 @@ def test_global_hotkeys_stay_off_until_you_turn_them_on_and_then_do_what_you_ask
             chat="Ctrl+Alt+C",
         )
     )
-    assert set(pet.hotkeys.active) == {"come", "pat", "chat"} and pet._hotkey_failures == {}
-    assert [what for what, _key, _mods in backend.calls] == ["register"] * 3
+    assert set(pet.hotkeys.active) == {"come", "pat", "chat", "mute", "palette"} and (
+        pet._hotkey_failures == {}
+    )
+    assert [what for what, _key, _mods in backend.calls] == ["register"] * 5
 
     pet.window.set_hidden(True)  # 你把它藏在托盘里
     backend.press(parse_combo("Ctrl+Alt+P"))  # 「摸一下」
@@ -1131,6 +1140,36 @@ def test_global_hotkeys_stay_off_until_you_turn_them_on_and_then_do_what_you_ask
     assert chat.isVisible()
     backend.press(parse_combo("Ctrl+Alt+C"))
     assert not chat.isVisible(), "再按一次收起来"
+    assert pet.sim.muted is False
+    backend.press(parse_combo("Ctrl+Alt+Shift+M"))  # 「静音」
+    assert pet.sim.muted is True, "静音的快捷键：按一下它就安静，再按一下才出声"
+    backend.press(parse_combo("Ctrl+Alt+Shift+M"))
+    assert pet.sim.muted is False
+
+    # 游戏全屏、勾了「全屏时不触发」的时候：快捷键一个都不响应
+    monkeypatch.setattr(
+        type(pet._fullscreen_watch), "active", property(lambda _self: True), raising=False
+    )
+    backend.press(parse_combo("Ctrl+Alt+P"))
+    assert len(patted) == 1, "全屏里不摸"
+    pet.config = replace(pet.config, hotkeys=replace(pet.config.hotkeys, ignore_fullscreen=False))
+    backend.press(parse_combo("Ctrl+Alt+P"))
+    assert len(patted) == 2, "不勾「全屏时不触发」：全屏里照常响应"
+    pet.config = replace(pet.config, hotkeys=replace(pet.config.hotkeys, ignore_fullscreen=True))
+    monkeypatch.setattr(
+        type(pet._fullscreen_watch), "active", property(lambda _self: False), raising=False
+    )
+
+    # 命令面板：递进去的是右键菜单里就有的那些事，静音那一项的写法跟着此刻的状态走
+    monkeypatch.setattr(type(pet), "_palette_spot", lambda self: (10, 10))
+    pet._on_hotkey("palette")
+    labels = _palette_labels(pet)
+    assert "叫它过来" in labels and "不出声" in labels and "藏一会儿" in labels, labels
+    pet.sim.set_muted(True)
+    pet._on_hotkey("palette")
+    labels = _palette_labels(pet)
+    assert "出声" in labels and "不出声" not in labels, "静音着的时候，那一项写的是「出声」"
+    pet.sim.set_muted(False)
 
     monkeypatch.setattr(pet, "_cursor_pos", lambda: None)
     pet._on_hotkey("come")
@@ -1149,7 +1188,13 @@ def test_global_hotkeys_stay_off_until_you_turn_them_on_and_then_do_what_you_ask
         )
         assert pet._hotkey_failures == {"come": "bad", "pat": "conflict", "chat": "duplicate"}
         assert shown == [pet._hotkey_failures], "设置窗口开着：没设上的马上告诉它"
-        assert pet.hotkeys.active == {} and backend.handlers == {}
+        assert set(pet.hotkeys.active) == {"mute", "palette"}, (
+            "没设上的那三个不在了；没参与这件事的静音和面板照常登记着"
+        )
+        assert {combo for combo, _e in backend.handlers.items()} == {
+            parse_combo("Ctrl+Alt+Shift+M"),
+            parse_combo("Ctrl+Alt+Shift+K"),
+        }
     finally:
         pet.settings = None
 
@@ -1157,7 +1202,9 @@ def test_global_hotkeys_stay_off_until_you_turn_them_on_and_then_do_what_you_ask
     assert pet._hotkey_failures == {} and pet.hotkeys.active == {}, "关掉开关：全部还回去"
     on = replace(pet.config.hotkeys, enabled=True, come="", pat="Ctrl+Alt+Shift+P", chat="")
     pet._apply_hotkeys(on)
-    assert set(pet.hotkeys.active) == {"pat"}
+    assert set(pet.hotkeys.active) == {"pat", "mute", "palette"}, (
+        "没写组合键的动作不登记；写了的照常"
+    )
     pet._on_quit()
     assert pet.hotkeys.active == {} and backend.handlers == {}, "走之前把借来的组合键都还回去"
 
@@ -1200,7 +1247,13 @@ def test_hotkeys_that_failed_to_register_say_why_under_their_rows_in_the_real_se
             chat="Ctrl+Alt+C",
         )
     )
-    assert pet._hotkey_failures == {} and set(pet.hotkeys.active) == {"come", "pat", "chat"}
+    assert pet._hotkey_failures == {} and set(pet.hotkeys.active) == {
+        "come",
+        "pat",
+        "chat",
+        "mute",
+        "palette",
+    }
     assert all(note.isHidden() for note in notes.values()), "都设上了：那几句收回去"
 
 

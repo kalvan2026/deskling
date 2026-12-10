@@ -1653,10 +1653,10 @@ def _switch_hotkeys_on(dialog):
 
 
 def _show_every_hotkey_note(dialog):
-    """让快捷键三行下面的话都露出来：常占的提醒、认不出来、上次没设上各一句。"""
+    """让快捷键五行下面的话都露出来：常占的提醒、认不出来、上次没设上、出错、系统不支持各一句。"""
     dialog._hotkey_edits["come"].setText("Ctrl+Space")
     dialog._hotkey_edits["pat"].setText("乱写")
-    dialog.show_hotkey_failures({"chat": "conflict"})
+    dialog.show_hotkey_failures({"chat": "conflict", "mute": "error", "palette": "unsupported"})
 
 
 # ---------------------------------------------------------------- 常规页：字号与高对比
@@ -1849,7 +1849,9 @@ def test_on_a_small_screen_long_pages_scroll_inside_the_window(make, monkeypatch
         _settle_layout()
         assert _fully_shown(bottom), f"第 {index} 页滚到底还有控件被裁掉"
         for page_no, widget in _new_widgets(dialog):
-            if page_no == index:  # 滚到底之后这一页里新加的控件也一个个滚到跟前看
+            if (
+                page_no == index and widget.isVisible()
+            ):  # 没显示出来的（快捷键的校验注）不占地方，不用看
                 scroll.ensureWidgetVisible(widget)
                 _settle_layout()
                 assert _fully_shown(widget), f"第 {index} 页有控件被窗口裁掉"
@@ -1944,6 +1946,8 @@ def test_the_switch_starts_off_and_the_section_says_what_will_happen(make):
         "叫它过来",
         "摸一下",
         "和它聊天",
+        "静音 / 不静音",
+        "命令面板",
     ]
 
 
@@ -1959,6 +1963,9 @@ def test_hotkeys_are_saved_as_typed_and_a_blank_field_means_none(make, clean_env
         "come": "Ctrl+Alt+Shift+D",
         "pat": "Ctrl+Shift+P",
         "chat": "",
+        "mute": "Ctrl+Alt+Shift+M",
+        "palette": "Ctrl+Alt+Shift+K",
+        "ignore_fullscreen": True,
     }
 
 
@@ -1977,6 +1984,9 @@ def test_a_hotkey_is_committed_on_enter(make, clean_env, qtbot):
         "come": "Ctrl+Shift+K",
         "pat": "Ctrl+Alt+Shift+P",
         "chat": "Ctrl+Alt+Shift+C",
+        "mute": "Ctrl+Alt+Shift+M",
+        "palette": "Ctrl+Alt+Shift+K",
+        "ignore_fullscreen": True,
     }
 
 
@@ -2083,10 +2093,10 @@ def test_shortcuts_the_system_often_uses_are_mentioned_but_not_blocked(
         edit.setText(same_thing)
         dialog._on_hotkey_edited()
         assert not note.isHidden(), "写法不一样也是同一个组合键"
-    edit.setText("Ctrl+Alt+Shift+K")
+    edit.setText("Ctrl+Alt+Shift+X")  # 不和任何默认组合键相干的一个键
     dialog._on_hotkey_edited()
     assert note.isHidden()
-    assert dialog.values().hotkeys.come == "Ctrl+Alt+Shift+K", "常被占着的组合键照样能存"
+    assert dialog.values().hotkeys.come == "Ctrl+Alt+Shift+X", "常被占着的组合键照样能存"
 
 
 def test_registration_failures_are_shown_under_their_rows(make, qtbot):
@@ -2098,7 +2108,15 @@ def test_registration_failures_are_shown_under_their_rows(make, qtbot):
     assert notes["come"].text() == "这个组合键已经被占用了"
     assert notes["pat"].text() == "这个组合键没设上，换一个试试", "不认识的原因码按出错说"
     assert notes["chat"].text() == "这个组合键没设上，换一个试试"
-    assert all(not note.isHidden() and "#b4433a" in note.styleSheet() for note in notes.values())
+    assert all(
+        note.isHidden() and "rowNote" not in (note.styleSheet() or "")
+        for key, note in notes.items()
+        if key not in ("come", "pat", "chat")
+    ), "没设上的那几个动作只在自己那行下面说一句"
+    assert all(
+        not notes[a].isHidden() and "#b4433a" in notes[a].styleSheet()
+        for a in ("come", "pat", "chat")
+    ), "设上的那一句在自己那行下面红着；没写原因的动作不出声"
 
     dialog.show_hotkey_failures({"pat": "unsupported"})
     assert notes["come"].isHidden(), "这次登记上了，之前那句话收回去"
@@ -2560,8 +2578,10 @@ def test_the_new_rows_follow_the_ui_language(make, monkeypatch):
             "Call it over",
             "Pat it",
             "Chat with it",
+            "Mute / unmute",
+            "Command palette",
         ]
-        assert [edit.placeholderText() for edit in dialog._hotkey_edits.values()] == ["None"] * 3
+        assert [edit.placeholderText() for edit in dialog._hotkey_edits.values()] == ["None"] * 5
         assert [dialog._hotkey_notes[a].text() for a in ("come", "pat", "chat")] == [
             "The system or another app often uses this shortcut, so it may not respond.",
             "Can't read this shortcut",
@@ -2682,6 +2702,9 @@ SAMPLE = {
     ("hotkeys", "come"): _one("hotkeys", "come", "Ctrl+Shift+F1"),
     ("hotkeys", "pat"): _one("hotkeys", "pat", ""),
     ("hotkeys", "chat"): _one("hotkeys", "chat", "Ctrl+Alt+9"),
+    ("hotkeys", "mute"): _one("hotkeys", "mute", "Ctrl+Alt+0"),
+    ("hotkeys", "palette"): _one("hotkeys", "palette", "Ctrl+Alt+K"),
+    ("hotkeys", "ignore_fullscreen"): _one("hotkeys", "ignore_fullscreen", False),
     ("update", "auto_check"): _one("update", "auto_check", True),
     ("packs", "enabled"): _one("packs", "enabled", ["sample_pack"]),
     ("plugins", "enabled"): _one("plugins", "enabled", ["sample"]),
@@ -2709,6 +2732,8 @@ SWITCHES = {
     ("behavior", "weekly_report"): "weekly_report",
     ("ai", "enabled"): "ai_enabled",
     ("ai", "daily_lines_enabled"): "daily_lines",
+    ("hotkeys", "enabled"): "hotkeys_on",
+    ("hotkeys", "ignore_fullscreen"): "hotkeys_fullscreen",
 }
 SPINS = {
     ("sleep", "auto_min"): "nap_min",
@@ -2853,7 +2878,7 @@ def test_the_sample_list_is_the_whole_config():
         | set(SPINS)
         | set(FIELDS)
         | special
-        | {("hotkeys", name) for name in ("enabled", "come", "pat", "chat")}
+        | {("hotkeys", name) for name in ("enabled", "come", "pat", "chat", "mute", "palette")}
         # 在别处改的那几项窗口里没有控件，但一样在表里
         | {key for key, _where, _hint in settings_module.CHANGED_ELSEWHERE}
         == fields
@@ -4102,14 +4127,14 @@ def test_a_search_with_no_match_says_so_and_the_result_page_needs_no_scrolling(m
     from deskling.ui import settings as settings_module
 
     monkeypatch.setattr(settings_module.platform, "reduce_motion_enabled", lambda: True)
-    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 704)
+    monkeypatch.setattr(SettingsDialog, "_screen_cap", lambda self: 768)
     dialog, _home, _saved, _extras = full_dialog(make)
     dialog.show()
     dialog._search.setText("key")
     _settle_layout()
     scroll = dialog._shell.widget(1)
-    assert scroll.verticalScrollBar().maximum() == 0, "13 寸屏上搜出来的这几行不用滚"
-    assert dialog.height() <= 704, "窗口不超出 13 寸屏"
+    assert scroll.verticalScrollBar().maximum() == 0, "矮一点的笔记本屏上搜出来的这几行不用滚"
+    assert dialog.height() <= 768, "窗口不超出矮一点的笔记本屏"
     dialog._search.setText("zzzz-没有这个词")
     _settle_layout()
     assert dialog._moved == []

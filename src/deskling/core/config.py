@@ -76,7 +76,7 @@ KNOWN_KEYS = {
     },
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "ui": {"language", "text_size", "high_contrast"},
-    "hotkeys": {"enabled", "come", "pat", "chat"},
+    "hotkeys": {"enabled", "come", "pat", "chat", "mute", "palette", "ignore_fullscreen"},
     "update": {"auto_check"},
     "packs": {"enabled"},
     "plugins": {"enabled", "settings"},
@@ -248,13 +248,19 @@ class UIConfig:
 
 @dataclass(frozen=True)
 class HotkeysConfig:
-    """全局快捷键：召唤、摸一下、对话。默认关着——登记全局组合键会一直占着它，
-    别的程序就用不了这个组合了，用户打开开关才登记。空串表示这个动作不设快捷键。"""
+    """全局快捷键：召唤、摸一下、对话、静音、命令面板。默认关着——登记全局组合键会一直
+    占着它，别的程序就用不了这个组合了，用户打开开关才登记。空串表示这个动作不设快捷键。
+
+    ``ignore_fullscreen`` 是「游戏全屏时不触发」：前台是一个全屏应用的时候，全局快捷键
+    一个都不响应（全屏游戏里弹窗口、把宠物叫走都会把人吓一跳）。开关跟着快捷键的总开关走。"""
 
     enabled: bool = False
     come: str = "Ctrl+Alt+Shift+D"
     pat: str = "Ctrl+Alt+Shift+P"
     chat: str = "Ctrl+Alt+Shift+C"
+    mute: str = "Ctrl+Alt+Shift+M"
+    palette: str = "Ctrl+Alt+Shift+K"
+    ignore_fullscreen: bool = True
 
 
 @dataclass(frozen=True)
@@ -376,6 +382,9 @@ def settings_values(cfg: AppConfig) -> dict:
             "come": cfg.hotkeys.come,
             "pat": cfg.hotkeys.pat,
             "chat": cfg.hotkeys.chat,
+            "mute": cfg.hotkeys.mute,
+            "palette": cfg.hotkeys.palette,
+            "ignore_fullscreen": cfg.hotkeys.ignore_fullscreen,
         },
         "update": {
             "auto_check": cfg.update.auto_check,
@@ -542,6 +551,9 @@ def _hotkeys_config(raw: Mapping) -> HotkeysConfig:
         come=_combo(sec.get("come"), HotkeysConfig.come),
         pat=_combo(sec.get("pat"), HotkeysConfig.pat),
         chat=_combo(sec.get("chat"), HotkeysConfig.chat),
+        mute=_combo(sec.get("mute"), HotkeysConfig.mute),
+        palette=_combo(sec.get("palette"), HotkeysConfig.palette),
+        ignore_fullscreen=_bool(sec.get("ignore_fullscreen"), True),
     )
 
 
@@ -676,6 +688,9 @@ _FLAT_EXTRA_KEYS = {
     "hotkey_come": ("hotkeys", "come"),
     "hotkey_pat": ("hotkeys", "pat"),
     "hotkey_chat": ("hotkeys", "chat"),
+    "hotkey_mute": ("hotkeys", "mute"),
+    "hotkey_palette": ("hotkeys", "palette"),
+    "hotkeys_ignore_fullscreen": ("hotkeys", "ignore_fullscreen"),
 }
 
 

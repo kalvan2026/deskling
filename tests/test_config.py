@@ -401,9 +401,19 @@ def test_shortcuts_are_off_until_the_user_turns_them_on():
     assert mine.chat == keys.chat, "太长的不收，回默认"
     assert cfg.config_from_dict({"hotkeys": "oops"}).hotkeys == keys
     values = cfg.settings_values(cfg.config_from_dict({}, env={}))["hotkeys"]
-    assert values == {"enabled": False, "come": keys.come, "pat": keys.pat, "chat": keys.chat}
+    assert values == {
+        "enabled": False,
+        "come": keys.come,
+        "pat": keys.pat,
+        "chat": keys.chat,
+        "mute": keys.mute,
+        "palette": keys.palette,
+        "ignore_fullscreen": keys.ignore_fullscreen,
+    }
     rebuilt = cfg.config_from_values(hotkeys_enabled=True, hotkey_pat="Ctrl+Alt+P")
     assert rebuilt.hotkeys.enabled and rebuilt.hotkeys.pat == "Ctrl+Alt+P"
+    toggled = cfg.config_from_values(hotkeys_ignore_fullscreen=False)
+    assert toggled.hotkeys.ignore_fullscreen is False
 
 
 def test_config_from_values_takes_a_language(clean_env):

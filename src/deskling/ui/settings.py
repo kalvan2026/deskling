@@ -216,11 +216,13 @@ MEMORY_KIND_KEYS = {
     "preference": "memory_kind_preference",
     "fact": "memory_kind_fact",
 }
-# 全局快捷键的三个动作：(动作 id, 行标签的词条)。动作 id 和配置里 hotkeys 段的键一致。
+# 全局快捷键的动作：(动作 id, 行标签的词条)。动作 id 和配置里 hotkeys 段的键一致。
 HOTKEY_ACTIONS = (
     ("come", "set_hotkey_come"),
     ("pat", "set_hotkey_pat"),
     ("chat", "set_hotkey_chat"),
+    ("mute", "set_hotkey_mute"),
+    ("palette", "set_hotkey_palette"),
 )
 # 系统或别的程序常占着的组合键。不拦人：写到了才在那一行下面提一句。
 # 写法照 parse_combo 认的来（Opt、Cmd、Win 都认），比较之前会先归一化。
@@ -1599,6 +1601,8 @@ class SettingsDialog(QDialog):
             for action, label_key in HOTKEY_ACTIONS
         ]
         page, box = self._page()
+        self.hotkeys_fullscreen = _Switch(config.hotkeys.ignore_fullscreen)
+        self.hotkeys_fullscreen.toggled.connect(lambda _on: self._queue_save())
         self._sect(box, "sect_hotkeys", first=True)
         self._rows(
             box,
@@ -1610,6 +1614,12 @@ class SettingsDialog(QDialog):
             ),
             self._hint_row("set_hotkeys_note"),
             *hotkey_rows,
+            self._row(
+                "set_hotkeys_fullscreen",
+                self.hotkeys_fullscreen,
+                hint_key="set_hotkeys_fullscreen_hint",
+                keys=(("hotkeys", "ignore_fullscreen"),),
+            ),
         )
         self._sync_hotkey_rows()
         box.addStretch(1)
@@ -3384,6 +3394,7 @@ class SettingsDialog(QDialog):
             enabled=self.hotkeys_on.isChecked(),
             # 认不出的写法不写进去，配置里原样留着原来的那个
             **{action: self._hotkey_value(action) for action, _key in HOTKEY_ACTIONS},
+            ignore_fullscreen=self.hotkeys_fullscreen.isChecked(),
         )
         raw["update"]["auto_check"] = self.update_auto.isChecked()
         raw["packs"]["enabled"] = list(self.packs_enabled())
