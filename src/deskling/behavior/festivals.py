@@ -552,6 +552,7 @@ class FestivalEngine:
         self._chattered: Dict[str, int] = {}  # 哪天的哪个节日，闲话说到了第几句
         self._chatter_at = float("-inf")  # 上一句闲话是什么时候说的（不落盘）
         self._fooled: Dict[str, str] = {}  # 玩笑 id -> 哪一年开过的
+        self._greeting_turn: Dict[str, int] = {}  # 节日 id -> 下次见面话说第几句（轮着说）
         if events is not None:
             self._events = tuple(events)
         else:
@@ -656,7 +657,8 @@ class FestivalEngine:
         同一天叠着好几个节日（除夕那天还在年味期里）：说档期最短的那个的，和戴什么
         配饰是同一条规则——除夕那天说的是「守岁」，不是「快过年啦」。档期一样长的，
         说排在前面那个的。说了就记到这一天，重启也不换成另一个再说一遍。
-        按完整日期记，所以明年同一天还会再打招呼。"""
+        按完整日期记，所以明年同一天还会再打招呼。
+        说哪一句看 ``greeting_line``：表里写了几句就轮着说，一年往前走一句。"""
         today = full_day(now)
         active = self.active(now)
         if any(ev.lines_for() and self._greeted.get(ev.id) == today for ev in active):
@@ -666,7 +668,17 @@ class FestivalEngine:
             return None
         ev = min(due, key=_span_days)  # 档期一样长的时候，min 留下的是排在前面那个
         self._greeted[ev.id] = today
+        self._greeting_turn[ev.id] = self._greeting_turn.get(ev.id, 0) + 1  # 说过的那句不再说第一遍
         return ev
+
+    def greeting_line(self, festival: Festival, lang: str = "zh") -> str:
+        """这个节日的见面话该说第几句：按轮换的下标取，要的语言没配回退中文，
+        句数对不上就取模。没轮换过的从第一句说起。"""
+        lines = festival.lines_for(lang)
+        if not lines:
+            return ""
+        turn = max(0, int(self._greeting_turn.get(festival.id, 0)) - 1)
+        return lines[turn % len(lines)]
 
     # ------------------------------------------------------------ 春节限定互动
     def take_reaction(self, now: float) -> Optional[str]:
@@ -970,6 +982,7 @@ class FestivalEngine:
             "visited": list(self._visited),
             "chattered": dict(self._chattered),
             "fooled": dict(self._fooled),
+            "greeting_turn": dict(self._greeting_turn),
         }
 
     def load_dict(self, data: Optional[Mapping]) -> None:
@@ -1024,3 +1037,11 @@ class FestivalEngine:
                     self._fooled[str(key).strip()] = year
             years = sorted(set(self._fooled.values()))[-self.FOOL_KEPT_YEARS :]
             self._fooled = {k: v for k, v in self._fooled.items() if v in years}
+        self._greeting_turn = {}
+        raw_turn = data.get("greeting_turn")
+        if isinstance(raw_turn, Mapping):
+            for key, value in raw_turn.items():
+                try:
+                    self._greeting_turn[str(key).strip()] = max(0, int(value))
+                except (TypeError, ValueError):
+                    continue  # 写坏的那一条不要，别的照留

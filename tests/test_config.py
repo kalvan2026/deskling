@@ -271,11 +271,16 @@ def test_settings_values_round_trip():
     assert "api_key" not in cfg.settings_values(original)["ai"]  # Key 不随手写进文件
 
 
-def test_config_from_values_goes_through_the_same_rules():
-    values = cfg.config_from_values(
-        auto_min=900, auto_max=5, idle_sleep_sec=-3, nap_chance=1.4,
-        random_call_interval=-1, daily_lines_count=0, model="",
-    )  # fmt: skip
+def test_odd_values_fall_back_to_the_defaults():
+    """写坏了的数值照清洗规则回退：夹回区间、负的回零、空模型回默认。"""
+    values = cfg.config_from_dict(
+        {
+            "sleep": {"auto_min": 900, "auto_max": 5, "idle_sleep_sec": -3},
+            "behavior": {"nap_chance": 1.4, "random_call_interval": -1},
+            "ai": {"daily_lines_count": 0, "model": ""},
+        },
+        env={},
+    )
     assert (
         values.sleep
         == cfg.config_from_dict(
@@ -304,7 +309,7 @@ def test_packs_enabled_round_trip(clean_env):
     assert original.packs.enabled == ("cat_fashion", "blob_friend")
     values = cfg.settings_values(original)
     assert values["packs"]["enabled"] == ["cat_fashion", "blob_friend"]
-    rebuilt = cfg.config_from_values(packs_enabled=values["packs"]["enabled"])
+    rebuilt = cfg.config_from_dict({"packs": {"enabled": values["packs"]["enabled"]}}, env={})
     assert rebuilt.packs.enabled == ("cat_fashion", "blob_friend")
     # 坏值回默认，不报错
     assert cfg.config_from_dict({"packs": {"enabled": "oops"}}, env={}).packs.enabled == ()
@@ -369,7 +374,7 @@ def test_the_provider_round_trips_through_the_settings():
         cfg.config_from_dict({"ai": {"provider": "qwen", "api_key": "k"}}, env={})
     )
     assert values["ai"]["provider"] == "qwen"
-    assert cfg.config_from_values(provider="qwen").ai.provider == "qwen"
+    assert cfg.config_from_dict({"ai": {"provider": "qwen"}}, env={}).ai.provider == "qwen"
 
 
 # ---------------------------------------------------------------- 字号、高对比、快捷键
@@ -387,7 +392,7 @@ def test_text_size_has_three_steps_and_falls_back_to_the_middle():
         cfg.config_from_dict({"ui": {"text_size": "l", "high_contrast": True}}, env={})
     )
     assert values["ui"] == {"language": "auto", "text_size": "l", "high_contrast": True}
-    rebuilt = cfg.config_from_values(text_size="l", high_contrast=True)
+    rebuilt = cfg.config_from_dict({"ui": {"text_size": "l", "high_contrast": True}}, env={})
     assert rebuilt.ui.text_size == "l" and rebuilt.ui.high_contrast is True
 
 
@@ -410,15 +415,10 @@ def test_shortcuts_are_off_until_the_user_turns_them_on():
         "palette": keys.palette,
         "ignore_fullscreen": keys.ignore_fullscreen,
     }
-    rebuilt = cfg.config_from_values(hotkeys_enabled=True, hotkey_pat="Ctrl+Alt+P")
+    rebuilt = cfg.config_from_dict({"hotkeys": {"enabled": True, "pat": "Ctrl+Alt+P"}}, env={})
     assert rebuilt.hotkeys.enabled and rebuilt.hotkeys.pat == "Ctrl+Alt+P"
-    toggled = cfg.config_from_values(hotkeys_ignore_fullscreen=False)
+    toggled = cfg.config_from_dict({"hotkeys": {"ignore_fullscreen": False}}, env={})
     assert toggled.hotkeys.ignore_fullscreen is False
-
-
-def test_config_from_values_takes_a_language(clean_env):
-    assert cfg.config_from_values(language="en").ui.language == "en"
-    assert cfg.config_from_values().ui.language == "auto"
 
 
 def test_plugins_enabled_round_trip(clean_env):
@@ -428,7 +428,7 @@ def test_plugins_enabled_round_trip(clean_env):
     assert original.plugins.enabled == ("git_buddy", "weather")
     values = cfg.settings_values(original)
     assert values["plugins"] == {"enabled": ["git_buddy", "weather"], "settings": {}}
-    rebuilt = cfg.config_from_values(plugins_enabled=values["plugins"]["enabled"])
+    rebuilt = cfg.config_from_dict({"plugins": {"enabled": values["plugins"]["enabled"]}}, env={})
     assert rebuilt.plugins.enabled == ("git_buddy", "weather")
     for broken in ("oops", {"enabled": "oops"}, {"enabled": None}, {"enabled": 3}, "plugins"):
         assert cfg.config_from_dict({"plugins": broken}, env={}).plugins.enabled == ()
@@ -454,9 +454,14 @@ def test_plugin_settings_round_trip_and_shape(clean_env):
     assert original.plugins.settings == kept
     values = cfg.settings_values(original)
     assert values["plugins"]["settings"] == kept
-    rebuilt = cfg.config_from_values(
-        plugins_enabled=values["plugins"]["enabled"],
-        plugins_settings=values["plugins"]["settings"],
+    rebuilt = cfg.config_from_dict(
+        {
+            "plugins": {
+                "enabled": values["plugins"]["enabled"],
+                "settings": values["plugins"]["settings"],
+            }
+        },
+        env={},
     )
     assert rebuilt.plugins == original.plugins
     assert cfg.config_from_dict({"plugins": {"settings": "oops"}}, env={}).plugins.settings == {}

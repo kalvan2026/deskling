@@ -475,7 +475,9 @@ class TestNightSchedule:
         drive(sim, clock, SCREEN, 10, step=1.0)
         assert sim.state == "sleep" and sim.sleep_kind == "night"
         sim.pat(120, BUBBLE_AREA + 40, clock())
-        assert sim.state != "sleep" and len(stage.said) == 2, "摸醒：说一句醒来的话"
+        assert sim.state != "sleep" and len(stage.said) == 1, (
+            "摸醒：只说一句醒来的话，摸头那句不说（说了也被盖住）"
+        )
         states = tick(sim, clock, 290, step=1.0, watch=lambda s: s.state)
         assert "sleep" not in states, "被摸醒之后，五分钟之内不再躺回去"
         tick(sim, clock, 20, step=1.0)

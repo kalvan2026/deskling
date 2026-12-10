@@ -2175,9 +2175,11 @@ class PetSim:
             self._say_from(self._local.come, KIND_REACT, now)
 
     # ---------------------------------------------------------------- 输入：摸 / 拎 / 长按
-    def pet(self, x: float, y: float) -> None:
+    def pet(self, x: float, y: float, *, speak: bool = True) -> None:
         """摸一下：爱心 + 一句话 + 叫一声。顺手记进羁绊、心情和陪伴统计。
-        正在放剧情的话只冒爱心：故事不停，也不抢它的台词。"""
+        正在放剧情的话只冒爱心：故事不停，也不抢它的台词。
+        ``speak`` 是 False 就只冒爱心和叫一声、不说那一句（摸醒它的时候，
+        醒来那句要顶上，别让摸头那句白说一遍被盖掉）。"""
         now = self._now
         for _ in range(self._rng.randint(3, 5)):
             self.hearts.append(Heart(x, y, self._rng))
@@ -2186,7 +2188,8 @@ class PetSim:
         self._record_pat(now)
         if self._in_scene or self._riddle is not None:
             return  # 等你猜灯谜的时候也是：只冒爱心，谜面还留在气泡里
-        self.speak_random(KIND_REACT, now)
+        if speak:
+            self.speak_random(KIND_REACT, now)
         self.call(KIND_REACT, now)
         self._festival_pat(now)
 
@@ -2352,7 +2355,8 @@ class PetSim:
         self._followups.append(_Follow(at, text, kind))
 
     def pat(self, local_x: float, local_y: float, now: Optional[float] = None) -> bool:
-        """点一下。点在气泡区（local_y < BUBBLE_AREA）不算；睡着时会摸醒。
+        """点一下。点在气泡区（local_y < BUBBLE_AREA）不算；睡着时会摸醒——
+        醒来那句顶替摸头那句，一句就是一句，气泡上不会一闪而过换两个字。
         正在放剧情的时候只冒爱心，故事接着放：手滑点到了，不该把故事点没了。
         想让剧情停下，开右键菜单、或者把它拎起来。"""
         now = self._t(now)
@@ -2361,8 +2365,9 @@ class PetSim:
         if self._purring or self.state == "purr":
             self.stop_purr(now)
         self._leave_trip(now, nap_cooldown=True, night_wake=True)  # 还没走到就被摸了：这一觉不睡了
-        self.pet(local_x, local_y)
-        if self.state == "sleep":
+        woke = self.state == "sleep"  # 先记下要不要摸醒：pet 里不说被盖住的那句
+        self.pet(local_x, local_y, speak=not woke)
+        if woke:
             self._last_nap_end = now  # 摸醒后短时间内不再自己睡
             if self._sleep_kind == "night":
                 self._night_wake_until = now + self.NIGHT_WAKE_SEC

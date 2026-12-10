@@ -1720,12 +1720,13 @@ class PetApp:
 
     def _walk_in(self, now: Optional[float] = None) -> None:
         """走到屏幕上。过节的话，见面第一句换成节日的那句——它一天只说一次，
-        所以说过了就记着落盘，同一天重启不再说第二遍。"""
+        所以说过了就记着落盘，同一天重启不再说第二遍。表里写了几句就轮着说：
+        今年第一句，明年第二句，说过的不再从头来。"""
         now = time.time() if now is None else now
         fest = self.festivals.take_greeting(now)
         if fest is not None:
             self.sim.progress_dirty = True
-        greeting = fest.lines_for(i18n.language())[0] if fest is not None else None
+        greeting = self.festivals.greeting_line(fest, i18n.language()) if fest is not None else None
         self.sim.begin_entrance(self._start_bounds, now=now, greeting=greeting)
 
     def run(self, smoke_ms: Optional[int] = None) -> int:

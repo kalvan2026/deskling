@@ -307,6 +307,39 @@ class TestMidnightWish:
         )
         assert FestivalEngine(events=table).take_greeting(_at(2027, 3, 2, 9)).id == "first"
 
+    def test_greeting_lines_take_turns_year_by_year(self):
+        """表里写了几句见面话就轮着说：今年第一句，明年第二句，轮完从头再来。
+        说的次序记在存档里，重启不从头数。写别的语言的句数不够就一直说它的第一句。"""
+        eng = FestivalEngine()
+        t_2027 = _at(2027, 1, 1, 18)
+        fest = eng.take_greeting(t_2027)
+        assert fest is not None
+        assert eng.greeting_line(fest, "zh") == "新年好，今年也在一起"
+
+        again = FestivalEngine()
+        again.load_dict(eng.to_dict())
+        fest = again.take_greeting(_at(2028, 1, 1, 18))
+        assert fest is not None, "明年同一天照常打招呼"
+        assert again.greeting_line(fest, "zh") == "新的一年，慢慢来", "明年轮到第二句"
+        assert again.greeting_line(fest, "en") == "New year, no rush", "英文也两句：一起轮到第二句"
+
+        third = FestivalEngine()
+        third.load_dict(again.to_dict())
+        fest = third.take_greeting(_at(2029, 1, 1, 18))
+        assert third.greeting_line(fest, "zh") == "新年好，今年也在一起", "两句轮完，从头再来"
+
+    def test_a_greeting_with_a_single_line_always_says_it(self):
+        table = (
+            Festival(id="one", name="一句", start="03-01", end="03-01", lines={"zh": ("就一句",)}),
+        )
+        eng = FestivalEngine(events=table)
+        fest = eng.take_greeting(_at(2027, 3, 1, 9))
+        assert eng.greeting_line(fest, "zh") == "就一句"
+        again = FestivalEngine(events=table)
+        again.load_dict(eng.to_dict())
+        fest = again.take_greeting(_at(2028, 3, 1, 9))
+        assert again.greeting_line(fest, "zh") == "就一句", "只有一句的年年都说它"
+
     def test_a_broken_date_counts_as_a_long_season_and_does_not_win(self):
         """日期写坏的节日（2 月 30 日）照样按字面比出档期来，只是算不出有几天：当作一整年，
         抢不过只过一天的那个。"""

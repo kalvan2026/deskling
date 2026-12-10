@@ -11,7 +11,7 @@ import time
 from deskling.behavior.lines import shared_lines
 from deskling.behavior.respond import HEALTH_COOLDOWN_SEC, KIND_AUTO, ResponsePolicy
 from deskling.behavior.sim import Bounds, PetSim
-from deskling.core.config import config_from_dict, config_from_values, persisted_keys
+from deskling.core.config import config_from_dict, persisted_keys
 
 SCREEN = Bounds(0, 1920, 1080)
 FLOOR = SCREEN.bottom + 1
@@ -94,7 +94,7 @@ class TestHealthConfig:
     def test_round_trip(self):
         cfg = config_from_dict({"health": {"sitting": True, "eyes": True}}, env={})
         assert cfg.health.sitting and not cfg.health.water and cfg.health.eyes
-        assert config_from_values(health_water=True).health.water
+        assert config_from_dict({"health": {"water": True}}, env={}).health.water
         for key in ("sitting", "water", "eyes"):
             assert ("health", key) in persisted_keys(), "窗口里必须有得改"
 
