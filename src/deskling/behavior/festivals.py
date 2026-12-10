@@ -253,6 +253,7 @@ class Festival:
     doze: bool = False  # 闲话整组说完之后它打个盹（圆周率日背到后面睡着了）
     fools: Tuple[Fool, ...] = ()  # 小玩笑（愚人节），按开出的先后
     laugh: Tuple[str, str] = ()  # 玩笑开完它笑的那一句 (zh, en)
+    idle: Tuple[str, ...] = ()  # 这几天发呆时多出来的小动作（劳动节躺平）
 
     def chatter_for(self, lang: str = "zh") -> Tuple[str, ...]:
         """这个节日的闲话，按说的先后。要的语言没配就说中文的。"""
@@ -485,6 +486,7 @@ def _parse_festival(item: object) -> Optional[Festival]:
         doze=bool(item.get("doze")),
         fools=_fools(item.get("fools")),
         laugh=laugh,
+        idle=_strings(item.get("idle")),
     )
 
 
@@ -683,9 +685,19 @@ class FestivalEngine:
         return any(ev.collect for ev in self.active(now))
 
     def idle_actions(self, now: float) -> Tuple[str, ...]:
-        """年味期里发呆时多出来的小动作（拿小扫帚扫尘）。画面上的事，不碰行为：
-        和平时的小动作一起抽，所以是「偶尔多出来的一下」。节日关着就是空的。"""
-        return ("sweep",) if self.in_spring_season(now) else ()
+        """此刻发呆时多出来的小动作（年味期拿小扫帚扫尘、劳动节躺平）。画面上的事，
+        不碰行为：和平时的小动作一起抽，所以是「偶尔多出来的一下」。节日关着就是空的。
+        画面不认识的姿势画的时候自己会回退，这儿不校验。"""
+        if not self.enabled:
+            return ()
+        out: List[str] = []
+        if self.in_spring_season(now):
+            out.append("sweep")
+        for ev in self.active(now):
+            for act in ev.idle:
+                if act and act not in out:
+                    out.append(act)
+        return tuple(out)
 
     def _roll_year(self, now: float) -> None:
         year = time.localtime(now).tm_year
@@ -899,6 +911,18 @@ class FestivalEngine:
             return None
         self.rewards.append(ev.reward.id)
         return ev.reward
+
+    def grant_reward(self, now: float) -> Optional[Good]:
+        """此刻在档的节日里，有该发给你的奖励（劳动节的勤劳奖章）就发一枚：
+        发过的不重发（一生一枚，明年同一天也不会再来一枚）。
+        什么时候递给你由外面决定（挑个不打扰的时候）；这儿只管发没发过。"""
+        if not self.enabled:
+            return None
+        for ev in self.active(now):
+            if ev.reward is not None and ev.reward.id not in self.rewards:
+                self.rewards.append(ev.reward.id)
+                return ev.reward
+        return None
 
     def reward_pocket(self, lang: str = "zh") -> List[Tuple[str, str]]:
         """赢来的小东西，给口袋和收藏册用。"""

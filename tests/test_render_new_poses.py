@@ -43,8 +43,10 @@ from deskling.render.sheet import OUTFIT_CHECKS, SCARF_CHECKS, sheet_cells
 from deskling.render.sprites import SCALE, SpriteBank, render_frame
 
 # 每个姿势几帧，各大概几秒（70 毫秒一帧）
-FRAMES = {"listen": 23, "ear_wiggle": 6, "fetch": 34, "eat": 32, "shake": 16}
-SECONDS = {"listen": 1.6, "ear_wiggle": 0.45, "fetch": 2.4, "eat": 2.2, "shake": 1.1}
+FRAMES = {"listen": 23, "ear_wiggle": 6, "fetch": 34, "eat": 32, "shake": 16, "lie": 4}
+SECONDS = {"listen": 1.6, "ear_wiggle": 0.45, "fetch": 2.4, "eat": 2.2, "shake": 1.1, "lie": 0.28}
+# 躺着做的（侧身躺下歇着，劳动节）。「都是站着做的」那条通用约束对它不适用
+LYING = ("lie",)
 
 # 姿态里允许出现的键：基础键 + 可选键。可选键里 ear / munch 是这一批新加的
 OPTIONAL_KEYS = frozenset(
@@ -200,7 +202,10 @@ def test_each_pose_has_the_frames_and_the_length_it_was_designed_with(state):
     assert abs(len(frames) * ANIM_MS - SECONDS[state] * 1000.0) <= 250.0
     for i, f in enumerate(frames):
         assert BASE_KEYS <= set(f) <= BASE_KEYS | OPTIONAL_KEYS, (state, i, sorted(f))
-        assert not f["lying"] and f["lstyle"] == "stand", (state, i)  # 都是站着做的
+        if state in LYING:
+            assert f["lying"] and f["lstyle"] == "stand", (state, i)  # 躺着做的
+        else:
+            assert not f["lying"] and f["lstyle"] == "stand", (state, i)  # 都是站着做的
         assert not {"prop", "reach", "gape"} & set(f), (state, i)  # 不拿道具、不伸爪子、不打哈欠
         assert -1.0 <= f.get("ear", 0.0) <= 1.0, (state, i)
         if "munch" in f:

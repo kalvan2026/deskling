@@ -706,6 +706,33 @@
           }
         }
       ]
+    },
+    {
+      "id": "labor_day",
+      "name": "劳动节",
+      "name_en": "May Day",
+      "start": "05-01",
+      "end": "05-01",
+      "lines": {
+        "zh": [
+          "奖章给你，我去躺了"
+        ],
+        "en": [
+          "A medal for you. I'm off today"
+        ]
+      },
+      "idle": [
+        "lie"
+      ],
+      "reward": {
+        "id": "diligence_medal",
+        "emoji": "🏅",
+        "zh": "勤劳奖章，给你的",
+        "en": "A diligence medal. For you",
+        "label_zh": "勤劳奖章",
+        "label_en": "Diligence Medal"
+      },
+      "card": true
     }
   ]
 }

@@ -719,6 +719,7 @@ class PetApp:
     # ------------------------------------------------------------ 心意卡、收藏册
     def _hand_note_card(self, now: Optional[float] = None) -> bool:
         """今天该给你的那张心意卡，挑一个不打扰的时候递上来。一年只这一天、一天只一次。
+        今天还有该发给你的节日奖励（劳动节的奖章）的话，先发奖章，卡留给下一次。
 
         此刻不合适（你把它藏着、它在专心陪你、正在讲故事、免打扰时段）就先不递，返回 False，
         等下一次再问。"""
@@ -728,6 +729,8 @@ class PetApp:
         now = time.time() if now is None else now
         if sim.overlay == "listen" or sim.policy.is_quiet_hours(now):
             return False
+        if self._grant_festival_reward(now):
+            return True
         if self.festivals.take_card(now) is None:
             return False
         self.sim.progress_dirty = True  # 「今年给过了」要记下来，同一天重启不再给第二张
@@ -735,15 +738,29 @@ class PetApp:
         self.show_note_card(now)
         return True
 
+    def _grant_festival_reward(self, now: float) -> bool:
+        """此刻在档的节日里，有该发给你的奖励（劳动节的勤劳奖章）就发：
+        说一句它的话，东西记进口袋和收藏册。一年一天、一生一枚。
+        返回这次有没有真的发。"""
+        good = self.festivals.grant_reward(now)
+        if good is None:
+            return False
+        self.sim.progress_dirty = True  # 「发过了」要记下来，重启不重发
+        self.sim.speak(good.line(i18n.language()))
+        return True
+
     def _write_note_card(self, now: float):
-        """照此刻的陪伴记录和它记得的事写一张心意卡（每次打开都重新写，永远是新的）。"""
-        from deskling.behavior.cards import valentine_card
+        """照今天给卡的是哪个节日写一张卡（每次打开都重新写，永远是新的）。"""
+        from deskling.behavior.cards import labor_card, valentine_card
 
         lang = i18n.language()
+        pet_name = self._pet_name()
+        if any(ev.card and ev.id == "labor_day" for ev in self.festivals.active(now)):
+            return labor_card(now, lang, pet_name=pet_name)
         return valentine_card(
             now,
             lang,
-            pet_name=self._pet_name(),
+            pet_name=pet_name,
             owner_name=self.sim.owner_name,
             adopted_at=self.sim.adopted_at,
             stats=self.sim.stats,
@@ -787,6 +804,8 @@ class PetApp:
         ]
         story = self.sim.story
         gifts = [(emoji, name, "") for emoji, name in (story.keepsakes(lang) if story else ())]
+        # 节日里赢来、发到手的（元宵的小灯笼、劳动节的奖章）：和剧情纪念物摆同一组
+        gifts += [(emoji, name, "") for emoji, name in self.festivals.reward_pocket(lang)]
         dialog = self._collection
         if dialog is None:
             dialog = CollectionBookDialog(

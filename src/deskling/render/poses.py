@@ -55,6 +55,7 @@ NEW_STATES = (
     "fetch",
     "eat",
     "shake",
+    "lie",
 )
 
 STATES = OLD_STATES + NEW_STATES
@@ -338,6 +339,18 @@ def build_poses(state):
             o["head_rot"] = round(10.0 * k, 2)
             o["rot"] = round(2.4 * k, 2)
             o["ear"] = k
+            poses.append(o)
+    elif state == "lie":
+        # 躺平：侧身往地上一倒，睁着眼睛歇着，尾巴慢悠悠地摆，身子轻轻呼吸。
+        # 是歇着，不是睡着（睡着走 sleep、闭着眼）。放假这天它在发呆时偶尔来这么一下。
+        for i in range(4):
+            t = i / 4
+            o = _blank(t)
+            o["lying"] = True
+            o["eye"] = "open"
+            o["mouth"] = "smile"
+            o["br"] = round(1 + 0.015 * math.sin(t * tau), 4)
+            o["tail"] = round(math.sin(t * tau) * 6, 1)
             poses.append(o)
     return poses
 

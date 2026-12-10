@@ -167,3 +167,22 @@ def valentine_card(
         closing="No flowers. I'm at the edge of your screen" if en else "花就不送了，我在屏幕边上",
         sign=str(pet_name or "").strip(),
     )
+
+
+def labor_card(now: float, lang: str = "zh", *, pet_name: str = "") -> NoteCard:
+    """劳动节的奖章卡片：和奖章一起递给你的那张，可以存成图片。
+
+    卡上不提你做了多少活儿——奖章是发给「今天也在」的人的，不是发给「干得多」的。
+    收信人没写：奖章发给谁，你自己说了算。
+    """
+    en = _en(lang)
+    return NoteCard(
+        title="May Day" if en else "五月一日",
+        to="",
+        lines=(
+            "A diligence medal, awarded to you" if en else "这枚勤劳奖章，发给你",
+            "For being here, today too" if en else "理由是：今天你也在",
+        ),
+        closing="I'm off duty today. You do you" if en else "我去躺了，你随意",
+        sign=str(pet_name or "").strip(),
+    )

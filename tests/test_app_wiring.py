@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import Clock
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QSystemTrayIcon
+from PySide6.QtWidgets import QLabel, QSystemTrayIcon
 from test_hotkeys import FakeBackend
 
 from deskling import APP_NAME, VERSION, app
@@ -43,6 +43,7 @@ DAY_AFTER = _at(2, 8)  # 初二：年味期里，节日表里只剩灯笼
 MARCH = _at(3, 1)  # 年味散了
 VALENTINE = _at(2, 14)  # 情人节：一天一次的心意卡
 LANTERN = _at(2, 20)  # 元宵：汤圆、灯谜
+MAY_DAY = _at(5, 1)  # 劳动节：奖章、躺平、奖章卡片
 
 
 @pytest.fixture
@@ -978,6 +979,65 @@ def test_left_running_over_night_it_still_gets_its_note_on_the_day(make_app):
     clk.now = VALENTINE
     tick(pet, clk, seconds=21)  # 日常检查的下一轮
     assert pet._note_card is not None and pet._note_card.isVisible()
+
+
+# ---------------------------------------------------------------- 劳动节
+def test_on_may_day_it_awards_the_medal_then_hands_you_the_card(make_app, home):
+    """05-01：先发奖章（一句它的话），下一回再递那张可以存的卡片。都在当天。"""
+    pet, clk = make_app(now=MAY_DAY)
+    lines = said(pet)
+
+    pet.window.show()
+    assert pet._hand_note_card(clk()) is True
+    assert lines == ["勤劳奖章，给你的"], "先发奖章：一句它的话，卡不抢同一个气泡"
+    assert pet._note_card is None
+    pet._persist()
+    assert saved_state(home)["festivals"]["rewards"] == ["diligence_medal"], "奖章记下来"
+    assert saved_state(home)["festivals"]["card_days"] == [], "卡还没递出去"
+
+    assert pet._hand_note_card(clk()) is True
+    assert lines == ["勤劳奖章，给你的", "写了一张给你，收好"]
+    note = pet._note_card
+    assert note is not None and note.isVisible()
+    assert note._card.title == "五月一日", "今天递的是奖章卡片，不是情人节那张"
+    pet._persist()
+    assert saved_state(home)["festivals"]["card_days"] == ["2027-05-01"]
+
+    # 奖章在收藏册「它送你的」那一组里
+    pet.show_collection()
+    labels = [
+        label.text() for tile in pet._collection.tiles() for label in tile.findChildren(QLabel)
+    ]
+    assert "勤劳奖章" in labels and "🏅" in labels
+
+    again, clk2 = make_app(
+        now=MAY_DAY, state=json.loads((home / paths.STATE_FILE).read_text(encoding="utf-8"))
+    )
+    again.window.show()
+    assert again._hand_note_card(clk2()) is False, "都给过了：奖章一生一枚，卡一天一张"
+
+
+def test_the_medal_waits_for_a_moment_like_the_card_does(make_app):
+    """藏着的时候奖章也不发：挑的是同一个不打扰的时候。"""
+    pet, clk = make_app(now=MAY_DAY)
+    lines = said(pet)
+    assert pet._hand_note_card(clk()) is False and lines == [], "藏着的时候不发"
+
+    pet.window.show()
+    assert pet._hand_note_card(clk()) is True and lines == ["勤劳奖章，给你的"]
+
+
+def test_no_medal_the_day_before_or_after(make_app, home):
+    """只在 05-01 当天：假日期测试。"""
+    for day in (_at(4, 30), _at(5, 2)):
+        pet, clk = make_app(now=day)
+        pet.window.show()
+        lines = said(pet)
+        assert pet._hand_note_card(clk()) is False
+        assert lines == []
+        pet._persist()
+        assert saved_state(home)["festivals"].get("rewards", []) == []
+        assert saved_state(home)["festivals"].get("card_days", []) == []
 
 
 # ---------------------------------------------------------------- 小窗不挡事
