@@ -2179,6 +2179,8 @@ class SettingsDialog(QDialog):
         # 专注与陪伴
         self.focus_mode = _Switch(behavior.focus_mode)
         self.focus_mode.toggled.connect(lambda _on: self._queue_save())
+        self.flag_guard = _Switch(behavior.flag_guard)
+        self.flag_guard.toggled.connect(lambda _on: self._queue_save())
         self.return_ritual = _Switch(behavior.return_ritual)
         self.return_ritual.toggled.connect(lambda _on: self._queue_save())
         self.pomodoro_work = self._spin(5, 120, config.pomodoro.work_min, "unit_min")
@@ -2193,6 +2195,12 @@ class SettingsDialog(QDialog):
                 self.focus_mode,
                 hint_key="set_focus_hint",
                 keys=(("behavior", "focus_mode"),),
+            ),
+            self._row(
+                "set_flag_guard",
+                self.flag_guard,
+                hint_key="set_flag_guard_hint",
+                keys=(("behavior", "flag_guard"),),
             ),
             self._row(
                 "set_return_ritual", self.return_ritual, keys=(("behavior", "return_ritual"),)
@@ -3441,6 +3449,7 @@ class SettingsDialog(QDialog):
             quiet_hours_start=self._quiet_value(self.quiet_start, quiet_on),
             quiet_hours_end=self._quiet_value(self.quiet_end, quiet_on),
             focus_mode=self.focus_mode.isChecked(),
+            flag_guard=self.flag_guard.isChecked(),
             return_ritual=self.return_ritual.isChecked(),
             bedtime_enabled=self.bedtime.isChecked(),
             bedtime_weekday=self.bedtime_weekday.hhmm(),

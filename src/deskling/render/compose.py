@@ -34,9 +34,11 @@ PAGE_LINE = (198, 186, 178)  # 页上的字
 WOOD = (222, 178, 118)  # 扫帚把：浅木色
 STRAW = (206, 116, 84)  # 笤帚苗：高粱红
 BAND = (255, 253, 248)  # 扎笤帚的箍
+FLAG_CLOTH = (238, 120, 100)  # 旗面：暖珊瑚红，一小片旗子也要是暖的
 PROP_OUTLINE = (90, 70, 58)  # 角色配色里没有 out 时，道具的描边用配饰那个暖褐
 
 BOOK_POS = (108.0, 100.0)  # 摊开的小书：书脊底端落在地上的位置（画面坐标）
+FLAG_POS = (124.0, 100.0)  # 守旗的小旗：杆脚插在地上的位置，在它面前偏右一点
 BROOM_LEAN = 20.0  # 扫帚往身后斜的角度，笤帚苗探到身前的地上；prop_rot 在这之上绕握点摆
 
 # 跟头规则的常数（帽子最多跟下沉多少、围巾从头低多少起跟着动……）在登记表
@@ -57,7 +59,7 @@ def draw_pet(
     角色按画面坐标画（地面 y = GROUND），先整体平移进画布中央：旋转、跳跃、
     甩尾巴的余量都留在画布里，不再被边缘裁掉。
 
-    ``pose["prop"]`` 是手持道具名（``book`` / ``broom``）。它在角色之后、同一个
+    ``pose["prop"]`` 是手持道具名（``book`` / ``broom`` / ``flag``）。它在角色之后、同一个
     变换里画：位置相对脚底支点固定，跟着一起呼吸和摇摆；朝右画，朝左的帧靠
     精灵图缓存镜像。姿态里没有这个键（老姿势）就什么都不画。
 
@@ -327,6 +329,9 @@ def draw_prop(p: QPainter, name: str, pose: dict, pal) -> bool:
     if name == "book":
         draw_book(p, BOOK_POS[0], BOOK_POS[1], outline)
         return True
+    if name == "flag":
+        draw_flag(p, FLAG_POS[0], FLAG_POS[1], outline)
+        return True
     if name == "broom":
         # 握点就是角色把前爪伸过来的地方（parts.GRIP），扫的时候绕着它摆
         draw_broom(p, GRIP[0], GRIP[1], pose.get("prop_rot", 0.0), outline)
@@ -368,6 +373,26 @@ def draw_book(p: QPainter, bx: float, by: float, outline) -> None:
             outer = -h + 4.6 + 2.5 * k
             inner = -h * 0.4 + 3.9 + 2.5 * k
             p.drawLine(QLineF(side * (w - 5.4), outer, side * 3.4, inner))
+    p.restore()
+
+
+def draw_flag(p: QPainter, fx: float, fy: float, outline) -> None:
+    """插在身前地上的一面小旗：细杆子立起来，顶上一小片三角旗，微微飘着。
+    守着专注的角落用的——它守旗，你安心干活。杆脚在 (fx, fy)。"""
+    p.save()
+    p.translate(fx, fy)
+    # 杆子：从地面直直立起来
+    pen(p, outline, 1.8)
+    p.drawLine(QLineF(0.0, 0.0, 0.0, -30.0))
+    # 旗面：一小片三角旗，从杆顶往旁边展开，斜边带一点弧（像有风）
+    cloth = QPainterPath()
+    cloth.moveTo(0.0, -30.0)
+    cloth.quadTo(9.0, -29.2, 17.0, -24.6)
+    cloth.lineTo(0.0, -19.0)
+    cloth.closeSubpath()
+    p.setBrush(QColor(*FLAG_CLOTH))
+    pen(p, outline, 1.4)
+    p.drawPath(cloth)
     p.restore()
 
 

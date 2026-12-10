@@ -1,0 +1,188 @@
+{
+  "_说明": "第 5 章「同行」。接在第 4 章最后一段「我还没学完」后面（trigger.after_beat），中间垫着「见习小日常」，所以隔两天（gap_days）；「见习小日常」按角色各有各的一段，不写进 after_beat（那几段要全看过才排，而每一只只看得到属于自己的一段），隔的天数自然把它垫在中间。不挂钟点、不挂档期（avoid_festival 让节日的话先说）。两段讲的是一个约定：它提出替你看着时间，你选它怎么守（到点吱一声、或者悄悄守着）；第二段它把这件事做起来——守旗的动作第一次摆出来。看完第二段，专注时的守旗才算数（行为层看的就是这段看没看过，两条选择的路都算数）。章末的钩子指向一百天：手记快写满了。每句台词不超过 14 个字。",
+  "id": "ch5",
+  "title": {
+    "zh": "同行",
+    "en": "Together"
+  },
+  "beats": [
+    {
+      "id": "ch5_time",
+      "title": {
+        "zh": "替你看着时间",
+        "en": "Watching the clock for you"
+      },
+      "recap": {
+        "zh": "它说，时间它替你看着",
+        "en": "It offered to watch the clock"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_beat": [
+          "ch4_stay"
+        ],
+        "gap_days": 2,
+        "avoid_festival": true
+      },
+      "scene": [
+        {
+          "do": "read",
+          "hold": 5.0,
+          "say": {
+            "zh": "上次说的搭把手",
+            "en": "About lending a hand"
+          }
+        },
+        {
+          "do": "nod",
+          "say": {
+            "zh": "我想好怎么搭了",
+            "en": "I know how to help now"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "你忙起来，就忘了看钟",
+            "en": "When you're busy, the clock slips"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "时间，我来替你看着",
+            "en": "I'll watch the clock for you"
+          }
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "choices": [
+            {
+              "id": "remind",
+              "label": {
+                "zh": "到点喊我休息",
+                "en": "Nudge me"
+              },
+              "flag": "ch5_remind",
+              "reply": {
+                "zh": "到点，我就吱一声",
+                "en": "I'll chirp when it's time"
+              }
+            },
+            {
+              "id": "quiet",
+              "label": {
+                "zh": "悄悄守着就好",
+                "en": "Keep watch"
+              },
+              "flag": "ch5_quiet",
+              "reply": {
+                "zh": "那我悄悄守着",
+                "en": "Then quietly I'll watch"
+              }
+            }
+          ]
+        },
+        {
+          "do": "nod",
+          "say": {
+            "zh": "说定了，记在手记上",
+            "en": "Agreed. It goes in my notes"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ch5_watch",
+      "title": {
+        "zh": "守着屏幕",
+        "en": "Keeping watch"
+      },
+      "recap": {
+        "zh": "你专注时，它守着小旗",
+        "en": "It keeps a little flag while you work"
+      },
+      "trigger": {
+        "moments": [
+          "rest",
+          "startup",
+          "return"
+        ],
+        "after_beat": [
+          "ch5_time"
+        ],
+        "gap_days": 1,
+        "avoid_festival": true
+      },
+      "scene": [
+        {
+          "do": "read",
+          "hold": 4.0,
+          "say": {
+            "zh": "手记今天写了一页",
+            "en": "Wrote a page in my notes today"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "你专注的时候，我不吵",
+            "en": "When you focus, I stay quiet"
+          }
+        },
+        {
+          "do": "guard",
+          "hold": 6.0,
+          "say": {
+            "zh": "就在屏幕角上守着",
+            "en": "I keep watch at the corner"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "守着一面小旗子",
+            "en": "Keeping a little flag"
+          }
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "到点吱一声，不催",
+            "en": "I'll chirp at the hour. No rush"
+          },
+          "if_flag": "ch5_remind"
+        },
+        {
+          "do": "idle",
+          "say": {
+            "zh": "你歇下来，我再吱声",
+            "en": "I'll chirp when you take a break"
+          },
+          "if_flag": "ch5_quiet"
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "say": {
+            "zh": "手记的页数，快到头了",
+            "en": "The notes are almost full"
+          }
+        },
+        {
+          "do": "idle",
+          "hold": 4.0,
+          "say": {
+            "zh": "数满一百天，就要交了",
+            "en": "At a hundred days, I hand them in"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -164,8 +164,9 @@ def test_every_builtin_story_passes_strict_validation():
         "ch3.json",
         "ch4.json",
         "ch4_daily.json",
+        "ch5.json",
         "spring.json",
-    ]  # 按文件名排序读入：小日常的文件名让它排在第 4 章后面
+    ]  # 按文件名排序读入：小日常和第 5 章的文件名让它们排在该排的位置上
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert story_check.validate_story(data, strict=True) == [], path.name
@@ -820,3 +821,88 @@ def test_each_pet_only_hears_the_note_written_for_it(character, mine, theirs):
     assert sim.start_scene(other, clk())
     _play(sim, clk, stage)
     assert _pet_lines_of(stage) == DAILY[theirs]
+
+
+# ---------------------------------------------------------------- 第 5 章「同行」
+
+# 第 4 章、见习小日常是哪几天看的。第 5 章隔两天开口：中间垫着小日常的那一天
+CH5_BASE_SEEN = {
+    "ch4_truth": "2027-03-06T18:00:00",
+    "ch4_stay": "2027-03-07T18:00:00",
+    "ch4_daily_note": "2027-03-08T18:00:00",
+}
+
+
+def _after_the_daily(flags=()):
+    """第 4 章连同小日常都看完了的一只，钟停在隔满两天的中午。``flags`` 是你答应它怎么守。"""
+    player = StoryPlayer(
+        [_story("ch4"), _story("ch4_daily"), _story("ch5")],
+        progress={
+            "seen": list(CH5_BASE_SEEN),
+            "seen_at": dict(CH5_BASE_SEEN),
+            "flags": dict.fromkeys(flags, 0.0),
+        },
+    )
+    sim, clk, stage = _make(player, _moment(2027, 3, 10, 12))
+    return sim, clk, stage, player
+
+
+def test_ch5_picks_up_the_promise_two_days_later():
+    ch5 = _story("ch5")
+    assert [beat.id for beat in ch5.beats] == ["ch5_time", "ch5_watch"]
+    assert ch5.beats[0].after_beat == ("ch4_stay",), "接着第 4 章最后那段讲"
+    sim, clk, stage, player = _after_the_daily()
+
+    # 隔两个日历日才开口（中间垫着小日常的那一天）
+    assert sim.story_due("rest", _moment(2027, 3, 8, 20)) is None
+    beat = sim.story_due("rest", _moment(2027, 3, 9, 12))
+    assert beat is not None and beat.id == "ch5_time"
+    assert sim.start_scene(beat, clk())
+    _play(sim, clk, stage, choose="remind")
+    lines = _pet_lines_of(stage)
+    assert lines[0] == "上次说的搭把手", "接的是「往后，换我替你搭把手」那句"
+    assert "时间，我来替你看着" in lines
+    assert player.flags.get("ch5_remind"), "答应了到点吱一声"
+    _assert_short(beat, len(lines))
+
+    # 第二天守旗那段；讲完了章就完了
+    stage.reset()
+    watch = sim.story_due("rest", _next_day(sim, clk))
+    assert watch is not None and watch.id == "ch5_watch"
+    assert any(step.do == "guard" for step in watch.steps), "守旗的姿势要摆出来"
+    assert sim.start_scene(watch, clk())
+    _play(sim, clk, stage)
+    lines = _pet_lines_of(stage)
+    assert "到点吱一声，不催" in lines and "你歇下来，我再吱声" not in lines
+    assert "数满一百天，就要交了" in lines, "章末的钩子指向一百天"
+    assert "ch5_watch" in player.seen, "守旗那段看过了，专注时才真的守起来"
+    assert sim.story_due("rest", _moment(2027, 4, 1, 12)) is None
+
+
+def test_ch5_keeps_watch_the_way_you_asked():
+    """两条答应的路都温柔：到点吱一声、悄悄守着，各说各的那句；
+    一个都没答应（回看、或者没点选项）两句都不说，守旗照样算数。"""
+    for flags, said, not_said in (
+        (["ch5_remind"], "到点吱一声，不催", "你歇下来，我再吱声"),
+        (["ch5_quiet"], "你歇下来，我再吱声", "到点吱一声，不催"),
+        ([], "守着一面小旗子", None),
+    ):
+        player = StoryPlayer(
+            [_story("ch4"), _story("ch4_daily"), _story("ch5")],
+            progress={
+                "seen": [*CH5_BASE_SEEN, "ch5_time"],
+                "seen_at": dict(CH5_BASE_SEEN, ch5_time="2027-03-09T18:01:00"),
+                "flags": dict.fromkeys(flags, 0.0),
+            },
+        )
+        sim, clk, stage = _make(player, _moment(2027, 3, 10, 12))
+        watch = sim.story_due("rest", clk())
+        assert watch is not None and watch.id == "ch5_watch", flags
+        assert sim.start_scene(watch, clk())
+        _play(sim, clk, stage)
+        lines = _pet_lines_of(stage)
+        assert said in lines, (flags, lines)
+        if not_said is None:
+            assert "到点吱一声，不催" not in lines and "你歇下来，我再吱声" not in lines
+        else:
+            assert not_said not in lines, (flags, lines)

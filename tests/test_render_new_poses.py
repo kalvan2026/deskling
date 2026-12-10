@@ -27,6 +27,7 @@ from test_render_poses import (
     OLD_POSE_FINGERPRINT,
     canvas_rect,
     centroid,
+    count_in,
     newly_filled,
     pose_fingerprint,
     render,
@@ -43,10 +44,20 @@ from deskling.render.sheet import OUTFIT_CHECKS, SCARF_CHECKS, sheet_cells
 from deskling.render.sprites import SCALE, SpriteBank, render_frame
 
 # 每个姿势几帧，各大概几秒（70 毫秒一帧）
-FRAMES = {"listen": 23, "ear_wiggle": 6, "fetch": 34, "eat": 32, "shake": 16, "lie": 4}
-SECONDS = {"listen": 1.6, "ear_wiggle": 0.45, "fetch": 2.4, "eat": 2.2, "shake": 1.1, "lie": 0.28}
+FRAMES = {"listen": 23, "ear_wiggle": 6, "fetch": 34, "eat": 32, "shake": 16, "lie": 4, "guard": 4}
+SECONDS = {
+    "listen": 1.6,
+    "ear_wiggle": 0.45,
+    "fetch": 2.4,
+    "eat": 2.2,
+    "shake": 1.1,
+    "lie": 0.28,
+    "guard": 0.28,
+}
 # 躺着做的（侧身躺下歇着，劳动节）。「都是站着做的」那条通用约束对它不适用
 LYING = ("lie",)
+# 带道具的（守旗，专注时守着屏幕角上的小旗子）。「不拿道具」那条通用约束对它不适用
+PROPS = ("guard",)
 
 # 姿态里允许出现的键：基础键 + 可选键。可选键里 ear / munch 是这一批新加的
 OPTIONAL_KEYS = frozenset(
@@ -206,7 +217,9 @@ def test_each_pose_has_the_frames_and_the_length_it_was_designed_with(state):
             assert f["lying"] and f["lstyle"] == "stand", (state, i)  # 躺着做的
         else:
             assert not f["lying"] and f["lstyle"] == "stand", (state, i)  # 都是站着做的
-        assert not {"prop", "reach", "gape"} & set(f), (state, i)  # 不拿道具、不伸爪子、不打哈欠
+        assert not {"reach", "gape"} & set(f), (state, i)  # 不伸爪子、不打哈欠
+        if state not in PROPS:
+            assert "prop" not in f, (state, i)  # 不拿道具（守旗那面小旗除外）
         assert -1.0 <= f.get("ear", 0.0) <= 1.0, (state, i)
         if "munch" in f:
             assert 0.0 < f["munch"] <= 1.0, (state, i)
@@ -469,7 +482,7 @@ def test_the_scarf_only_follows_a_head_that_really_drops():
     围巾一动不动——这些姿势的参数里头最多低这么多，compose 才敢按这个数定死区。"""
     from deskling.render.compose import SCARF_FOLLOW_FROM
 
-    for state in OLD_STATES + NEW + ("listen", "shake", "ear_wiggle"):
+    for state in OLD_STATES + NEW + ("listen", "shake", "ear_wiggle", "guard"):
         assert max(f.get("head_dy", 0.0) for f in POSES[state]) <= SCARF_FOLLOW_FROM, state
     for state in ("fetch", "eat"):
         assert max(f["head_dy"] for f in POSES[state]) >= 20.0, state
@@ -550,6 +563,25 @@ def test_the_scarf_stops_following_before_it_reaches_the_floor(qapp):
             assert got[SCARF_DROP_MAX] == _about(ch.head_pivot, SCARF_DROP_MAX, tilt), what
             assert got[SCARF_DROP_MAX + 6.0] == got[SCARF_DROP_MAX], what
     p.end()
+
+
+# ---------------------------------------------------------------- 守旗
+def test_guarding_plants_a_little_flag_in_front(qapp):
+    """守旗：站着的姿势，身前地上插着一面小旗；眼睛望着屏幕那边，身子不转——
+    旗子插在地上，不能跟着身子歪。发呆时没有旗。"""
+    from deskling.render.compose import FLAG_CLOTH
+
+    frames = POSES["guard"]
+    assert all(
+        f["prop"] == "flag" and f["lstyle"] == "stand" and f["rot"] == 0.0 for f in frames
+    ), "守旗是站着的姿势，旗子插在地上"
+    assert all(f["eye"] == "open" and f["gaze"] == (0.0, -0.5) for f in frames), "望着屏幕那边"
+    cloth = rgba(FLAG_CLOTH)
+    region = canvas_rect((95, 55, 155, 100))  # 旗子立着的那一带
+    for cid in ("cat", "duck", "penguin"):
+        assert count_in(rows(render(cid, "m", "idle", 0)), cloth, region) == 0, "发呆时没有旗"
+        for i in range(len(frames)):
+            assert count_in(rows(render(cid, "m", "guard", i)), cloth, region) >= 40, (cid, i)
 
 
 # ---------------------------------------------------------------- 对照图

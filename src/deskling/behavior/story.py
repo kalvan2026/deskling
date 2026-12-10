@@ -115,8 +115,18 @@ STEP_KINDS = (
     "sweep",
     "stretch",
     "listen",
+    "guard",
 )
-POSE_STEPS = ("read", "nod", "hug", "yawn", "sweep", "stretch", "listen")  # 只是画面上的姿势
+POSE_STEPS = (
+    "read",
+    "nod",
+    "hug",
+    "yawn",
+    "sweep",
+    "stretch",
+    "listen",
+    "guard",
+)  # 只是画面上的姿势
 EDGES = ("left", "right")
 SPEAKERS = ("pet", "snail")  # 一句话谁说：桌宠，还是配角蜗牛
 NPCS = ("snail",)  # 配角：现在只有蜗牛邮递员「慢慢」（画面在 ui/npc_window.py）

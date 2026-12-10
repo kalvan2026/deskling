@@ -173,6 +173,8 @@
   "sect_focus": "Focus & company",
   "set_focus": "Focus mode",
   "set_focus_hint": "After half a minute of work it goes quiet and reads.",
+  "set_flag_guard": "Keeps a little flag while you focus",
+  "set_flag_guard_hint": "Unlocks after the Together story. Off, it just reads.",
   "set_return_ritual": "Greets me when I'm back",
   "set_pomodoro_work": "Pomodoro: focus for",
   "set_pomodoro_break": "Pomodoro: break for",

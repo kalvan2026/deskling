@@ -230,6 +230,64 @@ class TestFocusMode:
         drive(sim, clock, SCREEN, 10, step=0.5)
         assert len(stage.said) == 2, "之后还是安静的"
 
+    def _flag_keeper(self, clock, cfg=None):
+        """看过「同行」的一只，已经站在屏幕右下角（守旗的地方，省得走过去）。"""
+        player = StoryPlayer([], progress={"seen": ["ch5_time", "ch5_watch"]})
+        sim, stage = make_sim(clock, cfg=cfg, story=player)
+        sim.place_at(SCREEN.right - PetSim.FOCUS_CORNER_MARGIN, FLOOR)
+        return sim, stage
+
+    def test_after_the_together_story_it_keeps_a_flag_while_focusing(self):
+        """「同行」看完：专注时守着一面小旗子，偶尔抬头张望，不再看书。"""
+        clock = Clock(NOON)
+        sim, stage = self._flag_keeper(clock, cfg=NO_RANDOM_CALLS)
+        sim.apply_context(context("focusing"), clock())
+        overlays = set(tick(sim, clock, 300, step=1.0, watch=lambda s: s.overlay))
+        assert "guard" in overlays, "守着旗"
+        assert None in overlays, "偶尔抬头张望"
+        assert "read" not in overlays, "说好了守旗，就不再看书"
+
+    def test_without_the_story_it_still_reads_while_focusing(self):
+        """还没看到那一段（或者只答应了还没做起来）：专注时照旧看书。"""
+        clock = Clock(NOON)
+        player = StoryPlayer([], progress={"seen": ["ch5_time"]})
+        sim, stage = make_sim(clock, cfg=NO_RANDOM_CALLS, story=player)
+        sim.place_at(SCREEN.right - PetSim.FOCUS_CORNER_MARGIN, FLOOR)
+        sim.apply_context(context("focusing"), clock())
+        overlays = set(tick(sim, clock, 300, step=1.0, watch=lambda s: s.overlay))
+        assert "guard" not in overlays and "read" in overlays
+
+    def test_the_switch_turns_the_flag_off(self):
+        """设置里关掉守旗：看过剧情也还是看书。"""
+        clock = Clock(NOON)
+        sim, stage = self._flag_keeper(clock, cfg={"behavior": {"flag_guard": False}})
+        sim.apply_context(context("focusing"), clock())
+        overlays = set(tick(sim, clock, 300, step=1.0, watch=lambda s: s.overlay))
+        assert "guard" not in overlays and "read" in overlays
+
+    def test_turning_the_switch_off_mid_focus_puts_the_flag_away(self):
+        """专注守着旗的时候把开关关掉：旗当下收了，接着看书。"""
+        clock = Clock(NOON)
+        sim, stage = self._flag_keeper(clock, cfg=NO_RANDOM_CALLS)
+        sim.apply_context(context("focusing"), clock())
+        tick(sim, clock, 6, step=1.0)
+        assert sim.overlay == "guard", "这一刻正守着旗"
+        sim.apply_config(config_from_dict({"behavior": {"flag_guard": False}}, env={}))
+        assert sim.overlay is None, "旗当下收了"
+        overlays = set(tick(sim, clock, 300, step=1.0, watch=lambda s: s.overlay))
+        assert "guard" not in overlays and "read" in overlays, "接着看书"
+
+    def test_leaving_focus_puts_the_flag_away(self):
+        """退出专注：旗收了，回到平常的节奏。"""
+        clock = Clock(NOON)
+        sim, stage = self._flag_keeper(clock, cfg=NO_RANDOM_CALLS)
+        sim.apply_context(context("focusing"), clock())
+        tick(sim, clock, 6, step=1.0)
+        assert sim.overlay == "guard"
+        sim.apply_context(context("active"), clock())
+        assert sim.overlay is None
+        assert not sim.is_quiet
+
     def test_the_manual_switch_can_force_focus_on(self):
         clock = Clock(NOON)
         sim, stage = make_sim(clock)

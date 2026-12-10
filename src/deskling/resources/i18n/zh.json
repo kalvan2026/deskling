@@ -173,6 +173,8 @@
   "sect_focus": "专注与陪伴",
   "set_focus": "专注模式",
   "set_focus_hint": "连续工作半分钟，它就安静下来去角落看书。",
+  "set_flag_guard": "专注时守着一面小旗子",
+  "set_flag_guard_hint": "「同行」剧情之后解锁：守旗替你看时间，关掉就还是看书。",
   "set_return_ritual": "我回来时它来迎接",
   "set_pomodoro_work": "番茄钟：专注多久",
   "set_pomodoro_break": "番茄钟：休息多久",

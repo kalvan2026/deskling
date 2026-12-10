@@ -67,6 +67,7 @@ KNOWN_KEYS = {
         "quiet_hours_start",
         "quiet_hours_end",
         "focus_mode",
+        "flag_guard",
         "return_ritual",
         "bedtime_enabled",
         "bedtime_weekday",
@@ -204,6 +205,9 @@ class BehaviorConfig:
     quiet_hours_start: str = ""  # 免打扰时段（"HH:MM"，留空关闭）：不冒泡、不出声
     quiet_hours_end: str = ""
     focus_mode: bool = True  # 主人连续工作时自动安静下来（专注模式）
+    # 「同行」剧情之后，专注时它守着屏幕角上的小旗子（替你看时间的那个约定）；
+    # 关掉就回到看书。没看过那段剧情的，这个开关开着也还是看书
+    flag_guard: bool = True
     # 主人回来时按离开时长迎接。关掉只是它不迎上来；pet.owner_returned 事件照发
     return_ritual: bool = True
     # ---- 深夜作息 ----
@@ -375,6 +379,7 @@ def settings_values(cfg: AppConfig) -> dict:
             "quiet_hours_start": cfg.behavior.quiet_hours_start,
             "quiet_hours_end": cfg.behavior.quiet_hours_end,
             "focus_mode": cfg.behavior.focus_mode,
+            "flag_guard": cfg.behavior.flag_guard,
             "return_ritual": cfg.behavior.return_ritual,
             "bedtime_enabled": cfg.behavior.bedtime_enabled,
             "bedtime_weekday": cfg.behavior.bedtime_weekday,
@@ -507,6 +512,7 @@ def _behavior_config(raw: Mapping) -> BehaviorConfig:
         quiet_hours_start=_hhmm(sec.get("quiet_hours_start"), ""),
         quiet_hours_end=_hhmm(sec.get("quiet_hours_end"), ""),
         focus_mode=_bool(sec.get("focus_mode"), True),
+        flag_guard=_bool(sec.get("flag_guard"), True),
         return_ritual=_bool(sec.get("return_ritual"), True),
         bedtime_enabled=_bool(sec.get("bedtime_enabled"), True),
         bedtime_weekday=_hhmm(sec.get("bedtime_weekday"), "23:30"),

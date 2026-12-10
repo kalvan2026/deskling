@@ -2685,6 +2685,7 @@ SAMPLE = {
     ("behavior", "quiet_hours_start"): (_QUIET_TIMES, "21:00"),  # 开关看的是两个时间都有
     ("behavior", "quiet_hours_end"): (_QUIET_TIMES, "07:15"),
     ("behavior", "focus_mode"): _one("behavior", "focus_mode", False),
+    ("behavior", "flag_guard"): _one("behavior", "flag_guard", False),
     ("behavior", "return_ritual"): _one("behavior", "return_ritual", False),
     ("behavior", "bedtime_enabled"): _one("behavior", "bedtime_enabled", False),
     ("behavior", "bedtime_weekday"): _one("behavior", "bedtime_weekday", "22:15"),
@@ -2730,6 +2731,7 @@ SWITCHES = {
     ("sound", "voice"): "voice_say",
     ("behavior", "bedtime_enabled"): "bedtime",
     ("behavior", "focus_mode"): "focus_mode",
+    ("behavior", "flag_guard"): "flag_guard",
     ("behavior", "return_ritual"): "return_ritual",
     ("behavior", "memory_enabled"): "memory",
     ("behavior", "festivals_enabled"): "festivals",

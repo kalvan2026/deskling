@@ -478,6 +478,7 @@ class PetSim:
         elif isinstance(respond, dict):
             self.policy.load_dict(respond)
         self._focus_enabled = cfg.behavior.focus_mode
+        self._flag_guard = cfg.behavior.flag_guard
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
         self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
@@ -700,6 +701,9 @@ class PetSim:
         self.policy.config = ResponseConfig.from_app(cfg)
         self.pomodoro.set_durations(cfg.pomodoro.work_min, cfg.pomodoro.break_min)
         self._focus_enabled = cfg.behavior.focus_mode
+        self._flag_guard = cfg.behavior.flag_guard
+        if not self._flag_guard and self._overlay is not None and self._overlay[0] == "guard":
+            self._overlay = None  # 守旗的开关关了：旗当下收了，接着看书
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
         self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
@@ -1717,8 +1721,8 @@ class PetSim:
             self._woke_up()
 
     def _wake_from_quiet(self, now: float) -> None:
-        """不用再安静了：把手里的书放下，回到平时的节奏。"""
-        if self._overlay is not None and self._overlay[0] == "read":
+        """不用再安静了：把手里的书放下、把旗收了，回到平时的节奏。"""
+        if self._overlay is not None and self._overlay[0] in ("read", "guard"):
             self._overlay = None
         if (
             not self._quiet_mode()
@@ -1734,8 +1738,14 @@ class PetSim:
         right = bounds.right - self.FOCUS_CORNER_MARGIN
         return left if self.x - left <= right - self.x else right
 
+    def _keeps_flag(self) -> bool:
+        """专注时守不守旗：「同行」剧情里说好了替你看着时间（守旗那段看过了），
+        设置里也没关。看过的片段没几段，每一拍问一次问得起。"""
+        return self._flag_guard and self.story is not None and "ch5_watch" in self.story.seen
+
     def _step_quiet(self, now: float, dt: float, bounds: Bounds) -> None:
-        """专注的时候：走到屏幕下角，然后看书和张望轮着来。不走动、不小憩、不出声。"""
+        """专注的时候：走到屏幕下角，然后守旗（剧情里说好的）或者看书，和张望轮着来。
+        不走动、不小憩、不出声。"""
         target = self._corner(bounds)
         if abs(self.x - target) > 8:
             if self.state != "walk":
@@ -1751,9 +1761,20 @@ class PetSim:
             self.frame_i = 0
             self.dir = 1 if target - bounds.left <= bounds.right - target else -1
             self.flip = self.dir < 0  # 到了角落，转过身面朝屏幕里
+        guarding = self._keeps_flag()
+        if not guarding and self._overlay is not None and self._overlay[0] == "guard":
+            self._overlay = None  # 设置里刚把守旗关掉：把旗收了，接着看书
+        holding = self._overlay is not None and self._overlay[0] == "guard"
         reading = self._overlay is not None and self._overlay[0] == "read"
         if now >= self._focus_read_until:
-            if reading:
+            if guarding:
+                if holding:
+                    self._overlay = None  # 抬头张望一会儿
+                    self._focus_read_until = now + self._vrng.uniform(*self.FOCUS_LOOK_SEC)
+                else:
+                    self._overlay = ("guard", FOREVER)  # 回去守旗
+                    self._focus_read_until = now + self._vrng.uniform(*self.FOCUS_READ_SEC)
+            elif reading:
                 self._overlay = None
                 self._focus_read_until = now + self._vrng.uniform(*self.FOCUS_LOOK_SEC)
             else:

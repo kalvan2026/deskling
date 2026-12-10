@@ -14,7 +14,7 @@
     head_dy   头心下沉几像素（负数是仰头）    head_rot 头绕头心前倾几度
     gape      嘴张开的程度 0~1（打哈欠）
     reach     前爪往前伸的程度 0~1（拥抱、握着扫帚）
-    prop      手持道具: book / broom，画在角色前面（见 render/compose.py）
+    prop      手持道具: book / broom / flag，画在角色前面（见 render/compose.py）
     prop_rot  道具绕握点摆动的角度
     ear       耳朵甩动的相位 -1~1：正数往外倒、负数往里立，0 和不带都是原样。
               猫是两只耳朵，鸭是头顶的呆毛；模板捏的角色有耳朵就抖耳朵，没耳朵、
@@ -56,6 +56,7 @@ NEW_STATES = (
     "eat",
     "shake",
     "lie",
+    "guard",
 )
 
 STATES = OLD_STATES + NEW_STATES
@@ -351,6 +352,20 @@ def build_poses(state):
             o["mouth"] = "smile"
             o["br"] = round(1 + 0.015 * math.sin(t * tau), 4)
             o["tail"] = round(math.sin(t * tau) * 6, 1)
+            poses.append(o)
+    elif state == "guard":
+        # 守旗：安安静静站着，身前地上插一面小旗子（道具键 flag），眼睛望着屏幕那边。
+        # 「同行」剧情之后，你专注时它在屏幕角上守着这面旗。不整体旋转（rot = 0）：
+        # 旗子插在地上，不能跟着身子歪。
+        for i in range(4):
+            t = i / 4
+            o = _blank(t)
+            o["prop"] = "flag"
+            o["gaze"] = (0.0, -0.5)
+            o["mouth"] = "smile"
+            o["dy"] = round(math.sin(t * tau) * 0.8, 2)
+            o["br"] = round(1 + 0.012 * math.sin(t * tau), 4)
+            o["tail"] = round(math.sin(t * tau) * 4, 1)
             poses.append(o)
     return poses
 
