@@ -263,7 +263,12 @@ sim 对外有两个出口，用途不同：
 **外面的事不算它记得的东西。** 集成递来的「外面现在怎么样」（在放音乐、外面在下雨）
 放在 `PetSim.world`（`behavior/signals.py` 的 `WorldSignals`）里：只在内存里，不进存档，
 不导出，每条都有谁放的、什么时候放的，放的人一收工就全收走。sim 只管问一句
-`world.get("music.playing")`，不认识任何一条集成。
+`world.get("music.playing")`（放音乐时发呆跟着点头）、`world.get("weather.condition")`
+（下雪天喘气冒白汽）、`world.get("calendar.busy")`（在开会），不认识任何一条集成。
+全屏应用不是集成递的：`ui/fullscreen_watch.py` 的后台线程隔着几秒问一次平台层
+（`platform.fullscreen_app`），窗口每拍把答案递给 `sim.set_fullscreen()`。两样合起来
+是 `respond.py` 的会议免打扰（`policy.set_meeting`）：在开会、或者全屏放映时，
+event、auto、react 三类台词和叫声都压住，你主动找它和番茄钟照旧。
 
 ### 什么时候说话，由谁定
 

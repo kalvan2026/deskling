@@ -946,3 +946,38 @@ def now_playing() -> Optional[Tuple[bool, str]]:
             return None
         out += answer
     return parse_applescript(out)
+
+
+# ---------------------------------------------------------------- 全屏应用
+
+_OSA_FULLSCREEN_SEC = 3.0  # 问全屏这一问的耐心
+
+_OSA_FULLSCREEN = (
+    'tell application "System Events" to get value of attribute "AXFullScreen" '
+    "of window 1 of (first application process whose frontmost is true)"
+)
+
+
+def parse_fullscreen_answer(text) -> Optional[bool]:
+    """osascript 的答案（true / false / 别的）读成 是 / 否 / 问不出。"""
+    stripped = str(text).strip().lower()
+    if stripped == "true":
+        return True
+    if stripped == "false":
+        return False
+    return None
+
+
+def fullscreen_app() -> Optional[bool]:
+    """前台应用的窗口是不是全屏（游戏、放映、全屏开会）。问不出返回 None。
+
+    这一问走「辅助功能」的授权：系统弹窗时允许了才问得到；拒绝了、窗口没有
+    那个属性、没装 osascript，都是问不出——免打扰就只按日历上的时段算。
+    """
+    exe = shutil.which("osascript")
+    if exe is None:
+        return None
+    out = _osa(exe, _OSA_FULLSCREEN, _OSA_FULLSCREEN_SEC)
+    if out is None:
+        return None
+    return parse_fullscreen_answer(out)

@@ -857,3 +857,33 @@ def now_playing() -> Optional[Tuple[bool, str]]:
     if proc.returncode != 0:
         return None
     return parse_smtc(proc.stdout)
+
+
+# ---------------------------------------------------------------- 全屏应用
+
+# SHQueryUserNotificationState 里「别打扰用户」的那几个状态：全屏应用在跑、
+# 独占的 D3D 全屏（游戏）、放映模式
+_QUNS_BUSY = 1
+_QUNS_D3D_FULL_SCREEN = 3
+_QUNS_PRESENTATION = 4
+
+
+def _shell32():
+    """真的 shell API。只有 Windows 才有，所以用到的时候才导入。"""
+    return ctypes.windll.shell32
+
+
+def fullscreen_app() -> Optional[bool]:
+    """全屏应用或者放映模式在不在前台。问不出（没有 shell32、调用失败）返回 None。
+
+    系统自己的「专心助手」用的就是这一个接口：全屏的游戏和放映中的幻灯片
+    都算。窗口是不是真的全屏它说了算，不用自己去量。
+    """
+    try:
+        shell = _shell32()
+        state = ctypes.c_int(0)
+        if shell.SHQueryUserNotificationState(ctypes.byref(state)) != 0:
+            return None
+    except (OSError, AttributeError):
+        return None
+    return state.value in (_QUNS_BUSY, _QUNS_D3D_FULL_SCREEN, _QUNS_PRESENTATION)

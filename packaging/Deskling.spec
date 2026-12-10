@@ -45,6 +45,8 @@ a = Analysis(
         # 集成也按名字动态导入（plugins/builtin.py 的名单），同样要一个个列上。
         "deskling.plugins.git_buddy",
         "deskling.plugins.music",
+        "deskling.plugins.weather",
+        "deskling.plugins.calendar",
     ],
     hookspath=[],
     hooksconfig={},

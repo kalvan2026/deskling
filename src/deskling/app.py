@@ -28,6 +28,7 @@ from deskling.characters.accessories import dress
 from deskling.core import events, i18n, logging_setup, paths, update
 from deskling.core.config import AppConfig, load_config, write_config
 from deskling.layout import FEET_IN_WINDOW, PAD, SW
+from deskling.plugins.weather import accessories_for
 
 log = logging.getLogger(__name__)
 
@@ -315,6 +316,7 @@ class PetApp:
         from deskling.behavior.story import StoryPlayer, load_stories
         from deskling.plugins import PluginHost
         from deskling.ui import fonts
+        from deskling.ui.fullscreen_watch import FullscreenWatch
         from deskling.ui.hotkeys import HotkeyManager
         from deskling.ui.pet_window import PetWindow
         from deskling.ui.screen_watch import ScreenWatch
@@ -434,6 +436,10 @@ class PetApp:
         )
 
         self._watch = watch = ScreenWatch(self._screen_is_off)  # 锁屏、息屏的时候停下来
+        # 全屏应用看着（游戏、放映、全屏开会）：答案放进 sim，开会免打扰用。
+        # 只给日历伴侣服务（_sync_fullscreen_watch）：它不开就不去问前台——那一问
+        # 在 macOS 上要辅助功能的授权，不该为没人用的功能弹窗
+        self._fullscreen_watch = FullscreenWatch(pet_platform.fullscreen_app)
         from deskling.ui.home import HomeWindow
 
         # 小窝：屏幕角上的垫子、食盆和玩具。默认没有，从右键菜单里「把小窝摆出来」
@@ -463,6 +469,8 @@ class PetApp:
             bus=self.bus,
             menu_hooks=self._menu_hooks,
             watch=watch,
+            fullscreen=lambda: self._fullscreen_watch.active,  # 前台全屏吗（免打扰的补充信号）
+            ask_integrations=self._ask_integrations,  # 你问的话它先问过集成再走 AI
             home_spot=self.pet_home.footing,  # 它自己要睡的时候走回小窝
             high_contrast=config.ui.high_contrast,
             dream_for=self._dream_for,  # 睡着以后头顶偶尔冒出的那个小梦泡
@@ -491,12 +499,21 @@ class PetApp:
         self.bus.subscribe("pet.character_changed", self._on_character_changed)
         self.bus.subscribe("pet.outfit_changed", self._on_outfit_changed)
         self.plugins.start()  # 配置里打开了的集成，这时才起（默认一个都没有）
+        self._sync_fullscreen_watch()  # 日历伴侣开着的话，这才开始看前台
         # 叼回来一样东西：小窝边上摆的那几件跟着换
         self.bus.subscribe("pet.item_found", lambda _event: self._home_trinkets())
         # 你提交了一次（Git 同伴）：它为你冒一串爱心，不说话、不凑过来
         self.bus.subscribe("plugin.git_buddy.new_commit", lambda _event: self.sim.celebrate())
         # 一首没听过的歌响起来了（音乐伴侣）：说一句「这首还没听过」
         self.bus.subscribe("plugin.music.new_track", lambda _event: self.sim.on_new_track())
+        # 外面忽然冷下来了（天气伴侣）：说一句「添件衣裳」
+        self.bus.subscribe(
+            "plugin.weather.temperature_drop", lambda _event: self.sim.on_temperature_drop()
+        )
+        # 快开会了（日历伴侣）：说一句，落地后再蹦一下
+        self.bus.subscribe(
+            "plugin.calendar.meeting_soon", lambda _event: self.sim.on_meeting_soon()
+        )
 
         # 全局快捷键（默认关着）：只有你在设置里亲手打开、写了组合键，才会去登记
         self.hotkeys = HotkeyManager(backend=self.hotkey_backend)
@@ -541,6 +558,19 @@ class PetApp:
     def _on_ask(self, text: str) -> None:
         """你刚对它说了一句话：试着从里面记下名字、要做的事、偏好（只在本地）。"""
         self.sim.remember(text)
+
+    def _ask_integrations(self, text: str):
+        """你的一句话，问过开着的集成：答得上返回它答的那句（不联网、不走 AI）。"""
+        answer = self.plugins.ask(text)
+        return answer.text if answer is not None else None
+
+    def _sync_fullscreen_watch(self) -> None:
+        """看前台的线程跟不跟着跑：日历伴侣开着才跑（全屏信号只是会议免打扰的
+        补充），那一条 macOS 上要辅助功能授权，不为没人用的功能去弹窗。"""
+        if self.plugins.is_enabled("calendar"):
+            self._fullscreen_watch.start()
+        else:
+            self._fullscreen_watch.stop()
 
     def _on_character_changed(self, event) -> None:
         """换了角色：对话记录是各存各的，接上新角色自己的那一份。"""
@@ -595,11 +625,20 @@ class PetApp:
         except Exception:  # noqa: BLE001 - 不能因为问不出来把桌宠冻住
             return False
 
+    def _weather_accessories(self) -> Tuple[str, ...]:
+        """天气给的：下雨撑伞、够热扇扇子。伞和扇是天气自己给的，衣柜里挑不到；
+        问不到天气（或者事实过期了）就什么都不戴，画面回到平常的样子。"""
+        return accessories_for(self.world.get("weather.condition"), self.world.get("weather.temp"))
+
     def _worn(self) -> Tuple[str, ...]:
-        """此刻它身上戴着的配饰 id，按画的先后：节日要它戴的，加上你在衣柜里给它挑的。
-        同一个位置挤在一起时节日优先（那几天你挑的先收着，过完节还是你的）。"""
+        """此刻它身上戴着的配饰 id，按画的先后：节日要它戴的、天气给的，加上你在
+        衣柜里给它挑的。同一个位置挤在一起时节日和天气优先（那几天你挑的先收着）。"""
         return tuple(
-            item.id for item in dress(self.festivals.accessories(time.time()), self.sim.outfit)
+            item.id
+            for item in dress(
+                (*self.festivals.accessories(time.time()), *self._weather_accessories()),
+                self.sim.outfit,
+            )
         )
 
     def _on_outfit_changed(self, _event) -> None:
@@ -1416,6 +1455,7 @@ class PetApp:
         self._sync_update_watch(config.update.auto_check, update_was_on)
         # 新打开的起来，关掉的收工；你改了它问的东西的那条从头来一遍
         self.plugins.apply(config.plugins.enabled, config.plugins.settings)
+        self._sync_fullscreen_watch()  # 开关了日历伴侣：看着前台的线程跟上
         if config.packs.enabled != packs_were:
             self._apply_packs(config)
         if lang != lang_was:
@@ -1562,6 +1602,7 @@ class PetApp:
 
     def _on_quit(self) -> None:
         self._stop_update_timer()
+        self._fullscreen_watch.stop()  # 全屏那条看着的线程先走
         self.plugins.stop()  # 开着的集成收工（卡着的不等）
         self.hotkeys.clear()  # 全局快捷键是向系统借的，走之前还回去
         worker, self._update_worker = self._update_worker, None

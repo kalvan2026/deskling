@@ -33,7 +33,16 @@ SLOT_HEAD = "head"
 SLOT_FACE = "face"  # 架在眼睛上：眼镜
 SLOT_NECK = "neck"
 SLOT_BACK = "back"  # 背在身后面：背包、披风
-SLOT_ORDER = (SLOT_HEAD, SLOT_FACE, SLOT_NECK, SLOT_BACK)  # 衣柜里按这个先后分组
+SLOT_HELD = "held"  # 举在头顶上的：雨伞（罩着头，不跟头也不跟身子）
+SLOT_HAND = "hand"  # 拿在爪里的：扇子。和伞各占一个位置，雨天又热就一手一样
+SLOT_ORDER = (
+    SLOT_HEAD,
+    SLOT_FACE,
+    SLOT_NECK,
+    SLOT_BACK,
+    SLOT_HELD,
+    SLOT_HAND,
+)  # 衣柜里按这个先后分组
 
 # ---------------------------------------------------------------- 跟头规则
 FOLLOW_HEAD = "head"  # 帽子那种：点头、仰起、低头全跟着头动
@@ -799,6 +808,39 @@ def accessory_from_dict(raw: object) -> Tuple[Optional[Accessory], Tuple[str, ..
     return accessory, tuple(issues)
 
 
+def _umbrella() -> Tuple[Piece, ...]:
+    """一把撑开的小红伞：拱形的伞面、伞尖，底下一小截伞杆没进头发里。
+    落点是伞面的中心。"""
+    return (
+        Piece(
+            "poly",
+            points=(
+                (-26.0, 0.0),
+                (-17.5, -8.5),
+                (-9.0, -13.0),
+                (0.0, -14.5),
+                (9.0, -13.0),
+                (17.5, -8.5),
+                (26.0, 0.0),
+            ),
+            smooth=True,
+            fill="red",
+        ),
+        Piece("ellipse", at=(0.0, -16.3), r=(2.0, 2.6), fill="red_dark", width=1.2),
+        Piece("line", points=((0.0, 0.0), (0.0, 9.0)), stroke="brown", width=2.2),
+    )
+
+
+def _fan() -> Tuple[Piece, ...]:
+    """一把小团扇：暖白的圆扇面、一圈扇骨的纹理、底下一截扇柄。
+    落点是扇面的圆心。"""
+    return (
+        Piece("ellipse", r=(8.5, 8.5), fill="paper"),
+        Piece("arc", r=(5.2, 5.2, 210.0, 120.0), stroke="outline", width=0.9),
+        Piece("line", points=((0.0, 8.0), (0.0, 13.5)), stroke="brown", width=2.2),
+    )
+
+
 def _builtins() -> Tuple[Accessory, ...]:
     """节日的那三件（哪几天戴见 festivals.json）：圣诞帽（圣诞）、红围巾（春节）、
     小灯笼（元宵）。平时能挑的那几件在 ``characters/wardrobe_items.py``，导入那个
@@ -852,5 +894,48 @@ def _builtins() -> Tuple[Accessory, ...]:
     )
 
 
-for _item in _builtins():
+def _weather_items() -> Tuple[Accessory, ...]:
+    """天气给的两件（什么时候戴上，见 ``plugins/weather.py``）：下雨撑的小红伞、
+    大热天摇的小绢扇。天气自己给的，主人挑不到（``festival_only``），衣柜里没有。"""
+    return (
+        Accessory(
+            id="umbrella",
+            slot=SLOT_HELD,
+            z=35,
+            follow=FOLLOW_NONE,
+            zh="小红伞",
+            en="Red umbrella",
+            icon="🌂",
+            festival_only=True,
+            # 没登记的角色：罩在兜底量出来的头顶上头一点
+            default=Fit(offset=(0.0, -8.0), art=_umbrella()),
+            fits={
+                # 落点是伞面的中心：底边悬在头顶上几像素，伞杆刚没进头发
+                "cat": Fit(anchor=(89.0, 8.0)),
+                "duck": Fit(anchor=(92.0, 5.5)),
+                "penguin": Fit(anchor=(91.0, 7.0)),
+            },
+        ),
+        Accessory(
+            id="fan",
+            slot=SLOT_HAND,
+            z=8,
+            follow=FOLLOW_BODY,
+            zh="小绢扇",
+            en="Silk fan",
+            icon="🪭",
+            festival_only=True,
+            # 没登记的角色：挂在兜底量出来的头顶左下（身侧，凑合能拿）
+            default=Fit(offset=(-16.0, 26.0), art=_fan()),
+            fits={
+                # 落点是扇面的圆心：悬在身侧爪边，柄垂到爪上
+                "cat": Fit(anchor=(62.0, 76.0)),
+                "duck": Fit(anchor=(66.0, 60.0)),
+                "penguin": Fit(anchor=(66.0, 66.0)),
+            },
+        ),
+    )
+
+
+for _item in _builtins() + _weather_items():
     register(_item)

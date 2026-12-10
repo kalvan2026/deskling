@@ -28,6 +28,7 @@
     hotkey_unregister(key, mods)
                                 注销；没登记过也静默
     now_playing()               正在放的歌：(在放吗, 歌名)；问不成返回 None
+    fullscreen_app()            前台是不是一个全屏应用；是/否/问不出 → True/False/None
 
 volume 是 0 到 1 的音量（越界会被夹紧），各平台尽力而为：实现不了音量的播放器
 照原声播放，不报错。1.0 时每个平台的命令行都和不带音量时一模一样。
@@ -308,3 +309,18 @@ def now_playing():
     except Exception:  # noqa: BLE001 - 问不成就是问不成，别惊动调用方
         log.debug("问「正在放什么」失败", exc_info=True)
         return None
+
+
+def fullscreen_app() -> Optional[bool]:
+    """前台是不是一个全屏应用（游戏、放映、全屏开会）：是 True、不是 False、
+    问不出 None。纯查询，隔几秒问一次都行。
+
+    问不出（这个系统没有这条路、授权没给、出错）一律 None，含义是「当没有
+    全屏」——这只是会议免打扰的补充信号，不能因为它把桌宠冻住。
+    """
+    try:
+        value = current().fullscreen_app()
+    except Exception:  # noqa: BLE001 - 检测失败不该影响主循环
+        log.debug("全屏检测失败", exc_info=True)
+        return None
+    return value if isinstance(value, bool) else None

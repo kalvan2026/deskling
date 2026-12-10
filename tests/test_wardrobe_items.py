@@ -26,7 +26,9 @@ from deskling.characters.accessories import (
     FOLLOW_NONE,
     SLOT_BACK,
     SLOT_FACE,
+    SLOT_HAND,
     SLOT_HEAD,
+    SLOT_HELD,
     SLOT_NECK,
     color_problem,
 )
@@ -85,7 +87,14 @@ def test_the_ten_are_registered_the_way_they_were_designed():
         assert (item.zh, item.en, item.icon) == (zh, en, icon), name
         assert item.name("zh") == zh and item.name("en-US") == en
         assert not item.festival_only and not item.worn_lying, name
-    assert [item.id for item in registry.all()] == ["santa_hat", "red_scarf", "lantern", *NAMES]
+    assert [item.id for item in registry.all()] == [
+        "santa_hat",
+        "red_scarf",
+        "lantern",
+        "umbrella",
+        "fan",
+        *NAMES,
+    ]
 
 
 def test_they_are_all_drawn_from_pieces_with_their_own_colours():
@@ -112,6 +121,10 @@ def test_what_it_follows_follows_from_where_it_sits():
             assert follow == FOLLOW_NECK, item.id
         elif where == SLOT_BACK:
             assert follow == FOLLOW_BODY, item.id
+        elif where == SLOT_HELD:
+            assert follow == FOLLOW_NONE, item.id  # 举着的（伞）钉在画布上，始终竖着
+        elif where == SLOT_HAND:
+            assert follow == FOLLOW_BODY, item.id  # 拿在爪里的（扇）只跟身子
         behind = [
             piece for fit in (item.default, *item.fits.values()) for piece in fit.art if piece.under
         ]

@@ -741,7 +741,7 @@ def test_an_accessory_that_cannot_be_worn_is_skipped_with_the_reason(home):
     assert issues == (
         where + "no_en.json 缺 en，装不上",
         where + "no_id.json 缺 id，装不上",
-        where + "nose_ring.json 位置 'nose' 不认识，只有 head/face/neck/back，装不上",
+        where + "nose_ring.json 位置 'nose' 不认识，只有 head/face/neck/back/held/hand，装不上",
         where + "nothing.json 一件图元都没有（pieces），画不出来，装不上",
     )
     assert all(registry.find(aid) is None for aid in ("no_en", "nose_ring", "nothing", ""))

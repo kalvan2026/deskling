@@ -22,7 +22,7 @@ from deskling.plugins.base import Integration, problems_of
 log = logging.getLogger(__name__)
 
 # 内置集成的名单（文件名，不带 .py）。
-BUILTIN: Tuple[str, ...] = ("git_buddy", "music")
+BUILTIN: Tuple[str, ...] = ("git_buddy", "music", "weather", "calendar")
 
 
 def builtin() -> Tuple[Type[Integration], ...]:

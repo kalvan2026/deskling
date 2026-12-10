@@ -13,6 +13,10 @@
 - ``auto``   它自己想说的：小憩、睡醒、深夜关怀、提起你说过的事、专注结束的问候。
   受三样约束：每小时上限（滚动一小时窗口）、同一句话一天只说一次、免打扰时段零输出。
 
+「会议免打扰」（日历伴侣递来的：此刻在开会，或者屏幕上是一个全屏应用）压住
+react、event、auto 三类和叫声：开会时它一个字都不冒。你找它（user）和你自己
+定的番茄钟（timer）照旧。
+
 深夜作息也在这里算：工作日与周末两套就寝时间，过了点算「夜深」，
 凌晨两点以后它先睡。
 """
@@ -173,6 +177,7 @@ class ResponsePolicy:
     _last_session: float = 0.0  # 刚结束的那一段专注有多长（退出之后还问得到）
     _last_focus_greet: float = -1e9
     _last_bedtime_care: float = -1e9
+    _meeting: bool = False  # 开会中（日历上的会，或者全屏应用在前面）
 
     # ------------------------------------------------------------ 专注模式
     @property
@@ -231,6 +236,19 @@ class ResponsePolicy:
 
     def note_focus_greet(self, now: float) -> None:
         self._last_focus_greet = now
+
+    # ------------------------------------------------------------ 会议免打扰
+    def set_meeting(self, on: bool) -> bool:
+        """开会了/散会了（日历伴侣或者全屏信号说的）。返回状态有没有变。"""
+        on = bool(on)
+        if on == self._meeting:
+            return False
+        self._meeting = on
+        return True
+
+    @property
+    def meeting(self) -> bool:
+        return self._meeting
 
     # ------------------------------------------------------------ 免打扰与深夜
     def is_quiet_hours(self, now: float) -> bool:
@@ -339,6 +357,8 @@ class ResponsePolicy:
             return ALLOWED
         if self.is_quiet_hours(now):
             return Decision(False, "quiet_hours")
+        if self._meeting:
+            return Decision(False, "meeting")
         if kind == KIND_REACT:
             return ALLOWED
         if self.focus_mode:
@@ -353,7 +373,10 @@ class ResponsePolicy:
         return ALLOWED
 
     def allows_sound(self, kind: str, now: float) -> bool:
-        """叫声（不是气泡）：免打扰时段一律不出声；它自己想叫的那声还要不在专注里。"""
+        """叫声（不是气泡）：开会中只有你自己找它和你定的番茄钟出声；免打扰时段
+        一律不出声；它自己想叫的那声还要不在专注里。"""
+        if self._meeting and kind not in (KIND_USER, KIND_TIMER):
+            return False
         if self.is_quiet_hours(now):
             return False
         if kind == KIND_AUTO and self.focus_mode:

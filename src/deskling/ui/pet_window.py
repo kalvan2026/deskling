@@ -23,7 +23,7 @@ import logging
 import time
 from typing import Callable, Dict, Iterable, List, Mapping, Optional, Tuple, Union
 
-from PySide6.QtCore import QPoint, QRect, Qt, QTimer
+from PySide6.QtCore import QPoint, QPointF, QRect, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QScreen
 from PySide6.QtWidgets import QApplication, QDialog, QTextEdit, QVBoxLayout, QWidget
 
@@ -239,6 +239,8 @@ class PetWindow(QWidget):
         menu_hooks: Optional[Callable[[], MenuHooks]] = None,
         actions_for: Optional[Callable[[], Iterable[str]]] = None,
         watch: Optional[ScreenWatch] = None,
+        fullscreen: Optional[Callable[[], bool]] = None,
+        ask_integrations: Optional[Callable[[str], Optional[str]]] = None,
         npc: Optional[NpcWindow] = None,
         decor: Optional[DecorWindow] = None,
         fu: Optional[DecorWindow] = None,
@@ -263,6 +265,10 @@ class PetWindow(QWidget):
         ``reduced_motion`` 显式给定系统「减弱动态效果」的初值（小窗都是这么传的）；
         不传就问系统。之后系统改了设置，两边都跟着走（refresh_motion_pref）。
         ``watch``（锁屏 / 息屏的监视器）不传就一直走，和以前一样。
+        ``fullscreen`` 每拍问一次「前台是不是全屏应用」（答案早算好的，取一下就行）：
+        开会免打扰的补充信号。不传就当没有全屏。
+        ``ask_integrations`` 是「把这句话问过开着的集成」：答得上返回那句话，
+        答不上 None。你发来的话先问它，集成能答的就不走 AI（「下一场会是几点」）。
         ``accessory_for`` 返回此刻身上戴着的配饰（节日戴的加上衣柜里挑的，外面合好）：
         一件、几件或者 ``{位置: 配饰 id}`` 都行；不传就什么都不戴。
         ``menu_hooks`` 每次右键时调一次，返回右键菜单里额外那几项的回调。
@@ -285,6 +291,8 @@ class PetWindow(QWidget):
         self._idle_fn = idle_fn
         self._persist = persist
         self._clock = clock
+        self._fullscreen_fn = fullscreen
+        self._ask_integrations = ask_integrations
         self._bubble_font = ui_font(BUBBLE_FONT_SIZE)
         self._float_font = ui_font(FLOAT_FONT_SIZE, bold=True)
 
@@ -690,6 +698,9 @@ class PetWindow(QWidget):
             if self._watch.locked:
                 return  # 没人看：这一拍什么都不做
         bounds = Bounds.from_rect(self.screen_rect())
+        if self._fullscreen_fn is not None:
+            # 全屏的答案后台线程早算好了，这里只取一下；不用的时候这个信号不存在
+            self.sim.set_fullscreen(bool(self._fullscreen_fn()))
         self._tell_home()
         self.sim.step(now, bounds, self._idle_fn)
         self._keep_on_screen(bounds)
@@ -1060,6 +1071,17 @@ class PetWindow(QWidget):
         if sim.hearts:
             p.restore()
 
+        # 雪天呼出的白汽：一小团半透明的暖白雾，跟爱心一样记的是窗口坐标
+        if sim.breaths:
+            p.save()
+            p.translate(0.0, self._bubble_extra)
+            p.setPen(Qt.PenStyle.NoPen)
+            for b in sim.breaths:
+                alpha = b.alpha()
+                p.setBrush(QColor(255, 253, 248, int(130 * alpha)))
+                p.drawEllipse(QPointF(b.x, b.y), b.size, b.size * 0.74)
+            p.restore()
+
     def _fool_flip(self, now: float, visual_state: str) -> Optional[Tuple[float, float]]:
         """愚人节翻个面：此刻的 (纵向缩放, 离地像素)。没在翻，或者这一帧不是它站着的样子
         （被拎着、跳着、走着），返回 None，照平时一样画。"""
@@ -1108,6 +1130,11 @@ class PetWindow(QWidget):
             self.chat.place_above(self.x(), max(0, self.y() - self.chat.height() - 6))
 
     def _send_chat(self, text: str) -> None:
+        answer = self._ask_integrations(text) if self._ask_integrations is not None else None
+        if answer:
+            # 集成答得上的（「下一场会是几点」）它自己就答了：不联网、不走 AI
+            self.type_say(answer)
+            return
         if not self.conversation.ask(text):
             return
         self.sim.interrupt()  # 你来跟它说话了：正在放的剧情就此打住

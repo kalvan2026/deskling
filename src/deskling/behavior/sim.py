@@ -42,7 +42,7 @@ from deskling.behavior.foods import EMPTY_FOODS, FoodBook
 from deskling.behavior.lines import LineBook, active_time_tags, shared_lines
 from deskling.behavior.memory import MemoryStore
 from deskling.behavior.mood import MoodTracker, mood_lines_for, prompt_hint
-from deskling.behavior.particles import Heart
+from deskling.behavior.particles import Breath, Heart
 from deskling.behavior.personality import Personality
 from deskling.behavior.pomodoro import PomodoroEvent, PomodoroTimer
 from deskling.behavior.report import take_weekly
@@ -77,6 +77,9 @@ ACTIONS = ("idle", "walk", "sleep", "wake", "jump", "dance", "hearts", "come", "
 
 # 摸头时爱心落点的兜底位置（窗口坐标：身上）
 BODY_SPOT = (PAD + SW // 2, BUBBLE_AREA + 30)
+# 雪天呼白汽的落点（窗口坐标：嘴边，身上那个点往下偏右一点）
+MOUTH_SPOT = (BODY_SPOT[0] + 7, BODY_SPOT[1] + 28)
+BREATH_CHANCE = 0.12  # 雪天的每一拍这么大的可能呼出一口气（约一秒一口，边飘边散）
 
 
 class Bounds:
@@ -389,6 +392,8 @@ class PetSim:
         self._last_idle_probe = 0.0  # 离开检测节流
         self._anim_counter = 0
         self.hearts: List[Heart] = []
+        self.breaths: List[Breath] = []  # 雪天呼出的白汽（weather.condition 是 snow 才有）
+        self._fullscreen = False  # 前台是全屏应用（窗口每拍取一次看门线程的答案）
         self._sleep_lo = cfg.sleep.auto_min
         self._sleep_hi = cfg.sleep.auto_max
         self._idle_sleep_sec = cfg.sleep.idle_sleep_sec
@@ -1987,9 +1992,35 @@ class PetSim:
             return
         self._line(shared_lines(self._lang).music, KIND_EVENT, now, rng=self._vrng)
 
+    def on_temperature_drop(self, now: Optional[float] = None) -> None:
+        """外面忽然冷下来了（天气伴侣递来的那一刻）：说一句「添衣裳」。
+        正忙着（专注、剧情、深夜）就不出声；睡着了更不出声。只说添衣裳，
+        报温度就不必了——你自己会看天气预报。"""
+        now = self._t(now)
+        if not self._free_for_chatter(now):
+            return
+        self._line(shared_lines(self._lang).weather, KIND_EVENT, now, rng=self._vrng)
+
+    def on_meeting_soon(self, now: Optional[float] = None) -> None:
+        """快开会了（日历伴侣递来的那一刻，会前五分钟）：说一句，落地后再蹦一下，
+        像是拍了拍你。正忙着（专注、剧情、深夜）就不出声也不蹦；会议不散它不催，
+        就在会前说这一句。"""
+        now = self._t(now)
+        if not self._free_for_chatter(now):
+            return
+        if self.state == "idle" and not self.jump_pending and not self._in_scene:
+            self._hops_left = 1  # 后半截由 _hop_tick 接：落地了、还闲着，再蹦那一下
+            self._hops_until = now + self.REACTION_HOP_SEC
+        self._line(shared_lines(self._lang).calendar, KIND_EVENT, now, rng=self._vrng)
+
     def _music_on(self) -> bool:
         """你此刻在不在放音乐（音乐伴侣放进外面事实里的，见 behavior/signals.py）。"""
         return bool(self.world.get("music.playing"))
+
+    def set_fullscreen(self, on: bool) -> None:
+        """前台是/不是全屏应用（ui/fullscreen_watch 的看门线程算好的答案，窗口
+        每拍替你取一下）。只开会免打扰这一件事，别的什么都不改。"""
+        self._fullscreen = bool(on)
 
     def command(
         self,
@@ -3108,6 +3139,10 @@ class PetSim:
         dt = min(0.18, max(0.0, now - self._last))
         self._last = now
         self._now = now
+        # 开会免打扰：日历伴侣放进外面事实里的「在开会」，加上全屏应用这个信号
+        # （set_fullscreen 存的）。只改「说不说」，不动状态机，一个随机数也不花
+        busy = self._fullscreen or bool(self.world.get("calendar.busy"))
+        self.policy.set_meeting(busy)
         if cursor is not None:
             self._cursor = cursor if callable(cursor) else (lambda: cursor)
         rng = self._rng
@@ -3128,6 +3163,17 @@ class PetSim:
             self._advance_frame(scale)
             if self.state in ("idle", "walk") and rng.random() < 0.006:
                 self.blink_until = now + 0.18
+
+            # 雪天冷，喘气都看得见白汽。条件先看、骰子后掷：没下雪的拍子一个随机数
+            # 也不动，跟从前一个模子（trace 逐拍一致）
+            if (
+                self.world.get("weather.condition") == "snow"
+                and self.state in ("idle", "walk")
+                and self._vrng.random() < BREATH_CHANCE
+            ):
+                self.breaths.append(
+                    Breath(MOUTH_SPOT[0] + self._vrng.uniform(-3.0, 3.0), MOUTH_SPOT[1], self._vrng)
+                )
 
             # 偶尔自言自语叫一声(间隔 behavior.random_call_interval, 不吵)
             if (
@@ -3157,6 +3203,9 @@ class PetSim:
         for h in self.hearts:
             h.tick(dt)
         self.hearts = [h for h in self.hearts if h.alpha() > 0]
+        for b in self.breaths:
+            b.tick(dt)
+        self.breaths = [b for b in self.breaths if b.alpha() > 0]
 
     def _long_gap(self, now: float) -> None:
         """隔了很久才来一拍（电脑睡着了、主循环被卡住）：没放完的剧情先搁下，

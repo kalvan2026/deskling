@@ -303,6 +303,8 @@ def test_states_is_a_picture_of_right_now():
         for name in group
     }
     lantern["lantern"] = (True, True, True)
+    # 天气给的两件（伞、扇）和灯笼一样是节日专属的待遇：这天不该在场，也谈不上到不到手
+    lantern["umbrella"] = lantern["fan"] = (False, False, True)
     assert states({"head": "santa_hat"}, LANTERN_DAY) == lantern
     # 圣诞：头上那一格都归节日（帽子戴着，同位置的先收着）；脖子上主人挑的照戴
     xmas = {

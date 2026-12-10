@@ -389,3 +389,9 @@ def hotkey_unregister(key, mods) -> None:
 def now_playing() -> Optional[Tuple[bool, str]]:
     """正在放的歌：Linux 上还没有这条路，一律返回 None（「问不成」）。"""
     return None
+
+
+def fullscreen_app() -> Optional[bool]:
+    """Linux 上没有一条不装扩展就靠得住的路（GNOME、KDE 各要各的接口）：
+    照实说问不出，免打扰只按日历上的时段算。"""
+    return None
