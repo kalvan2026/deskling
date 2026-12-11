@@ -98,9 +98,30 @@ def test_tzid_time_is_read_in_that_zone():
     events = parse_ics(text)
     assert len(events) == 1
     start = events[0].start
-    offset = zoneinfo.ZoneInfo("Asia/Shanghai").utcoffset(start.replace(tzinfo=None))
+    try:
+        zone = zoneinfo.ZoneInfo("Asia/Shanghai")
+    except zoneinfo.ZoneInfoNotFoundError:
+        # 没有时区数据库的环境（没装 tzdata 的 Windows）：名字认不出，按本地时刻算
+        assert start.replace(tzinfo=None).hour == 14
+        return
+    offset = zone.utcoffset(start.replace(tzinfo=None))
     assert start.utcoffset() == offset
     assert start.astimezone(timezone.utc).hour == 6  # 上海 14 点是 UTC 6 点
+
+
+def test_an_unknown_tzid_falls_back_to_local_time():
+    """时区名字认不出的时候按本地时刻算，不炸、不丢事件。"""
+    text = _wrap(
+        "BEGIN:VEVENT",
+        "DTSTART;TZID=Mars/Olympus:20270409T140000",
+        "SUMMARY:例会",
+        "END:VEVENT",
+    )
+    events = parse_ics(text)
+    assert len(events) == 1
+    start = events[0].start
+    assert start.replace(tzinfo=None).hour == 14
+    assert start.utcoffset() == datetime.now().astimezone().utcoffset()
 
 
 def test_floating_time_is_read_in_local_time():

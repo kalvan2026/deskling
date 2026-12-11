@@ -5,7 +5,7 @@
 
 在 1.0 之前，版本号按 `0.N.0` 递增；改动攒了几季就合成一版发。
 
-## [未发布]
+## [0.5.0]
 
 ### 新增
 
@@ -569,3 +569,4 @@
 [0.2.0]: https://github.com/kalvan2026/deskling/compare/v0.1.0...v0.2.0
 [0.3.0]: https://github.com/kalvan2026/deskling/compare/v0.2.0...v0.3.0
 [0.4.0]: https://github.com/kalvan2026/deskling/compare/v0.3.0...v0.4.0
+[0.5.0]: https://github.com/kalvan2026/deskling/compare/v0.4.0...v0.5.0
