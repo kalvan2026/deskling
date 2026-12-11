@@ -44,6 +44,15 @@ BG_BOTTOM = (251, 214, 176)
 HEART = (255, 122, 156)
 HEART_EDGE = (214, 84, 120)
 SQUIRCLE_RADIUS = 0.23  # 圆角占边长的比例，接近 macOS 的图标轮廓
+# 底板四周留白：macOS 会自动裁掉应用图标的透明边，这里多留一点，
+# Dock 和访达里才会跟旁边的图标一样大。
+ICON_INSET = 0.14
+
+
+def inset_bounds(size: int) -> tuple[float, float, float, float]:
+    """返回留白后底板的 (x, y, 宽, 高)。"""
+    inset = size * ICON_INSET
+    return inset, inset, size - 2 * inset, size - 2 * inset
 
 
 def heart_shape(x, y, width):
@@ -70,10 +79,10 @@ def heart_shape(x, y, width):
 
 def draw_icon(p: QPainter, size: int) -> None:
     """在 size×size 的画布上画图标：鸭鸭的头居中偏下，一颗爱心在右上角。"""
-    # 底：圆角方块 + 竖直渐变
+    # 底：圆角方块 + 竖直渐变（四周留白，免得在 Dock 里显得比别的图标大）
     bg = QPainterPath()
     radius = size * SQUIRCLE_RADIUS
-    bg.addRoundedRect(QRectF(0, 0, size, size), radius, radius)
+    bg.addRoundedRect(QRectF(*inset_bounds(size)), radius, radius)
     gradient = QLinearGradient(0, 0, 0, size)
     gradient.setColorAt(0, QColor(*BG_TOP))
     gradient.setColorAt(1, QColor(*BG_BOTTOM))
@@ -81,19 +90,20 @@ def draw_icon(p: QPainter, size: int) -> None:
     p.setBrush(gradient)
     p.drawPath(bg)
 
+    x, y, inner, _ = inset_bounds(size)
     # 鸭头：造型画布上头的半径是 23，按原始比例放大，嘴和眼睛的位置才和游戏里一致。
-    # 头 + 嘴 + 蝴蝶结的包围盒大约是 x[-23, 38]、y[-31, 23]，中心在 (7.5, -4)，
-    # 整个包围盒放大到画布的约三分之二，挪到中心偏下的位置。
-    unit = size * 0.66 / 61.0
+    # 头 + 嘴 + 蝴蝶弓的包围盒大约是 x[-23, 38]、y[-31, 23]，中心在 (7.5, -4)，
+    # 整个包围盒放大到底板的约三分之二，挪到中心偏下的位置。
+    unit = inner * 0.66 / 61.0
     p.save()
-    p.translate(size * 0.48 - 7.5 * unit, size * 0.56 + 4 * unit)
+    p.translate(x + inner * 0.48 - 7.5 * unit, y + inner * 0.56 + 4 * unit)
     p.scale(unit, unit)
     duck._head(p, duck.DUCK_PAL_F, (0, 0), 23, POSES["idle"][0], "f")
     p.restore()
 
     # 一颗爱心：摸它时会冒的那种，放在右上角的空位上
-    heart = heart_shape(size * 0.725, size * 0.085, size * 0.185)
-    pen(p, HEART_EDGE, size * 0.008)
+    heart = heart_shape(x + inner * 0.725, y + inner * 0.085, inner * 0.185)
+    pen(p, HEART_EDGE, inner * 0.008)
     p.setBrush(QColor(*HEART))
     p.drawPath(heart)
 

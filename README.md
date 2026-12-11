@@ -104,8 +104,21 @@
 | Windows 10 / 11 | `Deskling-<版本>-win-x64.zip` | 解压，运行 `Deskling.exe` |
 | Windows 10 / 11 | `Deskling-<版本>-win-x64-portable.zip` | 便携版，单文件：解压后是 `Deskling.exe`、`licenses/` 和 `PORTABLE.txt`，放哪都能跑。配置和存档就在同一个文件夹的 `data/` 里，整个文件夹拷进 U 盘就都带上了。第一次启动慢几秒。见[打包与发布](docs/BUILD.md) |
 
-**macOS 第一次打开会提示「无法打开」。** 安装包没有经过 Apple 公证。打开
-「系统设置 → 隐私与安全性」，拉到最下面点「仍要打开」。**Windows 的 SmartScreen 提示**同理，点「更多信息 → 仍要运行」。
+**macOS 第一次打开会提示「无法打开」或「未打开 Deskling，Apple 无法验证……」。**
+安装包没有经过 Apple 公证，这是 Gatekeeper 的正常提示，不是报毒。免费的办法有两个：
+
+1. 先试着打开一次（提示后点「完成」或「移到废纸篓」都行，别真的丢掉应用），
+   然后打开「系统设置 → 隐私与安全性」，拉到最下面找到 Deskling，点「打开」。
+2. 如果那里没有出现「打开」按钮，打开「终端」，执行：
+
+   ```sh
+   xattr -cr "/Applications/Deskling.app"
+   ```
+
+   再正常打开应用。这条命令只是抹掉系统给下载文件加的隔离标记，不改程序本身。
+   如果安装包还留在下载目录，也可以先对它执行同一条命令，再把应用拖进「应用程序」。
+
+**Windows 的 SmartScreen 提示**同理，点「更多信息 → 仍要运行」。
 
 **Windows 版目前只在 CI 上验证过，还没有经过足够的真机检验。** 用的时候遇到什么请[报个 issue](.github/ISSUE_TEMPLATE/bug_report.yml)，
 附上设置窗口里「诊断信息」生成的 `check-report.txt`。
