@@ -733,6 +733,22 @@
         "label_en": "Diligence Medal"
       },
       "card": true
+    },
+    {
+      "id": "mothers_day",
+      "name": "母亲节",
+      "name_en": "Mother's Day",
+      "start": "05-08",
+      "end": "05-09",
+      "lines": {
+        "zh": [
+          "想起谁了，就说一声"
+        ],
+        "en": [
+          "Thought of someone? Say hi"
+        ]
+      },
+      "card": true
     }
   ]
 }

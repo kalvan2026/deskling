@@ -70,7 +70,8 @@ def _paper_shot(dialog):
 
 
 def _buttons(dialog):
-    return [button.text() for button in dialog.findChildren(QPushButton)]
+    """窗口上真的显示出来的按钮（有的卡没有草稿，「复制」那个是藏着的）。"""
+    return [button.text() for button in dialog.findChildren(QPushButton) if not button.isHidden()]
 
 
 def _status(dialog):

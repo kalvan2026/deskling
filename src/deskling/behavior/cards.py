@@ -39,6 +39,7 @@ class NoteCard:
     lines: Tuple[str, ...]
     closing: str
     sign: str
+    draft: str = ""  # 替你起草的那句话（可以直接复制去发）；空是没有草稿
 
 
 def _en(lang: str) -> bool:
@@ -185,4 +186,33 @@ def labor_card(now: float, lang: str = "zh", *, pet_name: str = "") -> NoteCard:
         ),
         closing="I'm off duty today. You do you" if en else "我去躺了，你随意",
         sign=str(pet_name or "").strip(),
+    )
+
+
+def mothers_day_card(now: float, lang: str = "zh", *, pet_name: str = "") -> NoteCard:
+    """母亲节的感恩卡：它替你起草的一句话，发给在意的人——妈妈、朋友，谁都想。
+
+    不预设家庭结构：卡上不写「妈」，写给谁、发不发，你自己说了算。草稿可以照着
+    发（``draft``，复制走就能用），也可以自己写。提前一天和正日子各一句：前一天的
+    是问候，正日子是想念。
+    """
+    en = _en(lang)
+    eve = time.localtime(now).tm_mday < 9  # 档期是 05-08 起两天，08 是前一天
+    draft = (
+        ("It's been a while — how have you been?" if en else "好久没说话了，最近还好吗")
+        if eve
+        else ("Just thinking of you. That's all" if en else "没别的，就是想你了")
+    )
+    quoted = f"“{draft}”" if en else f"「{draft}」"
+    return NoteCard(
+        title="Mother's Day" if en else "母亲节",
+        to="",
+        lines=(
+            "A draft, written for you" if en else "替你起好了一句草稿",
+            quoted,
+            "Send it as is, or write your own" if en else "照着发，或者自己写",
+        ),
+        closing="No rush. Whenever you're ready" if en else "不急，想到了就发",
+        sign=str(pet_name or "").strip(),
+        draft=draft,
     )

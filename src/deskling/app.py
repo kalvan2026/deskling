@@ -751,12 +751,14 @@ class PetApp:
 
     def _write_note_card(self, now: float):
         """照今天给卡的是哪个节日写一张卡（每次打开都重新写，永远是新的）。"""
-        from deskling.behavior.cards import labor_card, valentine_card
+        from deskling.behavior.cards import labor_card, mothers_day_card, valentine_card
 
         lang = i18n.language()
         pet_name = self._pet_name()
         if any(ev.card and ev.id == "labor_day" for ev in self.festivals.active(now)):
             return labor_card(now, lang, pet_name=pet_name)
+        if any(ev.card and ev.id == "mothers_day" for ev in self.festivals.active(now)):
+            return mothers_day_card(now, lang, pet_name=pet_name)
         return valentine_card(
             now,
             lang,

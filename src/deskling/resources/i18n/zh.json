@@ -371,6 +371,8 @@
   "note_card_to": "给 {to}",
   "note_card_keep": "收好",
   "note_card_save": "存成图片",
+  "note_card_copy": "复制草稿",
+  "note_card_copied": "草稿复制好了",
   "collection_title": "收藏册",
   "collection_title_named": "{name}的收藏册",
   "collection_empty": "它还没叼回来过东西。",

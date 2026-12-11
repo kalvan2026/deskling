@@ -25,6 +25,7 @@ from PySide6.QtGui import (
     QPixmap,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFileDialog,
     QFrame,
@@ -378,6 +379,10 @@ class NoteCardDialog(QDialog):
 
         self._save = QPushButton()
         self._save.clicked.connect(self.save_image)
+        self._copy = QPushButton()
+        self._copy.clicked.connect(self.copy_draft)
+        if not str(card.draft or "").strip():  # 没有草稿的卡没有「复制」这个动作
+            self._copy.hide()
         self._keep = QPushButton()
         self._keep.clicked.connect(self.close)
         self._status = QLabel("")
@@ -391,6 +396,7 @@ class NoteCardDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(self._status, 1)
+        row.addWidget(self._copy)
         row.addWidget(self._save)
         row.addWidget(self._keep)
         root.addLayout(row)
@@ -410,6 +416,7 @@ class NoteCardDialog(QDialog):
         self._tr.clear()
         self._put(self.setWindowTitle, "note_card_title")
         self._put(self._save.setText, "note_card_save")
+        self._put(self._copy.setText, "note_card_copy")
         self._put(self._keep.setText, "note_card_keep")
         self._put(self._picture.setAccessibleName, "note_card_title")
         self._picture.setAccessibleDescription(full_text(self._card))  # 「给谁」跟着语言换
@@ -476,6 +483,13 @@ class NoteCardDialog(QDialog):
         super().showEvent(event)
 
     # ------------------------------------------------------------ 存图
+    def copy_draft(self) -> None:
+        """把替你起草的那句话复制进剪贴板，拿去就能发。只复制草稿那一句，
+        不带卡上的别的字；没有草稿的卡没有这个按钮。"""
+        QApplication.clipboard().setText(str(self._card.draft or ""))
+        set_scaled_style(self._status, STATUS_CSS)
+        self._status.setText(i18n.tr("note_card_copied"))
+
     def save_image(self, target: Optional[Path] = None) -> Optional[Path]:
         """存成图片。没给路径就弹一个「另存为」。返回存到了哪，没存返回 None。"""
         if target is None:
