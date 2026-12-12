@@ -32,6 +32,7 @@ _POCKET_ICON = "🎒"
 _WARDROBE_ICON = "🎩"  # 给它打扮：衣柜
 _ALBUM_ICON = "📷"  # 回忆相册：你们一起经过的事
 _ACHIEVEMENT_ICON = "🏅"  # 小徽章：得了才知道的成就页
+_PORTRAIT_ICON = "🪞"  # 它眼里的你：半年攒下的相处摆成一张画像
 _HOME_ICON = "🏠"  # 小窝：有没有、放哪儿、暂时收起来
 _RENAME_ICON = "✏️"  # 改名字
 
@@ -126,6 +127,7 @@ class PetMenuBuilder:
         open_wardrobe: Optional[Callable[[], None]] = None,
         show_album: Optional[Callable[[], None]] = None,
         show_achievements: Optional[Callable[[], None]] = None,
+        show_portrait: Optional[Callable[[], None]] = None,
         rename_pet: Optional[Callable[[], None]] = None,
         toggle_focus: Optional[Callable[[bool], None]] = None,
         is_focus: Optional[Callable[[], bool]] = None,
@@ -151,6 +153,7 @@ class PetMenuBuilder:
         ``open_wardrobe``    「给它打扮」：打开衣柜；不传就不出这一项
         ``show_album``       「回忆相册」：打开相册的小窗；不传就不出这一项
         ``show_achievements``「小徽章」：打开成就页；不传就不出这一项
+        ``show_portrait``    「它眼里的你」：打开画像的小窗；不传就不出这一项
         ``rename_pet``       「改名字…」：打开改名的小窗；不传就不出这一项
 
         下面几个都靠回调，不传就不出那一项：
@@ -190,6 +193,7 @@ class PetMenuBuilder:
         self.open_wardrobe = open_wardrobe
         self.show_album = show_album
         self.show_achievements = show_achievements
+        self.show_portrait = show_portrait
         self.rename_pet = rename_pet
         self.toggle_focus = toggle_focus
         self.is_focus = is_focus
@@ -288,6 +292,10 @@ class PetMenuBuilder:
                 icons.emoji_icon(_ACHIEVEMENT_ICON),
                 i18n.tr("menu_achievements"),
                 self.show_achievements,
+            )
+        if self.show_portrait is not None:
+            menu.addAction(
+                icons.emoji_icon(_PORTRAIT_ICON), i18n.tr("menu_portrait"), self.show_portrait
             )
         extras = self._extras(menu)
         if extras:

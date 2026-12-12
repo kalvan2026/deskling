@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
@@ -198,11 +198,13 @@ class WeeklyReportDialog(QDialog):
         *,
         lang: str = "zh",
         save_dir: Optional[Path] = None,
+        open_portrait: Optional[Callable[[], None]] = None,
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._report, self._pet_name, self._lang = report, pet_name, lang
         self._save_dir = Path(save_dir) if save_dir else None
+        self._open_portrait = open_portrait
         self._tr: List[Tuple[object, str, dict]] = []
         self.setFont(ui_font(13))
         self.setStyleSheet("QDialog { background-color: #fbf6f0; }")
@@ -227,6 +229,12 @@ class WeeklyReportDialog(QDialog):
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(self._status, 1)
+        if self._open_portrait is not None:
+            # 周报是这半年的一个切片；想看整幅的，旁边这一下就是「它眼里的你」
+            self._portrait_btn = QPushButton()
+            self._portrait_btn.clicked.connect(self._open_portrait)
+            row.addWidget(self._portrait_btn)
+            self._put(self._portrait_btn.setText, "report_open_portrait")
         row.addWidget(self._save)
         row.addWidget(self._close)
         root.addLayout(row)

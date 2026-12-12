@@ -23,7 +23,6 @@ from PySide6.QtWidgets import (
 )
 
 from deskling.behavior.album import AlbumEntry
-from deskling.behavior.cards import MONTHS_EN
 from deskling.core import i18n
 from deskling.ui.fonts import ui_font
 from deskling.ui.screens import screen_of
@@ -53,6 +52,16 @@ def _today() -> date:
     return lt
 
 
+def format_day(day: str, *, today: Optional[date] = None) -> str:
+    """「3月5日」「Mar 5」；不是今年的带上年份。认不出来返回空串。
+
+    本体在 ``behavior/album.py``（画像的描述文字也用它）；这里转发，
+    老的 import 路径不断。"""
+    from deskling.behavior.album import format_day as _format
+
+    return _format(day, today=today)
+
+
 def _frame(widget: QWidget) -> QMargins:
     """窗口边框占了多少（标题栏也算）。窗口还没建出来（没 show 过）就是 0。"""
     frame, client = widget.frameGeometry(), widget.geometry()
@@ -62,22 +71,6 @@ def _frame(widget: QWidget) -> QMargins:
         frame.right() - client.right(),
         frame.bottom() - client.bottom(),
     )
-
-
-def format_day(day: str, *, today: Optional[date] = None) -> str:
-    """「3月5日」「Mar 5」；不是今年的带上年份。认不出来返回空串。"""
-    text = str(day or "").strip()
-    if len(text) != 10:
-        return ""
-    try:
-        d = date.fromisoformat(text)
-    except ValueError:
-        return ""
-    today = today or _today()
-    words = {"m": d.month, "mon": MONTHS_EN[d.month - 1], "d": d.day, "y": d.year}
-    if d.year != today.year:
-        return i18n.tr("album_day_year", **words)
-    return i18n.tr("album_day", **words)
 
 
 def _styled(widget: QWidget, css: str, name: str) -> QWidget:

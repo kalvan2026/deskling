@@ -1149,6 +1149,22 @@ def test_the_achievements_page_shows_what_the_save_says(make_app, home):
     assert pet._achievements_page is None
 
 
+def test_the_portrait_dialog_draws_from_the_stats_it_already_keeps(make_app, home):
+    """「它眼里的你」从陪伴统计现算（不新采集）；窗口非模态，关了字段清掉。"""
+    pet, clk = make_app()
+    pet.window.show()
+    tick(pet, clk)
+
+    assert pet._menu_hooks()["show_portrait"] == pet.show_portrait, "右键菜单那一项通到画像"
+    pet.show_portrait()
+    page = pet._portrait
+    assert page is not None and page.isVisible()
+    assert page.windowModality() == Qt.WindowModality.NonModal
+    assert "眼里的你" in page._title.text()
+    page.close()
+    assert pet._portrait is None
+
+
 # ---------------------------------------------------------------- 备份与迁移
 def test_backup_and_queue_import_through_the_app(make_app, tmp_path):
     """设置里那两个按钮背后的路：备份写成带密码的文件；导入解开排进队，现在的留底。"""

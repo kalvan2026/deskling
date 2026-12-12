@@ -504,6 +504,7 @@ class PetApp:
         self._wardrobe: Optional[object] = None  # 衣柜的小窗（给它打扮）
         self._album: Optional[object] = None  # 回忆相册的小窗
         self._achievements_page: Optional[object] = None  # 成就页的小窗
+        self._portrait: Optional[object] = None  # 「它眼里的你」的小窗
         self._palette: Optional[object] = None  # 命令面板的小窗（用到了才建）
         self._adoption: Optional[object] = None  # 领养的小窗（只在没有存档的第一次出现）
         self._rename: Optional[object] = None  # 改名的小窗
@@ -923,6 +924,24 @@ class PetApp:
         dialog.raise_()
         dialog.activateWindow()
 
+    # ------------------------------------------------------------ 它眼里的你
+    def show_portrait(self) -> None:
+        """「它眼里的你」（非模态）：半年的陪伴摆成热力图和两条线，配几句画像。
+        全部从陪伴统计和羁绊升级里现算，不新采集任何东西。"""
+        from deskling.behavior.portrait import build
+        from deskling.ui.portrait import PortraitDialog
+
+        data = build(self.sim.stats, now=time.time(), bond_reached=self.sim.bond.reached)
+        dialog = self._portrait
+        if dialog is None:
+            dialog = PortraitDialog(self._pet_name())
+            self._portrait = dialog
+            dialog.finished.connect(self._forget_window("_portrait"))
+        dialog.set_portrait(data)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
     # ------------------------------------------------------------ 领养、改名
     def show_adoption(self) -> None:
         """头一回见面时开领养的小窗（非模态）：挑一只、起个名、点一下它刚来时的性子。
@@ -1074,6 +1093,7 @@ class PetApp:
                 self._wardrobe,
                 self._album,
                 self._achievements_page,
+                self._portrait,
                 self._adoption,
                 self._rename,
             )
@@ -1142,6 +1162,7 @@ class PetApp:
             self._pet_name(),
             lang=i18n.language(),
             save_dir=self.home,
+            open_portrait=self.show_portrait,
         )
         self._report_dialog = dialog
         dialog.show()
@@ -1204,6 +1225,7 @@ class PetApp:
             open_wardrobe=self.show_wardrobe,
             show_album=self.show_album,
             show_achievements=self.show_achievements,
+            show_portrait=self.show_portrait,
             home_menu=self._home_menu,
             rename_pet=self.show_rename,
         )

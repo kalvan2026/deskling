@@ -39,6 +39,30 @@ def _day_of(stamp: str) -> str:
     return text if len(text) == 10 and text[4] == "-" else ""
 
 
+def format_day(day: str, *, today=None) -> str:
+    """把日子写成人话：「3月5日」；不是今年的带上年份。认不出来返回空串。
+
+    界面上的相册、徽章、画像都用它；行为层（画像的描述文字）也用，所以住在这。
+    """
+    from datetime import date as _date
+
+    from deskling.behavior.cards import MONTHS_EN
+    from deskling.core import i18n
+
+    text = str(day or "").strip()
+    if len(text) != 10:
+        return ""
+    try:
+        d = _date.fromisoformat(text)
+    except ValueError:
+        return ""
+    today = today or _date.today()
+    words = {"m": d.month, "mon": MONTHS_EN[d.month - 1], "d": d.day, "y": d.year}
+    if d.year != today.year:
+        return i18n.tr("album_day_year", **words)
+    return i18n.tr("album_day", **words)
+
+
 def _first_day(days: Mapping[str, object], attr: str) -> str:
     """从头找第一个 ``attr`` 大于 0 的日子。days 里的值是存档里的那一份（dict），
     运行时也可能碰到 DayStat 对象，两种都认。"""
