@@ -193,7 +193,7 @@ def test_pi_day_recites_the_real_thing():
 
 def test_the_rest_of_the_built_in_table_has_no_chatter():
     eng = FestivalEngine()
-    with_words = ("pi_day", "wellbeing_day", "children_day")
+    with_words = ("pi_day", "wellbeing_day", "children_day", "dragon_boat")
     for ev in eng._events:
         if ev.id not in with_words:
             assert ev.chatter_for("zh") == () and ev.chatter_for("en") == (), ev.id

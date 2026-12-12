@@ -854,6 +854,63 @@
         ]
       },
       "_note": "kid 写真的这一天：它变成幼年版（资源包模板捏的那只小的），天一过换回来。幼年版只是替补一天，不进角色菜单，养不成小孩。"
+    },
+    {
+      "id": "dragon_boat",
+      "name": "端午",
+      "name_en": "Dragon Boat Festival",
+      "start": "06-09",
+      "end": "06-09",
+      "reaction": "hop",
+      "lines": {
+        "zh": [
+          "端午安康，粽子来了",
+          "门上挂艾草，蚊子不进门"
+        ],
+        "en": [
+          "Dragon Boat Festival! Zongzi",
+          "Mugwort at the door"
+        ]
+      },
+      "chatter": {
+        "zh": [
+          "甜粽咸粽，你站哪边",
+          "龙舟划得快，bug 不敢来",
+          "五彩绳系上，好运缠住你",
+          "粽叶要包紧，米才不漏",
+          "屈原的故事，改天讲给你"
+        ],
+        "en": [
+          "Sweet or salty zongzi?",
+          "Dragons race, bugs run",
+          "Five-color thread, five lucks",
+          "Wrap it tight, no rice leaks",
+          "The old story, another day"
+        ]
+      },
+      "feed": {
+        "sweet_zongzi": {
+          "zh": "豆沙甜，黏黏的",
+          "en": "Sweet paste, sticky rice",
+          "label_zh": "一只甜粽",
+          "label_en": "Sweet zongzi"
+        },
+        "salty_zongzi": {
+          "zh": "蛋黄肉，咸香",
+          "en": "Yolk and pork, savory",
+          "label_zh": "一只咸粽",
+          "label_en": "Salty zongzi"
+        }
+      },
+      "reward": {
+        "id": "sachet_charm",
+        "emoji": "🎐",
+        "zh": "小香囊挂好，蚊子绕道",
+        "en": "A little sachet. Mosquitoes detour",
+        "label_zh": "小香囊",
+        "label_en": "Little sachet"
+      },
+      "_note": "包粽子的预热落成投喂两项（甜粽、咸粽，和年夜饭同一机制），包的过程不做小游戏——观察者桌宠不开小游戏。小香囊是到点直接发的口袋收藏物。"
     }
   ]
 }

@@ -13,6 +13,7 @@
 | 每个配置项是什么意思 | [配置说明](CONFIGURATION.md) |
 | 怎么打包、怎么发版、签名是怎么回事 | [打包与发布](BUILD.md) |
 | 它知道我什么、什么时候联网 | [隐私说明](PRIVACY.md) |
+| 信任边界、权限模型、怎么报漏洞 | [安全与隐私](../SECURITY.md) |
 | 它该是什么性格、什么该做什么不该做 | [设计理念](design/PRINCIPLES.md) |
 | 颜色、字体、圆角这些数值 | [DESIGN.md](design/DESIGN.md) |
 | 每个版本改了什么 | [更新日志](../CHANGELOG.md) |
