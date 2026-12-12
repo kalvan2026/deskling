@@ -1,0 +1,21 @@
+{
+  "_说明": "小锦旗：拿在爪里的一面小旗子。旗杆底端落在爪上，旗面朝上飘。小狐狸是模板捏的，落点也量了一份。图元的坐标都相对落点（右、下为正）。",
+  "id": "contest_flag",
+  "slot": "hand",
+  "follow": "body",
+  "z": 8,
+  "zh": "小锦旗",
+  "en": "Pennant",
+  "icon": "🚩",
+  "pieces": [
+    {"kind": "line", "points": [[0, -13], [0, 9]], "stroke": "brown", "width": 2.0},
+    {"kind": "poly", "points": [[1, -13], [14, -13], [14, -3], [7.5, -8], [1, -3]], "fill": "red", "stroke": "red_dark", "width": 1.0},
+    {"kind": "ellipse", "at": [0, -13], "r": [1.3, 1.3], "fill": "gold", "stroke": "gold_dark", "width": 0.8}
+  ],
+  "characters": {
+    "cat": {"anchor": [64, 78]},
+    "duck": {"anchor": [68, 62]},
+    "penguin": {"anchor": [69, 82]},
+    "fox": {"anchor": [84, 88]}
+  }
+}

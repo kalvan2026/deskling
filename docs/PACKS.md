@@ -9,7 +9,7 @@
 | 育儿版 | Deskling 项目 | MIT | 台词包 | [`examples/packs/parenting/`](../examples/packs/parenting/) |
 | 团子（Python 示例） | Deskling 项目 | MIT | 源码示例，不是资源包 | [`examples/characters/mochi.py`](../examples/characters/mochi.py) |
 
-维护者看这一行就够：新包进了仓库，在表里加一行，作者和许可照它 `pack.json` 里写的抄，链接指向仓库里的目录。
+维护者看这一行就够：新包进了仓库，在表里加一行，作者和许可照它 `pack.json` 里写的抄，链接指向仓库里的目录。共创大赛的获奖作品也进这个表（见[共创大赛](CONTEST.md)）。
 
 - **小石头**：一颗蹲在屏幕边的小石头，话少，坐得住。两个形态、一套台词、一段叫声、一件配饰。
   它也是[做一只新角色](MAKE_CHARACTER.md)这篇教程用的示例。

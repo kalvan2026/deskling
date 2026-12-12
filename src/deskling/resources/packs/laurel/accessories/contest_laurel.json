@@ -1,0 +1,22 @@
+{
+  "_说明": "月桂花环：戴在头顶。左右两枝、六片叶，顶上一颗小金星。图元的坐标都相对落点（右、下为正）。",
+  "id": "contest_laurel",
+  "slot": "head",
+  "follow": "head",
+  "z": 15,
+  "zh": "月桂花环",
+  "en": "Laurel wreath",
+  "icon": "🌿",
+  "offset": [0, -6],
+  "pieces": [
+    {"kind": "poly", "points": [[-8, 4], [-10, 0], [-8, -4]], "smooth": true, "stroke": "green_dark", "width": 1.6, "fill": "none"},
+    {"kind": "poly", "points": [[8, 4], [10, 0], [8, -4]], "smooth": true, "stroke": "green_dark", "width": 1.6, "fill": "none"},
+    {"kind": "ellipse", "at": [-9.5, 1], "r": [3.2, 1.6], "rotate": -30, "fill": "green", "stroke": "green_dark", "width": 0.9},
+    {"kind": "ellipse", "at": [-8.5, -2.5], "r": [3.0, 1.5], "rotate": -15, "fill": "green", "stroke": "green_dark", "width": 0.9},
+    {"kind": "ellipse", "at": [-6.5, -5.5], "r": [2.8, 1.4], "rotate": 0, "fill": "green", "stroke": "green_dark", "width": 0.9},
+    {"kind": "ellipse", "at": [9.5, 1], "r": [3.2, 1.6], "rotate": 30, "fill": "green", "stroke": "green_dark", "width": 0.9},
+    {"kind": "ellipse", "at": [8.5, -2.5], "r": [3.0, 1.5], "rotate": 15, "fill": "green", "stroke": "green_dark", "width": 0.9},
+    {"kind": "ellipse", "at": [6.5, -5.5], "r": [2.8, 1.4], "rotate": 0, "fill": "green", "stroke": "green_dark", "width": 0.9},
+    {"kind": "poly", "points": [[0, -11.7], [0.76, -9.55], [3.04, -9.49], [1.24, -8.1], [1.88, -5.91], [0, -7.2], [-1.88, -5.91], [-1.24, -8.1], [-3.04, -9.49], [-0.76, -9.55]], "fill": "gold", "stroke": "gold_dark", "width": 0.9}
+  ]
+}

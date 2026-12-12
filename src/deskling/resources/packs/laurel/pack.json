@@ -1,0 +1,11 @@
+{
+  "_说明": "随程序发布的纪念包：共创大赛的纪念配饰。每一届比赛收稿结束，获奖作品的作者会在下一版里收到这三件，包里写明来历；衣柜里谁都能挑——得奖是作者的事，好看是大家的事。",
+  "schema_version": 1,
+  "id": "laurel",
+  "name": "共创大赛纪念",
+  "names": {"en": "Contest keepsakes"},
+  "description": "共创大赛的纪念配饰：月桂花环、金星章、小锦旗。",
+  "emoji": "🏅",
+  "author": "Deskling 项目",
+  "license": "MIT"
+}

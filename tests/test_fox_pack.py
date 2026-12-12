@@ -129,7 +129,8 @@ def test_the_fox_is_shipped_as_a_pack_not_as_code(home):
     assert packs.apply(home, []) == ()
     assert get("fox").id == "fox"
     assert packs.loaded() == ()
-    assert [info.id for info in packs.builtin()] == ["fox"]
+    # 内置包按 id 字典序：狐狸在前，共创大赛的纪念包在后
+    assert [info.id for info in packs.builtin()] == ["fox", "laurel"]
 
     manifest = fox_file("pack.json")
     assert (manifest["id"], manifest["name"], manifest["license"]) == ("fox", "小狐狸", "MIT")
