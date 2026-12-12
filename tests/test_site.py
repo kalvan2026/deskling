@@ -82,7 +82,8 @@ def parsed():
 
 # ---------------------------------------------------------------- 页面齐
 def test_the_site_is_exactly_these_pages():
-    on_disk = {str(p.relative_to(SITE)) for p in SITE.rglob("*.html")}
+    # as_posix()：Windows 的分隔符是反斜杠，清单是正斜杠，先统一再比
+    on_disk = {p.relative_to(SITE).as_posix() for p in SITE.rglob("*.html")}
     assert on_disk == set(PAGES), "多出来或少了页面都要在这里登记，死链检查靠这份清单"
 
 
