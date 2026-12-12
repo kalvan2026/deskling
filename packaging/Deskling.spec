@@ -58,9 +58,55 @@ a = Analysis(
         "tkinter", "unittest", "test", "pydoc", "pydoc_data", "doctest", "pdb",
         "xmlrpc", "pip", "wheel", "numpy", "PIL", "matplotlib", "IPython",
         "jedi", "docutils",
+        # 联网走标准库的 urllib，Qt 的网络模块用不到（hook 会连着
+        # tls、networkinformation 插件一起收，下面一并滤掉）。
+        # QtDBus 不能排：macOS 上 QtGui.framework 硬链接它，滤了打出的包起不来。
+        "PySide6.QtNetwork",
     ],
     noarchive=False,
 )
+
+
+# Qt 的对白翻译只留简中两份：QMessageBox、QFileDialog 这类对话框的按钮文字
+# （「保存」「取消」）从这儿来，滤光了中文界面下会变英文。英文不用留，源串就是英文。
+_QT_KEEP_ZH = ("qtbase_zh_CN.qm", "qt_zh_CN.qm")
+
+
+def _drop(entries, *needles):
+    """从 PyInstaller 的清单里去掉装了也用不上的东西，给包体瘦身。
+
+    桌宠的界面文案自带中英两种，Qt 自己那 96 种语言的对白翻译（translations，
+    6MB 上下）几乎整个用不到；图片只读 png 和图标，冷门格式解码器一并去掉。
+    清单里的路径分隔符跟着系统走（Windows 是反斜杠），先统一成正斜杠再比。
+    """
+    out = []
+    for entry in entries:
+        name = entry[0].replace("\\", "/")
+        if name.endswith(_QT_KEEP_ZH):
+            out.append(entry)  # 简中对白留着，见 _QT_KEEP_ZH
+            continue
+        if any(n in name for n in needles):
+            continue
+        out.append(entry)
+    return out
+
+
+_QT_DROPS = (
+    "PySide6/Qt/translations",
+    "PySide6/Qt/plugins/tls",
+    "PySide6/Qt/plugins/networkinformation",
+    "PySide6/Qt/plugins/generic",
+    "PySide6/Qt/plugins/imageformats/libqwebp",
+    "PySide6/Qt/plugins/imageformats/libqtiff",
+    "PySide6/Qt/plugins/imageformats/libqmacjp2",
+    "PySide6/Qt/plugins/imageformats/libqmacheif",
+    "PySide6/Qt/plugins/imageformats/libqwbmp",
+    "PySide6/Qt/plugins/imageformats/libqtga",
+    # 网络模块排掉之后 framework 有时还会跟着链接进来，再兜一道
+    "QtNetwork.framework", "QtNetwork.abi3.so",
+)
+a.binaries = _drop(a.binaries, *_QT_DROPS)
+a.datas = _drop(a.datas, *_QT_DROPS)
 pyz = PYZ(a.pure)
 
 common = dict(

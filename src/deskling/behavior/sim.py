@@ -252,6 +252,42 @@ class PetSim:
     IDLE_RANGE = (2.0, 5.0)  # 发呆时长(秒)
     NAP_COOLDOWN = 180.0  # 小憩冷却: 睡醒后多久内不再判睡(秒)
 
+    # ---- 走累了停下来，做什么（行为选择器）----
+    # 停步后的行为按这张表从上往下问：轮到哪档、条件点头了，才掷那一档「做不做」的
+    # 骰子；谁都摇头就落到兜底（原地发呆，不掷骰子）。骰子的消费顺序和表序一致，
+    # 也和从前 if/elif 串着的时候一致——轨迹逐拍不变。
+    # 以前加一档就得往 elif 链里塞一段；现在添一行 (轮到它的条件, 概率, 做什么)。
+    #   nap    冷却过了才轮到，概率随心情/剧情动态变
+    #   groove 音乐放着才轮到
+    # 兜底是原地发呆（``_rest_in_place``），不在表里。
+    _PAUSE_BEHAVIORS: Tuple[
+        Tuple[Callable[[PetSim, float], bool], Callable[[PetSim], float], str], ...
+    ] = (
+        (lambda s, now: now - s._last_nap_end > s.NAP_COOLDOWN, lambda s: s._nap_chance, "nap"),
+        (lambda s, now: s._music_on(), lambda s: s.GROOVE_CHANCE, "groove"),
+    )
+
+    def _pick_pause_behavior(self, now: float, bounds: Bounds, rng) -> None:
+        """停步后的行为选择：按 ``_PAUSE_BEHAVIORS`` 的优先级问一遍，第一个肯的算数；
+        表里没人肯就原地发呆。骰子只在轮到的档位上掷（条件和从前一样短路），
+        消费顺序不变，轨迹逐拍一致。"""
+        for ready, chance, name in self._PAUSE_BEHAVIORS:
+            if not ready(self, now):
+                continue
+            if rng.random() < chance(self):
+                self._start_pause_behavior(name, now, bounds)
+                return
+        self._rest_in_place(now)
+
+    def _start_pause_behavior(self, name: str, now: float, bounds: Bounds) -> None:
+        if name == "nap":
+            self._turn_in("nap", now, bounds)
+        elif name == "groove":
+            self.set_state("dance", duration=self.GROOVE_SEC, now=now)
+
+    def _rest_in_place(self, now: float) -> None:
+        self.set_state("idle", now=now)
+
     # ---- 长按摸头（打呼噜）----
     PURR_FADE_SEC = 0.6  # 松手以后慢慢停下来的时间（要求 1 秒内停下）
     PURR_STREAK_WINDOW = 60.0  # 松手后这么久内再按住，算同一次「连着摸」
@@ -3679,18 +3715,9 @@ class PetSim:
                     self.dir = 1
                 elif self.x >= bounds.right - 10:
                     self.dir = -1
-                # 时间随机命中 → 原地发呆或眯一觉, 起来接着走
+                # 时间随机命中 → 问一遍停步行为表：小憩、跟着音乐晃，或原地发呆
                 if rng.random() < self.PAUSE_CHANCE:
-                    if (
-                        now - self._last_nap_end > self.NAP_COOLDOWN
-                        and rng.random() < self._nap_chance
-                    ):
-                        self._turn_in("nap", now, bounds)
-                    elif self._music_on() and rng.random() < self.GROOVE_CHANCE:
-                        # 你在放音乐：不发呆，跟着晃一小段再走
-                        self.set_state("dance", duration=self.GROOVE_SEC, now=now)
-                    else:
-                        self.set_state("idle", now=now)
+                    self._pick_pause_behavior(now, bounds, rng)
                 else:
                     self._step_x(dt, scale)
             self.flip = self.dir < 0

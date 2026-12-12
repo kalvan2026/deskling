@@ -422,6 +422,40 @@ class TestApplyConfig:
         assert "sleep" in seen  # 每次停下都睡：五分钟里一定睡过
 
 
+# ------------------------------------------------- 停步行为按优先级表挑
+class TestPauseBehaviors:
+    """散步停下时按 `_PAUSE_BEHAVIORS` 的表序从上往下问：小憩、跟着音乐晃，
+    谁都摇头兜底原地发呆。表加档时骰子的消费顺序跟着表序走，这里锁着这个语义。"""
+
+    def test_nap_wins_over_groove_when_cooldown_passed(self, clock, recorder):
+        sim = make_sim(clock, recorder)
+        stand(sim, clock)
+        sim._music_on = lambda: True
+        sim._nap_chance = 1.0  # 小憩这一档必中
+        sim._last_nap_end = clock() - sim.NAP_COOLDOWN - 1.0  # 冷却过了
+        sim._pick_pause_behavior(clock(), SCREEN, random.Random(1))
+        assert sim.state == "sleep"  # 先问小憩，轮不到音乐
+
+    def test_groove_gets_its_turn_while_nap_is_cooling(self, clock, recorder):
+        sim = make_sim(clock, recorder)
+        stand(sim, clock)
+        sim._music_on = lambda: True
+        sim.GROOVE_CHANCE = 1.0
+        sim._last_nap_end = clock()  # 刚睡醒：冷却中，小憩这档轮不到
+        sim._pick_pause_behavior(clock(), SCREEN, random.Random(1))
+        assert sim.state == "dance"  # 跳过冷却里的小憩，直接问音乐
+
+    def test_fallback_rests_without_rolling_again(self, clock, recorder):
+        sim = make_sim(clock, recorder)
+        stand(sim, clock)
+        sim._music_on = lambda: True
+        sim._nap_chance = 0.0  # 冷却过了但骰子必拒
+        sim.GROOVE_CHANCE = 0.0  # 音乐放着也必拒
+        sim._last_nap_end = clock() - sim.NAP_COOLDOWN - 1.0
+        sim._pick_pause_behavior(clock(), SCREEN, random.Random(1))
+        assert sim.state == "idle"  # 兜底原地发呆
+
+
 # ---------------------------------------------------------------- AI 的回复不被盖掉
 class TestAnnounce:
     def test_sleeping_on_request_keeps_the_reply_visible(self, clock, recorder):
