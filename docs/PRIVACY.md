@@ -271,9 +271,9 @@
 
 | 系统 | 写在哪 |
 |---|---|
-| macOS | `~/Library/LaunchAgents/io.github.kalvan2026.deskling.autostart.plist` |
+| macOS | `~/Library/LaunchAgents/io.github.cCKalvan.deskling.autostart.plist` |
 | Windows | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 里的 `Deskling` |
-| Linux | `~/.config/autostart/io.github.kalvan2026.deskling.desktop` |
+| Linux | `~/.config/autostart/io.github.cCKalvan.deskling.desktop` |
 
 里面只有「用什么命令启动这个程序」，没有别的。取消勾选就会删掉它。
 程序启动的时候不会去动这个启动项，只有你在设置里改开关的时候才会写或删。

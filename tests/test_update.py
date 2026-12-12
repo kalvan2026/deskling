@@ -50,7 +50,7 @@ def test_version_key_orders_correctly():
 
 
 # ---------------------------------------------------------------- 解析 release
-def release_json(tag="v0.2.0", url="https://github.com/kalvan2026/deskling/releases/tag/v0.2.0"):
+def release_json(tag="v0.2.0", url="https://github.com/CKalvan/deskling/releases/tag/v0.2.0"):
     return {"tag_name": tag, "html_url": url}
 
 
@@ -58,7 +58,7 @@ def test_parse_release_detects_update():
     info = parse_release(release_json("v0.2.0"), current="0.1.0")
     assert info.latest == "0.2.0"  # v 前缀剥掉
     assert info.has_update
-    assert info.url.startswith("https://github.com/kalvan2026/deskling/releases")
+    assert info.url.startswith("https://github.com/CKalvan/deskling/releases")
 
 
 def test_parse_release_up_to_date():

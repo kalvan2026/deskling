@@ -661,7 +661,7 @@ def stamped(home, when):
     write_last_attempt(home / paths.CACHE_DIR / AUTO_CHECK_FILE, when)
 
 
-RELEASE_PAGE = "https://github.com/kalvan2026/deskling/releases/latest"
+RELEASE_PAGE = "https://github.com/CKalvan/deskling/releases/latest"
 
 
 def test_auto_update_waits_two_minutes_then_asks_once_a_day(make_app, fake_update_worker, home):

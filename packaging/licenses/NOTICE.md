@@ -1,6 +1,6 @@
 # 第三方组件许可须知 / Third-Party Notices
 
-Deskling 本身以 MIT 许可发布，版权：Copyright (c) kalvan2026，全文见同目录的 `Deskling-LICENSE.txt`。
+Deskling 本身以 MIT 许可发布，版权：Copyright (c) CKalvan，全文见同目录的 `Deskling-LICENSE.txt`。
 安装包里还带着下面这些第三方组件，它们各自的许可如下。
 
 ## Qt for Python（PySide6 / shiboken6）与 Qt 运行库
@@ -54,5 +54,5 @@ Deskling 本身以 MIT 许可发布，版权：Copyright (c) kalvan2026，全文
 
 ## Deskling
 
-- 源代码：https://github.com/kalvan2026/deskling
+- 源代码：https://github.com/CKalvan/deskling
 - MIT License，可自由使用、修改、分发。

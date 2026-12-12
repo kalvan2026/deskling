@@ -7,8 +7,8 @@
 <p align="center">一只住在屏幕边缘的桌宠（desktop pet），也是会陪你聊天、慢慢长大的桌面灵魂。<br>你只管过你的日子，它负责在旁边待着。</p>
 
 <p align="center">
-  <a href="https://github.com/kalvan2026/deskling/actions/workflows/ci.yml"><img src="https://github.com/kalvan2026/deskling/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/kalvan2026/deskling/releases/latest"><img src="https://img.shields.io/github/v/release/kalvan2026/deskling?label=Release" alt="Release"></a>
+  <a href="https://github.com/CKalvan/deskling/actions/workflows/ci.yml"><img src="https://github.com/CKalvan/deskling/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/CKalvan/deskling/releases/latest"><img src="https://img.shields.io/github/v/release/CKalvan/deskling?label=Release" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-5A463A.svg" alt="License: MIT"></a>
 </p>
 
@@ -22,7 +22,7 @@
 ## 它能给你什么
 
 - **情绪陪伴。** 无聊、疲惫、卡壳的时候，它都在旁边。你摸它，它高兴；你不管它，它睡觉。
-- **持续更新。** 它隔一阵子就多会一点什么：新动作、新台词、新角色。剧情会推进，关系会变化，每次更新见 [Releases](https://github.com/kalvan2026/deskling/releases)。
+- **持续更新。** 它隔一阵子就多会一点什么：新动作、新台词、新角色。剧情会推进，关系会变化，每次更新见 [Releases](https://github.com/CKalvan/deskling/releases)。
 - **轻量存在感。** 它不打扰你工作——你专注时它不说话，深夜它安静，你随时可以从托盘把它藏起来。
 - **开源可扩展。** MIT 许可，免费使用。加一只新角色、写一段剧情都不用写代码；它的性格和命运，欢迎你一起来定义。
 
@@ -84,7 +84,7 @@
   往主目录放一个资源包，能加配色、换叫声，或者用一份 JSON 捏一只新角色。
 
 它的脾气从哪来、什么样的点子会受欢迎，写在[设计理念](docs/design/PRINCIPLES.md)里。
-它隔一阵子就多会一点什么，想知道最近学了什么，去 [Releases](https://github.com/kalvan2026/deskling/releases) 看更新日志。
+它隔一阵子就多会一点什么，想知道最近学了什么，去 [Releases](https://github.com/CKalvan/deskling/releases) 看更新日志。
 
 ## 为什么不做一只「需要照顾」的电子宠物
 
@@ -95,7 +95,7 @@
 
 ## 安装
 
-去 [Releases](https://github.com/kalvan2026/deskling/releases/latest) 下载：
+去 [Releases](https://github.com/CKalvan/deskling/releases/latest) 下载：
 
 | 系统 | 文件 | 怎么装 |
 |---|---|---|
@@ -128,7 +128,7 @@
 需要 Python 3.9 或更新版本。
 
 ```sh
-git clone https://github.com/kalvan2026/deskling.git && cd deskling
+git clone https://github.com/CKalvan/deskling.git && cd deskling
 make dev        # 建虚拟环境，装依赖
 ./run.sh
 ```

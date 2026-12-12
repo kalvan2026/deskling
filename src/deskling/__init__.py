@@ -10,7 +10,7 @@ core 不依赖 Qt；behavior 不需要 QApplication，所以行为逻辑可以�
 
 APP_NAME = "Deskling"
 APP_ID = "deskling"  # 目录名、存档标识
-BUNDLE_ID = "io.github.kalvan2026.deskling"  # macOS / Windows 应用唯一标识
+BUNDLE_ID = "io.github.cCKalvan.deskling"  # macOS / Windows 应用唯一标识
 VERSION = "0.6.0.dev0"
 USER_AGENT = "deskling/" + VERSION
 

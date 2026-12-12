@@ -565,8 +565,8 @@
   `~/Library/Application Support/deskling/`、Windows 的
   `%APPDATA%\deskling`，存档记住领养时间；同一个主目录只允许运行一只。
 
-[0.1.0]: https://github.com/kalvan2026/deskling/releases/tag/v0.1.0
-[0.2.0]: https://github.com/kalvan2026/deskling/compare/v0.1.0...v0.2.0
-[0.3.0]: https://github.com/kalvan2026/deskling/compare/v0.2.0...v0.3.0
-[0.4.0]: https://github.com/kalvan2026/deskling/compare/v0.3.0...v0.4.0
-[0.5.0]: https://github.com/kalvan2026/deskling/compare/v0.4.0...v0.5.0
+[0.1.0]: https://github.com/CKalvan/deskling/releases/tag/v0.1.0
+[0.2.0]: https://github.com/CKalvan/deskling/compare/v0.1.0...v0.2.0
+[0.3.0]: https://github.com/CKalvan/deskling/compare/v0.2.0...v0.3.0
+[0.4.0]: https://github.com/CKalvan/deskling/compare/v0.3.0...v0.4.0
+[0.5.0]: https://github.com/CKalvan/deskling/compare/v0.4.0...v0.5.0

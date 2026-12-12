@@ -35,7 +35,7 @@ CHANGELOG = """\
 - 两只角色：橘猫和小黄鸭妹妹。见 [扩展说明](docs/EXTENSION.md)。
 - 外部链接 [Keep a Changelog](https://keepachangelog.com) 保持原样。
 
-[0.1.0]: https://github.com/kalvan2026/deskling/releases/tag/v0.1.0
+[0.1.0]: https://github.com/CKalvan/deskling/releases/tag/v0.1.0
 """
 
 
@@ -60,8 +60,8 @@ def test_extract_missing_version_returns_none():
 
 def test_relative_links_get_pinned_to_the_tag():
     notes = release_notes.extract(CHANGELOG, "0.1.0")
-    fixed = release_notes.absolutize_links(notes, "v0.1.0", "kalvan2026/deskling")
-    assert "https://github.com/kalvan2026/deskling/blob/v0.1.0/docs/EXTENSION.md" in fixed
+    fixed = release_notes.absolutize_links(notes, "v0.1.0", "CKalvan/deskling")
+    assert "https://github.com/CKalvan/deskling/blob/v0.1.0/docs/EXTENSION.md" in fixed
     # 外部链接和锚点不动
     assert "](https://keepachangelog.com)" in fixed
 
@@ -74,16 +74,16 @@ def test_without_repo_links_stay_relative():
 @pytest.mark.parametrize(
     "url",
     [
-        "https://github.com/kalvan2026/deskling",
-        "https://github.com/kalvan2026/deskling.git",
-        "https://github.com/kalvan2026/deskling/",
-        "https://x-access-token:placeholder@github.com/kalvan2026/deskling",
-        "git@github.com:kalvan2026/deskling.git",
-        "ssh://git@github.com/kalvan2026/deskling.git",
+        "https://github.com/CKalvan/deskling",
+        "https://github.com/CKalvan/deskling.git",
+        "https://github.com/CKalvan/deskling/",
+        "https://x-access-token:placeholder@github.com/CKalvan/deskling",
+        "git@github.com:CKalvan/deskling.git",
+        "ssh://git@github.com/CKalvan/deskling.git",
     ],
 )
 def test_github_origins_in_every_spelling(url):
-    assert release_notes.repo_slug(url) == "kalvan2026/deskling"
+    assert release_notes.repo_slug(url) == "CKalvan/deskling"
 
 
 @pytest.mark.parametrize(

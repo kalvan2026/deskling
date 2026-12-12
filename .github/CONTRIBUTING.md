@@ -19,7 +19,7 @@
 需要 Python 3.9 或更新版本。
 
 ```sh
-git clone https://github.com/kalvan2026/deskling.git
+git clone https://github.com/CKalvan/deskling.git
 cd deskling
 make dev        # 建 .venv，装依赖
 ./run.sh        # 启动

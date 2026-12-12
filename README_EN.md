@@ -14,7 +14,7 @@
 ## What it gives you
 
 - **Company, on demand.** For the boring, the tiring, and the stuck moments — it is there. Pet it and it is happy; ignore it and it naps.
-- **Keeps growing.** New tricks, new lines, and new faces every so often. The story moves forward with each [release](https://github.com/kalvan2026/deskling/releases).
+- **Keeps growing.** New tricks, new lines, and new faces every so often. The story moves forward with each [release](https://github.com/CKalvan/deskling/releases).
 - **A light presence.** It stays quiet while you work, stays silent late at night, and hides from the tray whenever you say so.
 - **Open and extensible.** MIT-licensed and free. A new pet or a new story takes no code; its personality and its fate are yours to shape, too.
 
@@ -110,7 +110,7 @@ What it can do today:
 
 Where its temperament comes from, and what kind of ideas are welcome here, is in the
 [design principles](docs/design/PRINCIPLES.md) (in Chinese). It learns something new every so often;
-the [releases page](https://github.com/kalvan2026/deskling/releases) has the changelog.
+the [releases page](https://github.com/CKalvan/deskling/releases) has the changelog.
 
 ## Why not a pet that needs looking after
 
@@ -122,7 +122,7 @@ when you feel like it. If you ignore it, the best and the worst outcome are the 
 
 ## Install
 
-Download from [Releases](https://github.com/kalvan2026/deskling/releases/latest):
+Download from [Releases](https://github.com/CKalvan/deskling/releases/latest):
 
 | System | File | How |
 |---|---|---|
@@ -144,7 +144,7 @@ If something goes wrong, please [file an issue](.github/ISSUE_TEMPLATE/bug_repor
 Needs Python 3.9 or newer.
 
 ```sh
-git clone https://github.com/kalvan2026/deskling.git && cd deskling
+git clone https://github.com/CKalvan/deskling.git && cd deskling
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 ./run.sh

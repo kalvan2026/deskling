@@ -25,7 +25,7 @@ from deskling.core import i18n
 
 log = logging.getLogger(__name__)
 
-RELEASES_URL = "https://api.github.com/repos/kalvan2026/deskling/releases/latest"
+RELEASES_URL = "https://api.github.com/repos/CKalvan/deskling/releases/latest"
 TIMEOUT_SEC = 8.0
 AUTO_CHECK_INTERVAL_SEC = (
     24 * 3600.0

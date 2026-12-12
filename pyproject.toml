@@ -8,7 +8,7 @@ description = "养在屏幕边缘的桌宠伴侣：会陪你加班、会记事�
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
-authors = [{ name = "kalvan" }]
+authors = [{ name = "CKalvan" }]
 keywords = ["deskling", "companion", "pyside6", "qt", "llm"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -39,10 +39,10 @@ dev = [
 deskling = "deskling.app:main"
 
 [project.urls]
-Homepage = "https://github.com/kalvan2026/deskling"
-Repository = "https://github.com/kalvan2026/deskling"
-Issues = "https://github.com/kalvan2026/deskling/issues"
-Changelog = "https://github.com/kalvan2026/deskling/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/CKalvan/deskling"
+Repository = "https://github.com/CKalvan/deskling"
+Issues = "https://github.com/CKalvan/deskling/issues"
+Changelog = "https://github.com/CKalvan/deskling/blob/main/CHANGELOG.md"
 
 # ---------------------------------------------------------------- 打包
 [tool.setuptools.dynamic]

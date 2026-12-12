@@ -6,7 +6,7 @@
 
 ## 给使用者的：怎么装
 
-去 [Releases](https://github.com/kalvan2026/deskling/releases) 下载对应系统的文件：
+去 [Releases](https://github.com/CKalvan/deskling/releases) 下载对应系统的文件：
 
 | 系统 | 下载哪个 | 说明 |
 |---|---|---|
@@ -174,7 +174,7 @@ Team 或 Enterprise 计划的组织才用得上；用不了的话，就找一台
    比如 `0.1.0.dev0` 改成 `0.1.0`。版本号只有这一个来源。
 3. **写更新日志。** 在 `CHANGELOG.md` 里把顶上 `## [Unreleased]` 改成 `## [0.N.0]`（不带日期），
    文末再给这一版补一行链接
-   （`[0.N.0]: https://github.com/kalvan2026/deskling/compare/v上一个版本...v0.N.0`），
+   （`[0.N.0]: https://github.com/CKalvan/deskling/compare/v上一个版本...v0.N.0`），
    两个版本之间改了什么一点就开。
 4. **发布前检查。**
    ```sh
