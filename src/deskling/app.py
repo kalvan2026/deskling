@@ -380,6 +380,7 @@ class PetApp:
             foods=food_book(home),  # 平时能喂它的那几样（foods.json）
             outfit=state.outfit,  # 你在衣柜里给它挑的那一身
             wardrobe=state.wardrobe,  # 到过手的配饰，相处记录清掉以后也还在
+            achievements=state.achievements,  # 到了手的小徽章，接着上次来
         )
         self.sim.adopted_at = state.adopted_at
         # 叫它过来的时候看一眼鼠标在哪：只在你喊它的那一刻读一次，不记录轨迹
@@ -490,6 +491,7 @@ class PetApp:
         self._note_card: Optional[object] = None  # 心意卡的小窗
         self._wardrobe: Optional[object] = None  # 衣柜的小窗（给它打扮）
         self._album: Optional[object] = None  # 回忆相册的小窗
+        self._achievements_page: Optional[object] = None  # 成就页的小窗
         self._palette: Optional[object] = None  # 命令面板的小窗（用到了才建）
         self._adoption: Optional[object] = None  # 领养的小窗（只在没有存档的第一次出现）
         self._rename: Optional[object] = None  # 改名的小窗
@@ -892,6 +894,23 @@ class PetApp:
         if dialog is not None:
             dialog.set_entries(self._album_entries())
 
+    # ------------------------------------------------------------ 成就页
+    def show_achievements(self) -> None:
+        """成就页（非模态）：到了手的小徽章按到手先后摆一摆。
+        没到手的不出现——不提示进度，得了才知道。"""
+        from deskling.ui.achievements import AchievementsDialog
+
+        earned = sorted(self.sim.achievements.got.items(), key=lambda kv: (kv[1], kv[0]))
+        dialog = self._achievements_page
+        if dialog is None:
+            dialog = AchievementsDialog(self._pet_name())
+            self._achievements_page = dialog
+            dialog.finished.connect(self._forget_window("_achievements_page"))
+        dialog.set_items(earned)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
     # ------------------------------------------------------------ 领养、改名
     def show_adoption(self) -> None:
         """头一回见面时开领养的小窗（非模态）：挑一只、起个名、点一下它刚来时的性子。
@@ -1042,6 +1061,7 @@ class PetApp:
                 self._note_card,
                 self._wardrobe,
                 self._album,
+                self._achievements_page,
                 self._adoption,
                 self._rename,
             )
@@ -1134,6 +1154,7 @@ class PetApp:
         self.state.collection = self.sim.collection.to_dict()  # 叼回来的小东西
         self.state.outfit = self.sim.outfit  # 你给它挑的那一身
         self.state.wardrobe = self.sim.wardrobe.to_dict()  # 到过手、此刻算不出来的那几件
+        self.state.achievements = self.sim.achievements.to_dict()  # 到了手的小徽章
         story = self.sim.story
         if story is not None:
             # 进度清空过（你在隐私中心里删了它）就写回空的，存档里不再留着上一回那一份
@@ -1170,6 +1191,7 @@ class PetApp:
             pocket_items=self.pocket_items,
             open_wardrobe=self.show_wardrobe,
             show_album=self.show_album,
+            show_achievements=self.show_achievements,
             home_menu=self._home_menu,
             rename_pet=self.show_rename,
         )

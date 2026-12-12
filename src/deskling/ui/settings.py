@@ -2240,6 +2240,8 @@ class SettingsDialog(QDialog):
         # 陪伴与节日：节日彩蛋一个开关全关；相伴情况只是一行小字，不做进度条
         self.festivals = _Switch(config.behavior.festivals_enabled)
         self.festivals.toggled.connect(lambda _on: self._queue_save())
+        self.achievements = _Switch(config.behavior.achievements_enabled)
+        self.achievements.toggled.connect(lambda _on: self._queue_save())
         self.weekly_report = _Switch(behavior.weekly_report)
         self.weekly_report.toggled.connect(lambda _on: self._queue_save())
         companion_ctl = self._companion_ctl()
@@ -2251,6 +2253,12 @@ class SettingsDialog(QDialog):
                 self.festivals,
                 hint_key="settings_festivals_desc",
                 keys=(("behavior", "festivals_enabled"),),
+            ),
+            self._row(
+                "settings_achievements",
+                self.achievements,
+                hint_key="settings_achievements_desc",
+                keys=(("behavior", "achievements_enabled"),),
             ),
             self._row_block(
                 "set_weekly_report",
@@ -3444,6 +3452,7 @@ class SettingsDialog(QDialog):
             nap_chance=self.nap_chance.value() / 100.0,
             random_call_interval=float(self.call_interval.value()),
             festivals_enabled=self.festivals.isChecked(),
+            achievements_enabled=self.achievements.isChecked(),
             hourly_line_budget=self.hourly_budget.value(),
             line_dedup_enabled=self.line_dedup.isChecked(),
             quiet_hours_start=self._quiet_value(self.quiet_start, quiet_on),

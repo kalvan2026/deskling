@@ -74,6 +74,7 @@ KNOWN_KEYS = {
         "bedtime_weekend",
         "memory_enabled",
         "weekly_report",
+        "achievements_enabled",
     },
     "sleep": {"auto_min", "auto_max", "idle_sleep_sec"},
     "health": {"sitting", "water", "eyes"},
@@ -199,6 +200,7 @@ class BehaviorConfig:
     nap_chance: float = 0.2  # 发呆结束后睡着的概率（0~1）
     random_call_interval: float = 150.0  # 随机自言自语叫声的最小间隔（秒）
     festivals_enabled: bool = True  # 节日模式总开关（配饰、氛围、节日剧情、节日互动）
+    achievements_enabled: bool = True  # 小徽章总开关（关了不再判定、不再冒泡，已得的还在）
     # ---- 回应策略：什么时候该说、什么时候闭嘴 ----
     hourly_line_budget: int = 2  # 每小时最多主动冒泡几次；0 = 不限
     line_dedup_enabled: bool = True  # 同一句话一天只说一次
@@ -374,6 +376,7 @@ def settings_values(cfg: AppConfig) -> dict:
             "nap_chance": cfg.behavior.nap_chance,
             "random_call_interval": cfg.behavior.random_call_interval,
             "festivals_enabled": cfg.behavior.festivals_enabled,
+            "achievements_enabled": cfg.behavior.achievements_enabled,
             "hourly_line_budget": cfg.behavior.hourly_line_budget,
             "line_dedup_enabled": cfg.behavior.line_dedup_enabled,
             "quiet_hours_start": cfg.behavior.quiet_hours_start,
@@ -507,6 +510,7 @@ def _behavior_config(raw: Mapping) -> BehaviorConfig:
         nap_chance=nap,
         random_call_interval=interval,
         festivals_enabled=_bool(sec.get("festivals_enabled"), True),
+        achievements_enabled=_bool(sec.get("achievements_enabled"), True),
         hourly_line_budget=_int(sec.get("hourly_line_budget"), 2, 0, 20),
         line_dedup_enabled=_bool(sec.get("line_dedup_enabled"), True),
         quiet_hours_start=_hhmm(sec.get("quiet_hours_start"), ""),

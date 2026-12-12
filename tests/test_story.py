@@ -813,7 +813,10 @@ class TestGapDays:
         )
 
     def test_on_the_pet_you_see_one_part_a_day(self):
-        sim, player, stage, clk = _pet(_trilogy())
+        # 小徽章不在这一条管：两段之间它闲下来说的那句别混进断言
+        sim, player, stage, clk = _pet(
+            _trilogy(), cfg={"behavior": {"achievements_enabled": False}}
+        )
         first, second, third = player.stories[0].beats
         assert sim.story_due("rest", clk()) is first, "第一天只看到第一段"
         sim.start_scene(first, clk())

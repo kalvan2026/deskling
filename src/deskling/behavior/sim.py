@@ -33,8 +33,12 @@ from __future__ import annotations
 import logging
 import random
 import time
+from datetime import date
 from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, Tuple, Union
 
+from deskling.behavior.achievements import BY_ID as ACHIEVEMENT_BY_ID
+from deskling.behavior.achievements import Got as AchievementGot
+from deskling.behavior.achievements import due as achievements_due
 from deskling.behavior.bond import BondTracker, pace_days
 from deskling.behavior.collection import Collection
 from deskling.behavior.festivals import Fool, Riddle, garbled
@@ -303,6 +307,7 @@ class PetSim:
     STAGE_LINE_CHANCE = 0.25  # 眼熟之后，随口说的话里这么多是「到了这个阶段才会说的」
     REPORT_PROBE_SEC = 60.0  # 每周的小报：隔这么久看一次这周出没出
     PERSONALITY_TICK_SEC = 60.0  # 多久看一次「性格今天结算了没有」
+    ACHIEVEMENT_TICK_SEC = 30.0  # 多久看一眼有没有新的小徽章（到手的话一次说一条）
     FETCH_PROBE_SEC = 12.0  # 它发着呆的时候，隔这么久看一次「要不要叼个东西回来」
     FETCH_CHANCE = 0.05  # 每次看的时候有这么大的概率（活泼的它更大）
     FETCH_FIRST_BOOST = 3.0  # 头一件来得早一些：让你早点知道它会叼东西
@@ -361,6 +366,7 @@ class PetSim:
         foods: Optional[object] = None,
         outfit: Optional[Mapping[str, str]] = None,
         wardrobe: Optional[object] = None,
+        achievements: Optional[object] = None,
     ) -> None:
         cfg = config or AppConfig()
         self._rng = rng
@@ -412,6 +418,9 @@ class PetSim:
         self.stats: CompanionStats = _restore(CompanionStats, stats)
         self._bond_level = self.bond.level
         self.story: Optional[StoryPlayer] = story
+        self.achievements: AchievementGot = _restore(AchievementGot, achievements)
+        self._achievement_queue: List[Tuple[str, str]] = []  # 到手了、还没来得及说的徽章
+        self._achievement_probe = self._last  # 上一回看成就是什么时候
         self.adopted_at: Optional[str] = None  # 领养时间（存档里的字符串），剧情按它算日子
         self.progress_dirty = False  # 羁绊 / 心情 / 统计 / 剧情进度变了，该存盘了
         self.reduced_motion = bool(reduced_motion)
@@ -481,6 +490,7 @@ class PetSim:
         self._flag_guard = cfg.behavior.flag_guard
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
+        self._achievements_enabled = bool(getattr(cfg.behavior, "achievements_enabled", True))
         self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
         self.pomodoro = PomodoroTimer(cfg.pomodoro.work_min, cfg.pomodoro.break_min)
         self.memory: MemoryStore = (
@@ -706,6 +716,7 @@ class PetSim:
             self._overlay = None  # 守旗的开关关了：旗当下收了，接着看书
         self._return_ritual = cfg.behavior.return_ritual
         self._memory_enabled = cfg.behavior.memory_enabled
+        self._achievements_enabled = bool(getattr(cfg.behavior, "achievements_enabled", True))
         self._weekly_report = bool(getattr(cfg.behavior, "weekly_report", True))
         self._health_sitting = cfg.health.sitting
         self._health_water = cfg.health.water
@@ -1214,6 +1225,7 @@ class PetSim:
         self._fetch_tick(now, idle_now)
         self._report_tick(now, idle_now)
         self._personality_tick(now)
+        self._achievement_tick(now)
 
     def _personality_tick(self, now: float) -> None:
         """隔一会儿看一眼性格要不要结算：一天一次，跨过零点以后的第一回。"""
@@ -1223,6 +1235,51 @@ class PetSim:
         self.personality.pace = pace_days(self.bond.points)  # 处得越久，脾气越站得住
         if self.personality.settle(self.stats, now):
             self._touch_progress()
+
+    def _achievement_tick(self, now: float) -> None:
+        """隔一会儿看一眼有没有新的小徽章。判定用已经记下的数据；到手的先记下
+        （记号落进存档，重启不会重复给），那句「得了个小徽章」等它闲下来说——
+        和升级那句一样不丢，专注里、免打扰时段先攒着。一次说一个，攒了几条
+        就隔一会儿说一条，不像报菜名。"""
+        if now - self._achievement_probe < self.ACHIEVEMENT_TICK_SEC:
+            return
+        self._achievement_probe = now
+        if self._achievements_enabled and not self._achievement_queue:
+            try:
+                due = achievements_due(
+                    self.achievements,
+                    stats=self.stats,
+                    bond_level=self.bond.level.level,
+                    trinkets=self.collection.count,
+                    memories=(item.to_dict() for item in self.memory.items),
+                    festival_state=self.festivals,
+                    story_progress=self.story.progress() if self.story is not None else {},
+                    adopted_at=self.adopted_at,
+                    today=date.fromisoformat(day_key(now)),
+                )
+            except Exception:  # 成就是锦上添花，判定出了任何问题都不能影响主循环
+                log.warning("成就判定失败，已忽略", exc_info=True)
+                due = ()
+            for aid, day in due:
+                if self.achievements.add(aid, day):
+                    self._achievement_queue.append(aid)
+                    self._touch_progress()
+        # 冒泡：正忙着就等下一拍。说什么在 i18n 词条里（ach_bubble 带徽章名字）
+        while self._achievement_queue:
+            aid = self._achievement_queue[0]
+            badge = ACHIEVEMENT_BY_ID.get(aid)
+            if badge is None:
+                self._achievement_queue.pop(0)
+                continue
+            if self._in_scene or self._riddle is not None or self._exiting:
+                return
+            if self.state not in ("idle", "walk"):
+                return
+            if not self.policy.allows(KIND_EVENT, now).allow:
+                return
+            self._achievement_queue.pop(0)
+            self._say(i18n.tr("ach_bubble", name=badge.name(self._lang)), KIND_EVENT, now)
+            return  # 一拍说一条：隔一个判定周期再坐下一条
 
     def _followup_tick(self, now: float) -> None:
         """等一句话说完再补上的那几句（年货、红包、「你不在的时候」）：到点了就说，

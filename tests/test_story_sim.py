@@ -14,7 +14,10 @@ from deskling.core.config import config_from_dict
 from deskling.core.events import EventBus
 
 BOUNDS = Bounds(0, 1919, 1079)
-NO_NAPS = {"behavior": {"nap_chance": 0.0}, "sleep": {"idle_sleep_sec": 0}}  # 不打盹、不自己睡
+NO_NAPS = {
+    "behavior": {"nap_chance": 0.0, "achievements_enabled": False},  # 小徽章不在这些测试管
+    "sleep": {"idle_sleep_sec": 0},
+}  # 不打盹、不自己睡
 CHAPTER = tuple(story for story in load_stories(lang="zh") if story.id == "ch3")
 FAMILIAR = 600  # 羁绊到「眼熟」要的点数
 

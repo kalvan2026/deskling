@@ -1127,6 +1127,28 @@ def test_the_album_aggregates_the_save_and_a_removal_sticks(make_app, home):
     fresh.close()
 
 
+def test_the_achievements_page_shows_what_the_save_says(make_app, home):
+    """小徽章页只摆存档里已得的（不提示进度）；记号落在存档的 achievements 段。"""
+    pet, clk = make_app()
+    pet.window.show()
+    tick(pet, clk)
+
+    assert pet._menu_hooks()["show_achievements"] == pet.show_achievements, (
+        "右键菜单那一项通到成就页"
+    )
+    pet.sim.achievements.add("night_owl", "2026-01-05")
+    pet.show_achievements()
+    page = pet._achievements_page
+    assert page is not None and page.isVisible()
+    assert page.windowModality() == Qt.WindowModality.NonModal
+    assert "夜猫子同伴" in page.badges()[0].text()
+
+    pet._persist()
+    assert saved_state(home)["achievements"]["got"]["night_owl"] == "2026-01-05"
+    page.close()
+    assert pet._achievements_page is None
+
+
 def test_on_a_festival_day_the_festival_wins_the_spot_and_your_pick_comes_back_after(
     make_app, home
 ):

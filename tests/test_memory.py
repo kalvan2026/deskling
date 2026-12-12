@@ -300,7 +300,8 @@ class TestMemoryOnThePet:
         saved = MemoryStore()
         saved.extract_and_add("我叫小林，明天要交周报", NOON - 11 * DAY)
         clock = Clock(NOON)
-        sim, recorder = make_sim(clock, cfg={"behavior": {"memory_enabled": False}}, memory=saved)
+        cfg = {"behavior": {"memory_enabled": False, "achievements_enabled": False}}
+        sim, recorder = make_sim(clock, cfg=cfg, memory=saved)
         assert sim.remember("我喜欢喝乌龙茶", clock()) == [], "关着就不提取"
         assert [item.kind for item in sim.memory.items] == ["name", "todo"], "已有的记忆原样留着"
         assert sim.owner_name == "" and sim.memory_prompt() == "", "提示词里不带记忆"

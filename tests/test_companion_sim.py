@@ -516,7 +516,11 @@ class TestReturnRitual:
 class TestNightSchedule:
     def test_it_goes_to_sleep_at_two_and_wakes_silently_at_seven(self):
         clock = Clock(at(2027, 1, 13, 2, 5))
-        sim, stage = make_sim(clock, cfg=NO_RANDOM_CALLS)
+        cfg = {
+            **NO_RANDOM_CALLS,
+            "behavior": {"random_call_interval": 86400, "achievements_enabled": False},
+        }
+        sim, stage = make_sim(clock, cfg=cfg)  # 小徽章不在这一条管：夜里攒的话醒来也说，别混进断言
         drive(sim, clock, SCREEN, 10, step=1.0)
         assert sim.state == "sleep" and sim.sleep_kind == "night", "凌晨两点多：自己先睡"
         drive(sim, clock, SCREEN, 4 * 3600 + 50 * 60, step=2.0)  # 到 06:55
