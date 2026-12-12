@@ -1149,6 +1149,43 @@ def test_the_achievements_page_shows_what_the_save_says(make_app, home):
     assert pet._achievements_page is None
 
 
+# ---------------------------------------------------------------- 备份与迁移
+def test_backup_and_queue_import_through_the_app(make_app, tmp_path):
+    """设置里那两个按钮背后的路：备份写成带密码的文件；导入解开排进队，现在的留底。"""
+    pet, clk = make_app()
+    pet.window.show()
+    tick(pet, clk)
+    path = tmp_path / "带走.desklingbak"
+    assert pet.backup_to_file(str(path), "pw") is None
+    assert path.is_file()
+
+    before = json.loads((pet.home / paths.STATE_FILE).read_text(encoding="utf-8"))
+    assert pet.import_from_file(str(path), "pw") is None
+    assert (pet.home / "pet.import.json").is_file(), "排进队：下次启动吃掉"
+    kept = pet.home / "backups" / "before-import.json"
+    assert kept.is_file(), "现在的存档先留了一份"
+    assert json.loads(kept.read_text(encoding="utf-8")) == before
+    assert pet.import_from_file(str(path), "错的密码") == "import_failed_wrong_pw"
+    assert pet.import_from_file(str(tmp_path / "没有.desklingbak"), "pw") == "import_failed_io"
+
+
+def test_a_queued_import_takes_effect_on_next_launch(make_app, home):
+    """上次退出前排下的导入（pet.import.json），这次启动读到的就是它。"""
+    incoming = {
+        "schema_version": 2,
+        "adopted_at": "2026-01-01T09:00:00",
+        "pet": {"character": "duck", "name": "新来的"},
+        "sound": {"muted": False},
+    }
+    (home / "pet.import.json").write_text(
+        json.dumps(incoming, ensure_ascii=False), encoding="utf-8"
+    )
+    pet, clk = make_app()
+    assert pet.state.name == "新来的" and pet.state.character == "duck"
+    assert not (home / "pet.import.json").exists(), "吃掉就删掉"
+    assert pet.state.app_version, "启动记下自己的版本"
+
+
 def test_on_a_festival_day_the_festival_wins_the_spot_and_your_pick_comes_back_after(
     make_app, home
 ):

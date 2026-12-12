@@ -70,7 +70,9 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QGraphicsOpacityEffect,
     QGridLayout,
@@ -189,6 +191,7 @@ CHANGED_ELSEWHERE: Tuple[Tuple[SettingKey, str, str], ...] = tuple(
 )
 
 EXPORT_FILE_NAME = "deskling-config.json"  # 导出配置时默认的文件名
+BACKUP_FILE_NAME = "deskling.desklingbak"  # 备份时默认的文件名（扩展名见 state/backup.py）
 # 导入结果里最多列几个键，再多的只报个数
 IMPORT_LISTED = 8
 # 资源包的启用清单：包列表里每个开关管的都是这一项
@@ -797,6 +800,66 @@ class _TraitBar(QWidget):
         p.end()
 
 
+class _PasswordDialog(QDialog):
+    """备份密码的小窗：设密码时输两遍对上才算，输密码时只输一遍。空密码不放行。"""
+
+    def __init__(self, parent, *, twice: bool, title_key: str) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(i18n.tr(title_key))
+        self.setMinimumWidth(340)
+        self._twice = twice
+
+        self._first = QLineEdit()
+        self._first.setEchoMode(QLineEdit.EchoMode.Password)
+        self._again = QLineEdit()
+        self._again.setEchoMode(QLineEdit.EchoMode.Password)
+        note = QLabel(i18n.tr("backup_pw_note"))
+        set_scaled_style(note, NOTE_CSS)
+        self._mismatch = QLabel(i18n.tr("backup_pw_mismatch"))
+        set_scaled_style(self._mismatch, NOTE_ERROR_CSS)
+        self._mismatch.hide()
+
+        form = QFormLayout()
+        form.addRow(i18n.tr("backup_pw"), self._first)
+        if twice:
+            form.addRow(i18n.tr("backup_pw_again"), self._again)
+        body = QVBoxLayout(self)
+        body.setSpacing(10)
+        body.addLayout(form)
+        body.addWidget(note)
+        body.addWidget(self._mismatch)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+        body.addWidget(buttons)
+        self._first.setFocus()
+
+    def _accept(self) -> None:
+        if not self._first.text():
+            self.reject()  # 什么都没输就当取消了
+            return
+        if self._twice and self._first.text() != self._again.text():
+            self._mismatch.show()
+            self._again.setFocus()
+            return
+        self.accept()
+
+    def password(self) -> str:
+        return self._first.text()
+
+    @classmethod
+    def ask(cls, parent, *, twice: bool) -> str:
+        """开窗问一句。关掉或什么都没输就给空串（调用方当取消）。"""
+        dialog = cls(
+            parent,
+            twice=twice,
+            title_key="backup_pw_title" if twice else "import_pw_title",
+        )
+        return dialog.password() if dialog.exec() else ""
+
+
 class SettingsDialog(QDialog):
     def __init__(
         self,
@@ -822,6 +885,8 @@ class SettingsDialog(QDialog):
         hotkey_failures: Optional[HotkeyFailures] = None,
         integrations: Optional[IntegrationSource] = None,
         preview_voice: Optional[Callable[[], None]] = None,
+        backup_to: Optional[Callable[[str, str], Optional[str]]] = None,
+        restore_from: Optional[Callable[[str, str], Optional[str]]] = None,
         parent=None,
     ) -> None:
         """
@@ -841,6 +906,9 @@ class SettingsDialog(QDialog):
         给上一次登记没登记上的 {动作 id: 原因码}（come / pat / chat）。
         ``integrations`` 是集成宿主：集成页照它的名单列出每一条，写上此刻的状态；
         不传，那一页就只有一句说明。
+        ``backup_to(path, password)`` 备份到文件，``restore_from(path, password)``
+        从备份导入。都返回 None 表示办成了，返回字符串是失败原因（界面词条的键）。
+        不传，「高级」页就不出「备份与迁移」那一节。
 
         这些回调窗口都会调；出错只记日志、在界面上照实说一句，不让窗口挂掉。
         """
@@ -869,6 +937,8 @@ class SettingsDialog(QDialog):
         self._hotkeys_supported = self._ask_hotkeys_supported(hotkeys_supported)
         self._hotkey_failures: Dict[str, str] = self._read_hotkey_failures(hotkey_failures)
         self._integrations = integrations
+        self._backup_to = backup_to
+        self._restore_from = restore_from
         self._personality: Optional[Personality] = None  # None = 读不出来
         self._chat_count: Optional[int] = None  # None = 读不出来
         # 文案登记表，每项是 (设文字的回调, 词条 key, 占位参数, 这句话属于哪个控件)。
@@ -2881,6 +2951,22 @@ class SettingsDialog(QDialog):
 
         self._sect(box, "sect_config_file", first=True)
         self._rows(box, self._row_block("set_transfer", transfer, "set_transfer_hint"))
+        if self._backup_to is not None and self._restore_from is not None:
+            # 备份与迁移：存档加配置装进一份带密码的文件，换电脑、重装系统时带走
+            self.backup_btn = QPushButton()
+            self.backup_btn.clicked.connect(self._backup_now)
+            self._put(self.backup_btn.setText, "backup_btn")
+            self.restore_btn = QPushButton()
+            self.restore_btn.clicked.connect(self._import_backup)
+            self._put(self.restore_btn.setText, "import_backup_btn")
+            pair = QWidget()
+            pair_row = QHBoxLayout(pair)
+            pair_row.setContentsMargins(0, 0, 0, 0)
+            pair_row.setSpacing(8)
+            pair_row.addWidget(self.backup_btn)
+            pair_row.addWidget(self.restore_btn)
+            self._sect(box, "sect_backup")
+            self._rows(box, self._row_block("set_backup", pair, "set_backup_hint"))
         self._sect(box, "sect_ai_advanced")
         self._rows(
             box,
@@ -2997,6 +3083,66 @@ class SettingsDialog(QDialog):
         return label
 
     # ------------------------------------------------------------ 配置带得走：导出、导入
+    def _backup_now(self) -> None:
+        """「备份到文件…」：选个位置、设一个密码，存档加配置一起装进一份带密码的文件。
+        备份里不带 AI 的 Key。"""
+        if not self._flush_save():
+            return  # 界面上刚改的先落盘，备份带走的是此刻的样子
+        path = self._ask_backup_path()
+        if path is None:
+            return
+        password = _PasswordDialog.ask(self, twice=True)
+        if not password:
+            return
+        reason = self._backup_to(str(path), password)
+        if reason is None:
+            self._flash_saved(i18n.tr("backup_done", name=path.name))
+        else:
+            self._fail_status(i18n.tr(reason))
+
+    def _ask_backup_path(self) -> Optional[Path]:
+        """备份到哪儿：文件对话框自己起名，没写扩展名的补上 ``.desklingbak``。"""
+        name, _chosen = QFileDialog.getSaveFileName(
+            self,
+            i18n.tr("backup_dialog_title"),
+            str(Path.home() / BACKUP_FILE_NAME),
+            i18n.tr("backup_file_filter"),
+            "",
+            QFileDialog.Option.DontConfirmOverwrite,
+        )
+        if not name:
+            return None
+        path = Path(name)
+        suffix = ".desklingbak"
+        return path if path.suffix.lower() == suffix else path.with_name(path.name + suffix)
+
+    def _import_backup(self) -> None:
+        """「从备份导入…」：先问明白会发生什么（替换现在的存档，现在的自动留一份，
+        下次启动生效），再输密码。密码错了只说密码不对，什么都不动。"""
+        name, _chosen = QFileDialog.getOpenFileName(
+            self,
+            i18n.tr("import_backup_dialog_title"),
+            str(Path.home()),
+            i18n.tr("backup_file_filter"),
+        )
+        if not name:
+            return
+        if not _confirm(
+            self,
+            "import_backup_confirm_title",
+            "import_backup_confirm_text",
+            "import_backup_confirm_accept",
+        ):
+            return
+        password = _PasswordDialog.ask(self, twice=False)
+        if not password:
+            return
+        reason = self._restore_from(name, password)
+        if reason is None:
+            self._flash_saved(i18n.tr("import_queued"))
+        else:
+            self._fail_status(i18n.tr(reason))
+
     def _export_config(self) -> None:
         """「导出配置…」：把 config.json 另存一份，换电脑、重装、备份都用它。
 

@@ -16,6 +16,7 @@ import logging
 import os
 import platform as _system
 import random
+import shutil
 import sys
 import time
 from dataclasses import is_dataclass, replace
@@ -338,12 +339,23 @@ class PetApp:
         # 资源包要在存档读出来之前装好，存档里的包角色才被认得。坏包在这里
         # 只会留下一行日志，不影响启动。
         packs.apply(self.home, self.config.packs.enabled)
+        from deskling.state import backup as backup_tools
+
         store = state_store.StateStore(home / paths.STATE_FILE)
         self.store = store
+        # 上次退出前排下的导入（设置里「从备份导入」）：先落到存档文件上，这次启动读到的就是它
+        pending = backup_tools.take_pending_import(home)
+        if pending is not None and not store.restore(pending):
+            log.warning("排队的导入没落到存档上，还用原来的存档")
         self.state = state = store.load()
         if character:
             state.character = character
         first_run = not store.exists()
+        if not first_run:
+            # 大版本升上去之前，把旧版写下的存档先自动备份一份。
+            # 要在任何一次保存之前做：拿到的才是旧版留下的原样
+            backup_tools.maybe_autobackup(store.path, state.app_version, VERSION)
+        state.app_version = VERSION
         if first_run:
             # 头一回见面：它走进来站定以后，旁边开那场小小的领养（领养、改名那几个方法在下面）
             state.introduced = False
@@ -1428,6 +1440,59 @@ class PetApp:
             self.player.volume,
         )
 
+    # ------------------------------------------------------------ 备份与迁移
+    def backup_to_file(self, path: str, password: str) -> Optional[str]:
+        """设置里「备份到文件」：存档加配置装进一份带密码的文件。
+        成功返回 None；失败返回界面上那句话的键（backup_failed_io）。"""
+        from deskling.core.config import full_values
+        from deskling.state import backup as backup_tools
+
+        try:
+            backup_tools.export_backup(
+                Path(path),
+                password,
+                store_data=self.state.to_dict(),
+                config_data=full_values(self.config),
+            )
+        except backup_tools.BackupError as e:
+            return f"backup_failed_{e.reason}"
+        except Exception:  # noqa: BLE001 - 备份失败不能带崩设置窗口
+            log.exception("备份到 %s 失败", path)
+            return "backup_failed_io"
+        return None
+
+    def import_from_file(self, path: str, password: str) -> Optional[str]:
+        """设置里「从备份导入」：解开备份，现在的存档先留一份，导入的排进队
+        （写一份待迁移文件，下次启动读到的就是它——运行中的它不动）。
+        成功返回 None；失败返回那句话的键。"""
+        from deskling.state import backup as backup_tools
+
+        try:
+            payload = backup_tools.import_backup(Path(path), password)
+        except backup_tools.BackupError as e:
+            return f"import_failed_{e.reason}"
+        except Exception:  # noqa: BLE001
+            log.exception("导入 %s 失败", path)
+            return "import_failed_io"
+        if not backup_tools.queue_pending_import(self.home, payload["store"]):
+            return "import_failed_io"
+        self._keep_before_import()
+        return None
+
+    def _keep_before_import(self) -> None:
+        """导入排队成功后，把现在的存档先拷一份到 backups/before-import.json。"""
+        from deskling.state import backup as backup_tools
+
+        source = self.home / paths.STATE_FILE
+        if not source.is_file():
+            return
+        try:
+            folder = source.parent / backup_tools.BACKUPS_DIR
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(source), str(folder / "before-import.json"))
+        except OSError:
+            log.exception("导入前的存档留底没写成")
+
     def open_settings(self) -> None:
         """打开设置窗口。已经开着就把它提到前面。"""
         from deskling.ui.settings import SettingsDialog
@@ -1455,6 +1520,8 @@ class PetApp:
                 hotkey_failures=lambda: dict(self._hotkey_failures),
                 integrations=self.plugins,
                 preview_voice=self.preview_voice,
+                backup_to=self.backup_to_file,
+                restore_from=self.import_from_file,
             )
             self.settings.finished.connect(self._forget_settings)
         self.settings.show()

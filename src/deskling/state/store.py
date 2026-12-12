@@ -23,6 +23,7 @@
       "wardrobe": {"granted": ["backpack"]}   到过手、可此刻算不出来的配饰（相处记录清掉后还在）
       "album":  {"hidden": [...], "snapshot": {...}}   相册删掉的条目、里程碑的快照
       "achievements": {"got": {...}}          到了手的小徽章：id -> 到手那天
+      "app":     "1.2.3"                      上次写这份存档时的版本（大版本升级前自动备份用）
     }
 
 pet 里还有一项 ``"introduced": false``：领养那一场小仪式还没办过时才写，办过就不写了
@@ -96,6 +97,8 @@ class PetState:
     album: Dict[str, object] = field(default_factory=dict)
     # 到了手的小徽章（behavior/achievements.py 的 Got）
     achievements: Dict[str, object] = field(default_factory=dict)
+    # 上次写这份存档时跑的是哪个版本。大版本升上去之前拿它认「要不要自动备份」（state/backup.py）
+    app_version: str = ""
 
     def to_dict(self) -> dict:
         pet = {"character": self.character, "variant": self.variant}
@@ -124,6 +127,8 @@ class PetState:
                 data[name] = dict(section)
         if self.outfit:
             data["outfit"] = dict(self.outfit)
+        if self.app_version:
+            data["app"] = self.app_version
         return data
 
     @classmethod
@@ -155,6 +160,7 @@ class PetState:
             story=dict(data["story"]) if isinstance(data.get("story"), Mapping) else {},
             **{name: dict(data[name]) for name in SECTIONS if isinstance(data.get(name), Mapping)},
             outfit=_outfit(data.get("outfit")),
+            app_version=(str(data["app"]) if data.get("app") else ""),
         )
 
 
@@ -201,6 +207,21 @@ class StateStore:
 
     def exists(self) -> bool:
         return self.path.is_file()
+
+    def restore(self, data: dict) -> bool:
+        """把一份原始存档字典原样写到存档文件上（导入迁移用的：下次启动读到的就是它）。
+        写之前不做字段检查——读的时候 PetState.from_dict 自会认。失败只记日志，返回 False。"""
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with open(str(tmp), "w", encoding="utf-8") as f:
+                json.dump(dict(data), f, ensure_ascii=False, indent=2)
+                f.write("\n")
+            os.replace(str(tmp), str(self.path))
+            return True
+        except (OSError, TypeError, ValueError):
+            log.exception("存档恢复失败: %s", self.path)
+            return False
 
     def load(self) -> PetState:
         """读存档。文件不存在或损坏时返回默认值（不崩溃，只记日志）。"""
