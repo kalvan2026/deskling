@@ -629,6 +629,11 @@ class FestivalEngine:
                 return ev
         return None
 
+    def name_table(self) -> Dict[str, Tuple[str, str]]:
+        """节日 id -> (中文名, 英文名)：相册摆「一起过的」条目用。
+        表里没有的节日不在这张表上，调用方自己拿 id 兜底。"""
+        return {ev.id: (ev.name, ev.name_en) for ev in self._events}
+
     def reaction_for(self, festival_id: str) -> str:
         """这个节日打招呼时的小动效（hop / hearts / dance）；没有就返回 ""。"""
         ev = self.find(festival_id)

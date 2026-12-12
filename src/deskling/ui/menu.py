@@ -30,6 +30,7 @@ _FEED_ICON = "🥟"
 _FEED_FALLBACK_ICON = "🍽️"  # 吃的没带图标时，摆在它前面的那个小盘子
 _POCKET_ICON = "🎒"
 _WARDROBE_ICON = "🎩"  # 给它打扮：衣柜
+_ALBUM_ICON = "📷"  # 回忆相册：你们一起经过的事
 _HOME_ICON = "🏠"  # 小窝：有没有、放哪儿、暂时收起来
 _RENAME_ICON = "✏️"  # 改名字
 
@@ -122,6 +123,7 @@ class PetMenuBuilder:
         story_beats: Sequence[Tuple[str, str]] = (),
         show_companion_card: Optional[Callable[[], None]] = None,
         open_wardrobe: Optional[Callable[[], None]] = None,
+        show_album: Optional[Callable[[], None]] = None,
         rename_pet: Optional[Callable[[], None]] = None,
         toggle_focus: Optional[Callable[[bool], None]] = None,
         is_focus: Optional[Callable[[], bool]] = None,
@@ -145,6 +147,7 @@ class PetMenuBuilder:
         ``replay_story``   回看一段看过的剧情，参数是片段 id；``story_beats`` 是 (id, 标题)
         ``show_companion_card`` 打开陪伴卡
         ``open_wardrobe``    「给它打扮」：打开衣柜；不传就不出这一项
+        ``show_album``       「回忆相册」：打开相册的小窗；不传就不出这一项
         ``rename_pet``       「改名字…」：打开改名的小窗；不传就不出这一项
 
         下面几个都靠回调，不传就不出那一项：
@@ -182,6 +185,7 @@ class PetMenuBuilder:
         self.story_beats = tuple(story_beats)
         self.show_companion_card = show_companion_card
         self.open_wardrobe = open_wardrobe
+        self.show_album = show_album
         self.rename_pet = rename_pet
         self.toggle_focus = toggle_focus
         self.is_focus = is_focus
@@ -273,6 +277,8 @@ class PetMenuBuilder:
             menu.addAction(
                 icons.emoji_icon(_WARDROBE_ICON), i18n.tr("menu_wardrobe"), self.open_wardrobe
             )
+        if self.show_album is not None:
+            menu.addAction(icons.emoji_icon(_ALBUM_ICON), i18n.tr("menu_album"), self.show_album)
         extras = self._extras(menu)
         if extras:
             # 陪伴卡下面隔一道细线：上面是逗它，这里是一组模式和工具

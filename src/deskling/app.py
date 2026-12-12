@@ -489,6 +489,7 @@ class PetApp:
         self._collection: Optional[object] = None  # 收藏册的小窗
         self._note_card: Optional[object] = None  # 心意卡的小窗
         self._wardrobe: Optional[object] = None  # 衣柜的小窗（给它打扮）
+        self._album: Optional[object] = None  # 回忆相册的小窗
         self._palette: Optional[object] = None  # 命令面板的小窗（用到了才建）
         self._adoption: Optional[object] = None  # 领养的小窗（只在没有存档的第一次出现）
         self._rename: Optional[object] = None  # 改名的小窗
@@ -845,6 +846,52 @@ class PetApp:
         dialog.raise_()
         dialog.activateWindow()
 
+    # ------------------------------------------------------------ 回忆相册
+    def _album_entries(self) -> List[Any]:
+        """把存档里的共同经历聚合成相册条目；快照有变就写回存档。"""
+        from deskling.behavior import album as album_mod
+
+        entries, shelf = album_mod.refresh(
+            self.state,
+            stories=self.sim.story.stories if self.sim.story is not None else (),
+            lang=i18n.language(),
+            festival_names=self.festivals.name_table(),
+        )
+        saved = shelf.to_dict()
+        if saved != self.state.album:
+            self.state.album = saved
+            self.sim.progress_dirty = True  # 快照固化了新的里程碑，跟着下次存盘落下去
+        return entries
+
+    def show_album(self) -> None:
+        """回忆相册（非模态）：你们一起经过的事，摆成一条从相识到今天的线。
+        已经开着就换成此刻的样子（刚又发生了值得记的事的话，开着的相册也跟上）。"""
+        from deskling.ui.album import AlbumDialog
+
+        dialog = self._album
+        if dialog is None:
+            dialog = AlbumDialog(self._pet_name(), on_remove=self._hide_album_entry)
+            self._album = dialog
+            dialog.finished.connect(self._forget_window("_album"))
+        dialog.set_entries(self._album_entries())
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _hide_album_entry(self, entry_id: str) -> None:
+        """在相册里删掉一条：记进存档的 album 段，开着的相册立刻少这一行。
+        删的是它在相册里的位置，不是那段经历——数据还在它原来的地方。"""
+        from deskling.behavior.album import AlbumShelf
+
+        shelf = AlbumShelf.from_dict(self.state.album)
+        if not shelf.hide(entry_id):
+            return
+        self.state.album = shelf.to_dict()
+        self.sim.progress_dirty = True
+        dialog = self._album
+        if dialog is not None:
+            dialog.set_entries(self._album_entries())
+
     # ------------------------------------------------------------ 领养、改名
     def show_adoption(self) -> None:
         """头一回见面时开领养的小窗（非模态）：挑一只、起个名、点一下它刚来时的性子。
@@ -984,7 +1031,7 @@ class PetApp:
         return forget
 
     def _side_windows(self) -> List[Any]:
-        """此刻手里拿着的小窗（陪伴卡、隐私中心、收藏册、心意卡、衣柜、领养、改名）：
+        """此刻手里拿着的小窗（陪伴卡、隐私中心、收藏册、心意卡、衣柜、相册、领养、改名）：
         换字号、换语言时要跟着换。"""
         return [
             widget
@@ -994,6 +1041,7 @@ class PetApp:
                 self._collection,
                 self._note_card,
                 self._wardrobe,
+                self._album,
                 self._adoption,
                 self._rename,
             )
@@ -1121,6 +1169,7 @@ class PetApp:
             extra_items=self.extra_items,
             pocket_items=self.pocket_items,
             open_wardrobe=self.show_wardrobe,
+            show_album=self.show_album,
             home_menu=self._home_menu,
             rename_pet=self.show_rename,
         )

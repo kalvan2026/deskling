@@ -15,7 +15,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import Clock
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLabel, QSystemTrayIcon
+from PySide6.QtWidgets import QLabel, QPushButton, QSystemTrayIcon
 from test_hotkeys import FakeBackend
 
 from deskling import APP_NAME, VERSION, app
@@ -1096,6 +1096,35 @@ def test_what_you_pick_in_the_wardrobe_is_worn_at_once_and_still_there_next_time
     pet.show_wardrobe()
     assert pet._wardrobe is not closet
     assert pet._wardrobe.isVisible()
+
+
+def test_the_album_aggregates_the_save_and_a_removal_sticks(make_app, home):
+    """回忆相册从存档里聚合（领养那天是第一条）；在相册里删掉一条，
+    记号落进存档，重开一个相册它也不再出现。"""
+    pet, clk = make_app()
+    pet.window.show()
+    tick(pet, clk)
+
+    assert pet._menu_hooks()["show_album"] == pet.show_album, "右键菜单那一项通到相册"
+    pet.state.adopted_at = "2026-01-01T09:00:00"
+    pet.show_album()
+    album = pet._album
+    assert album is not None and album.isVisible()
+    assert album.windowModality() == Qt.WindowModality.NonModal
+    assert album.rows()[0].entry_id() == "adopt"
+
+    (button,) = album.rows()[0].findChildren(QPushButton)
+    button.click()
+    pet._persist()
+    assert saved_state(home)["album"]["hidden"] == ["adopt"], "删除同步进了存档"
+    assert all(row.entry_id() != "adopt" for row in album.rows()), "开着的相册立刻少这一行"
+
+    album.close()
+    assert pet._album is None
+    pet.show_album()
+    fresh = pet._album
+    assert all(row.entry_id() != "adopt" for row in fresh.rows()), "删掉的不回来"
+    fresh.close()
 
 
 def test_on_a_festival_day_the_festival_wins_the_spot_and_your_pick_comes_back_after(

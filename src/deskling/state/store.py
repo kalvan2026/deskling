@@ -21,6 +21,7 @@
       "collection": {"items": {...}},          它叼回来的小东西
       "outfit":  {"head": "santa_hat"}         你给它挑的配饰 {位置: 配饰 id}
       "wardrobe": {"granted": ["backpack"]}   到过手、可此刻算不出来的配饰（相处记录清掉后还在）
+      "album":  {"hidden": [...], "snapshot": {...}}   相册删掉的条目、里程碑的快照
     }
 
 pet 里还有一项 ``"introduced": false``：领养那一场小仪式还没办过时才写，办过就不写了
@@ -90,6 +91,8 @@ class PetState:
     outfit: Dict[str, str] = field(default_factory=dict)
     # 配饰里「有过、可此刻算不出来」的那几件（behavior/unlocks.py 的 Wardrobe）
     wardrobe: Dict[str, object] = field(default_factory=dict)
+    # 回忆相册：删掉的条目和里程碑快照（behavior/album.py）
+    album: Dict[str, object] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         pet = {"character": self.character, "variant": self.variant}
@@ -153,7 +156,7 @@ class PetState:
 
 
 # 有一样才写的几段（里面各有自己的样子，原样存、原样读）
-SECTIONS = ("respond", "memory", "festivals", "personality", "collection", "wardrobe")
+SECTIONS = ("respond", "memory", "festivals", "personality", "collection", "wardrobe", "album")
 
 
 def _name(raw: object) -> str:
