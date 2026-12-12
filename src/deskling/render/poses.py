@@ -57,9 +57,16 @@ NEW_STATES = (
     "shake",
     "lie",
     "guard",
+    "breathe",
 )
 
 STATES = OLD_STATES + NEW_STATES
+
+# 深呼吸（525「我爱我」）：方形呼吸法（box breathing）——吸气四拍、屏息四拍、
+# 呼气四拍、停四拍，放松练习里常用的节拍。一拍一帧、一帧一秒（sim 在这个状态
+# 把动画帧间隔拉到 BREATH_MS），16 帧一轮正好 16 秒，做四轮约一分钟。
+BREATH_FRAMES = 16
+BREATH_HOLD_LEVEL = 0.045  # 吸满时身子鼓起来多少（br 的峰值增量）
 
 
 def _blank(phase):
@@ -366,6 +373,26 @@ def build_poses(state):
             o["dy"] = round(math.sin(t * tau) * 0.8, 2)
             o["br"] = round(1 + 0.012 * math.sin(t * tau), 4)
             o["tail"] = round(math.sin(t * tau) * 4, 1)
+            poses.append(o)
+    elif state == "breathe":
+        # 深呼吸：闭着眼、嘴角带笑，跟着方形呼吸的节拍慢慢鼓、慢慢收。
+        # 第 0-3 帧吸气（身子一点点鼓到 BREATH_HOLD_LEVEL），4-7 屏住，8-11 呼气
+        # 收回来，12-15 停在原样。动得极慢，一秒挪一点，看着才知道在呼吸。
+        half = BREATH_FRAMES // 4
+        for i in range(BREATH_FRAMES):
+            o = _blank(i / BREATH_FRAMES)
+            o["eye"] = "closed"
+            o["mouth"] = "smile"
+            o["tail"] = round(math.sin(i / BREATH_FRAMES * tau) * 3, 1)
+            if i < half:  # 吸：四拍鼓起来
+                br = 1.0 + BREATH_HOLD_LEVEL * (i + 1) / half
+            elif i < half * 2:  # 屏：鼓着不动
+                br = 1.0 + BREATH_HOLD_LEVEL
+            elif i < half * 3:  # 呼：慢慢收回
+                br = 1.0 + BREATH_HOLD_LEVEL * (half * 3 - 1 - i) / half
+            else:  # 停：原样歇着
+                br = 1.0
+            o["br"] = round(br, 4)
             poses.append(o)
     return poses
 

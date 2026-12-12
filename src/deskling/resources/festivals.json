@@ -1,5 +1,5 @@
 {
-  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf / lantern），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效；几个节日的配饰和见面话叠在同一天，档期最短的那个说了算。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。name_en 是英文名（衣柜里说哪件配饰过了哪个节就有时会用到），可写可不写。chatter 是节日闲话（这一天按顺序、一句一句说的几句话，一天只说一遍）；写了 doze: true 的，闲话说完它打个哈欠、眯一觉。下划线开头的键是给人看的说明，程序不读。riddles 是灯谜（元宵）：一条有 q（谜面）、options（两个或三个选项，各写 zh / en）和 answer（对的那个的下标），右键菜单里点「猜灯谜」它就问一条，猜对了把 reward 写的那样东西给你（进了口袋）。card 写 true 的那一天，它会给你一张心意卡，写的是你们这一年里的事（情人节）；这一天的 lines 是见面话，递卡时说的是它自己的那句。fools 是小玩笑（愚人节）：一年每个只开一回。act 写 garble（先装三秒乱码，pieces 是拼乱码用的字，tell 是夹在里面的破绽）或者 flip（它自己原地翻个面，翻的是它不是屏幕），reveal 是开完交代的那句；laugh 是之后笑着说的那句。",
+  "_说明": "节日表：按日期触发，是数据不是代码。start / end 写「月-日」（含两端）；start 比 end 大就是跨年的区间。accessory 是配饰名（santa_hat / red_scarf / lantern），effect 是环境效果（snow / lantern / fu_sticker），写了的才生效；几个节日的配饰和见面话叠在同一天，档期最短的那个说了算。reaction 是打招呼时的小动效（hop / hearts / dance）。collect 是年货（档期内每天有互动就置办一样），gifts 是红包（档期内每天第一次摸头给一个），feed 是右键菜单里的投喂项，daily 是每天一句，wish + wish_window 是跨年那一刻的一句。没有台词、只给剧情定档期的条目也可以写。想加自己的节日或者盖掉这里的，在应用主目录放一份同样的 festivals.json，按 id 覆盖。这里写的是 2027 年的日期（除夕 02-05、初一 02-06、初五 02-10、元宵 02-20）；农历日期每年不一样，换年时只改这份文件的日期就行。name_en 是英文名（衣柜里说哪件配饰过了哪个节就有时会用到），可写可不写。chatter 是节日闲话（这一天按顺序、一句一句说的几句话，一天只说一遍）；写了 doze: true 的，闲话说完它打个哈欠、眯一觉。下划线开头的键是给人看的说明，程序不读。riddles 是灯谜（元宵）：一条有 q（谜面）、options（两个或三个选项，各写 zh / en）和 answer（对的那个的下标），右键菜单里点「猜灯谜」它就问一条，猜对了把 reward 写的那样东西给你（进了口袋）。card 写 true 的那一天，它会给你一张心意卡，写的是你们这一年里的事（情人节）；这一天的 lines 是见面话，递卡时说的是它自己的那句。fools 是小玩笑（愚人节）：一年每个只开一回。act 写 garble（先装三秒乱码，pieces 是拼乱码用的字，tell 是夹在里面的破绽）或者 flip（它自己原地翻个面，翻的是它不是屏幕），reveal 是开完交代的那句；laugh 是之后笑着说的那句。stage_lines 是按羁绊级挑的见面话（键是级数的字符串），说了不轮换；挑不高于当前级的最大那级，比配的最低级还低就用最低级。breath 写 true 的，闲话整组说完它做一分钟深呼吸（方形呼吸法：吸四拍、屏四拍、呼四拍、停四拍，四轮），不是打盹。",
   "events": [
     {
       "id": "winter_solstice",
@@ -749,6 +749,72 @@
         ]
       },
       "card": true
+    },
+    {
+      "id": "confession_day",
+      "name": "520",
+      "name_en": "May 20th",
+      "start": "05-20",
+      "end": "05-20",
+      "stage_lines": {
+        "1": {
+          "zh": "今天大家都爱说那句话",
+          "en": "Everyone's saying it today"
+        },
+        "2": {
+          "zh": "那句是什么，先不告诉你",
+          "en": "Guess which words. Not yet"
+        },
+        "3": {
+          "zh": "其实是这句：喜欢你",
+          "en": "It's this one: I like you"
+        },
+        "4": {
+          "zh": "喜欢你，趁今天说了",
+          "en": "I like you. Said it today"
+        },
+        "5": {
+          "zh": "喜欢你。今天重说一遍",
+          "en": "I like you. Again, today"
+        },
+        "6": {
+          "zh": "这话天天有效，今天记一笔",
+          "en": "I like you. Every day counts"
+        }
+      },
+      "_note": "表白的说法按羁绊的六挑：处到哪一步，说几分。刚认识不表白，说的都是别人；最熟的那几步才说出口。说的那一句不轮换，一年是同一个说法。"
+    },
+    {
+      "id": "wellbeing_day",
+      "name": "我爱我",
+      "name_en": "Self-Care Day",
+      "start": "05-25",
+      "end": "05-25",
+      "lines": {
+        "zh": [
+          "今天照顾好自己",
+          "忙归忙，喝口水"
+        ],
+        "en": [
+          "Take care of you today",
+          "Busy, but sip some water"
+        ]
+      },
+      "chatter": {
+        "zh": [
+          "今天是爱自己的日子",
+          "陪我做一分钟深呼吸",
+          "跟着我的节奏来"
+        ],
+        "en": [
+          "Today is for caring for yourself",
+          "Breathe with me for a minute",
+          "Follow my rhythm"
+        ]
+      },
+      "breath": true,
+      "card": true,
+      "_note": "深呼吸的节拍是方形呼吸法（box breathing）：吸气四拍、屏息四拍、呼气四拍、停四拍，放松练习里常用的节拍，做四轮约一分钟。只是陪你呼吸，没有任何治疗式的承诺。"
     }
   ]
 }

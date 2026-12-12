@@ -326,6 +326,12 @@ class PetSim:
     CHATTER_SETTLE_SEC = 8.0  # 别的话刚说完先等一等：不抢话
     DOZE_DELAY_SEC = 6.0  # 最后一句说完，隔这么久打个哈欠、眯一觉
     DOZE_WAIT_SEC = 30.0  # 到点了手头还有个小动作，最多等它这么久
+    BREATH_DELAY_SEC = 6.0  # 最后一句说完，隔这么久开始深呼吸（和打盹同一个间隔）
+    # 深呼吸的节拍在 render/poses.py（方形呼吸：吸四拍、屏四拍、呼四拍、停四拍，
+    # 16 帧一轮 16 秒）。这个状态下一帧放一秒，做四轮，约一分钟。
+    BREATH_MS = 1000
+    BREATH_ROUNDS = 4
+    BREATH_SEC = BREATH_ROUNDS * 16.0  # 一分钟上下一口呼吸做完
 
     # ---- 愚人节的小玩笑（behavior/festivals.py 的 fools）----
     FOOL_PROBE_SEC = 5.0  # 有玩笑没开的那天，隔这么久看一次要不要开
@@ -545,6 +551,9 @@ class PetSim:
         self._doze_at: Optional[float] = None  # 闲话说完要打的那个盹什么时候开始（None 是不用打）
         self._dozing = False  # 哈欠打过了，下回该躺下了
         self._doze_since = 0.0  # 最后一句闲话是什么时候说的：这之后你摸了它，这一觉就不睡了
+        self._breath_at: Optional[float] = None  # 闲话说完要做的深呼吸什么时候开始（None 是不做）
+        self._breath_until = 0.0  # 正在做：做到这一刻收工
+        self._breath_since = 0.0  # 最后一句闲话是什么时候说的：这之后你摸了它，这一口就不做了
         self._hops_left = 0  # 节日小动效：第一下落地之后还要蹦几下
         self._hops_until = 0.0
         self._fool_probe = 0.0
@@ -1491,11 +1500,18 @@ class PetSim:
     ) -> None:
         """节日闲话（圆周率日它背数字）：那天它发着呆、你在电脑前，就隔一会儿说下一句。
         整组一天只说一遍，说到第几句记在节日引擎里，中途退出回来接着往下说。
-        标了打盹的（节日表的 ``doze``），最后一句说完打个哈欠、眯一觉：和平时散着步
-        打个盹一样，摸一下就醒，到点自己起来。它不算「自己想说的话」，不占那份额度。
+        标了打盹的（节日表的 ``doze``），最后一句说完打个哈欠、眯一觉；标了深呼吸的
+        （``breath``，525「我爱我」），说完闭着眼做一分钟深呼吸。和平时散着步打个盹一样，
+        摸一下就停，到点自己收工。它不算「自己想说的话」，不占那份额度。
         不抽随机数：哪一句、隔多久都是定好的。"""
         eng = self.festivals
         if eng is None:
+            return
+        if self.state == "breathe":
+            self._breath_step(now)  # 正在做深呼吸：只管到点收工
+            return
+        if self._breath_at is not None:
+            self._breath_tick(now)
             return
         if self._doze_at is not None:
             self._doze_tick(now, bounds)
@@ -1518,13 +1534,16 @@ class PetSim:
         taken = eng.take_chatter(now, self._lang)
         if taken is None:
             return
-        text, doze = taken
+        text, tail = taken
         self._say(text, KIND_EVENT, now)
         self._touch_progress()  # 说到第几句要落盘，不然重启又从头背
-        if doze:
+        if tail == "doze":
             self._doze_at = now + self.DOZE_DELAY_SEC
             self._doze_since = now
             self._dozing = False
+        elif tail == "breath":
+            self._breath_at = now + self.BREATH_DELAY_SEC
+            self._breath_since = now
 
     @property
     def fool(self) -> Optional[Tuple[str, str, float, float]]:
@@ -1556,6 +1575,8 @@ class PetSim:
         if (
             not pending
             or self._doze_at is not None
+            or self._breath_at is not None
+            or self.state == "breathe"
             or now - self._ready_at < self.FOOL_WARMUP_SEC
             or now - self._fool_at < self.FOOL_GAP_SEC
             or self.state != "idle"
@@ -1649,6 +1670,47 @@ class PetSim:
         self._dozing = False
         self._hops_left = 0
         self._turn_in("nap", now, bounds, announce=False)
+
+    def _cancel_breath(self, now: float) -> None:
+        """被打断了：挂着的深呼吸不做，正在做的这一口直接收——不接着做完。
+        呼吸是陪着做的事，不是要打卡的功课，互动永远优先。"""
+        self._breath_at = None
+        if self.state == "breathe":
+            self._breath_until = 0.0
+            self.set_state("idle", now=now)
+
+    def _breath_tick(self, now: float) -> None:
+        """闲话说完之后的一分钟深呼吸（节日表的 ``breath``，525「我爱我」）：闭着眼，
+        跟着方形呼吸的节拍慢慢鼓、慢慢收（帧在 ``render/poses.py``，一帧一秒）。
+        最后一句之后你摸了它、它自己插了别的话，这一口就不做了；到点了手头有
+        小动作，最多等 ``DOZE_WAIT_SEC``。做上了被打断（你摸它、拎起它、你离开）
+        就直接收，不接着做：呼吸是陪着做的事，不是要打卡的功课。"""
+        if self._spoken_at > self._breath_since or self._purr_started > self._breath_since:
+            self._breath_at = None
+            return
+        if now < self._breath_at:
+            return
+        if not self._free_for_chatter(now):
+            self._breath_at = None
+            return
+        if self._overlay is not None:
+            if now < self._breath_at + self.DOZE_WAIT_SEC:
+                return  # 等这个小动作做完
+            self._breath_at = None
+            return
+        self._breath_at = None
+        self.set_state("breathe", duration=self.BREATH_SEC, now=now)
+        self._breath_until = now + self.BREATH_SEC
+
+    def _breath_step(self, now: float) -> None:
+        """正在呼吸：到点收工回发呆。中途状态被换走（你摸它、拎起它、主人离开），
+        账清掉就好——不打断重连。"""
+        if self.state != "breathe":
+            self._breath_until = 0.0
+            return
+        if now >= self._breath_until:
+            self._breath_until = 0.0
+            self.set_state("idle", now=now)
 
     def _fetch_tick(self, now: float, idle_now: Callable[[], float]) -> None:
         """隔一会儿看一次：要不要叼个小东西回来给你。只在它发着呆、你也在的时候，
@@ -2261,6 +2323,7 @@ class PetSim:
         now = self._now
         for _ in range(self._rng.randint(3, 5)):
             self.hearts.append(Heart(x, y, self._rng))
+        self._cancel_breath(now)  # 摸它一下：呼吸先停下，互动优先
         if self.mood.on_pat(now):  # 摸一下，委屈立刻好
             self._touch_progress()
         self._record_pat(now)
@@ -2471,6 +2534,7 @@ class PetSim:
         if local_y < BUBBLE_AREA or self._exiting or self.state == "held":
             return False
         self._abort_scene()
+        self._cancel_breath(self._t(now))  # 按住摸：呼吸先停下
         self._jump_at = 0.0
         self._leave_trip(now, nap_cooldown=True)
         if self.state == "sleep":
@@ -3233,9 +3297,15 @@ class PetSim:
         self.x, self.y = int(x), int(y)
 
     def _sync_anim_rate(self) -> None:
-        """按状态收敛动画帧率: 睡觉且无爱心粒子时降到 SLEEP_MS 省电。
+        """按状态收敛动画帧率: 睡觉且无爱心粒子时降到 SLEEP_MS 省电，深呼吸一帧一秒
+        （跟着方形呼吸的节拍走），其余状态用平常的帧率。
         状态可能从任意路径被改(set_state/拖拽/指令), 统一在每拍开头对齐。"""
-        want = self.SLEEP_MS if (self.state == "sleep" and not self.hearts) else self.ANIM_MS
+        if self.state == "sleep" and not self.hearts:
+            want = self.SLEEP_MS
+        elif self.state == "breathe":
+            want = self.BREATH_MS
+        else:
+            want = self.ANIM_MS
         self.anim_ms = want
 
     def _step_x(self, dt: float, speed: float = 1.0) -> None:

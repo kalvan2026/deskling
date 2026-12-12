@@ -20,6 +20,8 @@
       "card": true,                        // 这一天给你一张心意卡（情人节）
       "chatter": {"zh": ["…", "…"], "en": ["…"]},   // 节日闲话：这一天按顺序、一句一句说的
       "doze": true,                        // 闲话整组说完之后，它打个哈欠、眯一觉
+      "breath": true,                      // 闲话整组说完之后，它做一分钟深呼吸（525）
+      "stage_lines": {"3": {"zh": "…", "en": "…"}, …},  // 按羁绊级挑的见面话：处到哪一步说哪句（520）
       "daily": {"02-06": {"zh": "…", "en": "…"}},   // 每天一句（拜年）
       "wish": {"zh": "新年快乐", "en": "…"}, "wish_window": "00:00-06:00",  // 跨年那一刻
       "fools": [ … ],                     // 小玩笑（愚人节）：装三秒乱码、原地翻个面
@@ -251,6 +253,10 @@ class Festival:
     card: bool = False  # 这一天给你一张心意卡（情人节）
     chatter: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)  # 节日闲话，按顺序
     doze: bool = False  # 闲话整组说完之后它打个盹（圆周率日背到后面睡着了）
+    breath: bool = False  # 闲话整组说完之后它做一分钟深呼吸（525，爱我）
+    stage_lines: Mapping[str, Tuple[str, str]] = field(
+        default_factory=dict
+    )  # 羁绊级 -> 一句：按你们处到哪一步挑的见面话（520）
     fools: Tuple[Fool, ...] = ()  # 小玩笑（愚人节），按开出的先后
     laugh: Tuple[str, str] = ()  # 玩笑开完它笑的那一句 (zh, en)
     idle: Tuple[str, ...] = ()  # 这几天发呆时多出来的小动作（劳动节躺平）
@@ -272,6 +278,27 @@ class Festival:
         if _is_en(lang):
             return self.lines.get("en") or self.lines.get("zh") or ()
         return self.lines.get("zh") or self.lines.get("en") or ()
+
+    def stage_line(self, level: Optional[int], lang: str = "zh") -> str:
+        """按羁绊级挑的那句见面话（520 的表白：处到哪一步，说几分）。
+        配了几档算几档：挑不高于这一级的最大那档；比配的最低档还低就用最低档。
+        没配、不知道级数，返回空串，照旧走普通的见面话。"""
+        if not self.stage_lines or level is None:
+            return ""
+        keys: List[int] = []
+        for key in self.stage_lines:
+            try:
+                keys.append(int(str(key).strip()))
+            except ValueError:
+                continue
+        if not keys:
+            return ""
+        pick = min(keys)
+        for key in sorted(keys):
+            if key <= level:
+                pick = key
+        zh, en = self.stage_lines[str(pick)]
+        return en if _is_en(lang) and en else zh
 
     def display_name(self, lang: str = "zh") -> str:
         """节日的名字，跟着语言走；没写英文名就用中文的。"""
@@ -484,6 +511,8 @@ def _parse_festival(item: object) -> Optional[Festival]:
         card=bool(item.get("card")),
         chatter=chatter,
         doze=bool(item.get("doze")),
+        breath=bool(item.get("breath")),
+        stage_lines=_pairs(item.get("stage_lines")),
         fools=_fools(item.get("fools")),
         laugh=laugh,
         idle=_strings(item.get("idle")),
@@ -666,9 +695,12 @@ class FestivalEngine:
         说哪一句看 ``greeting_line``：表里写了几句就轮着说，一年往前走一句。"""
         today = full_day(now)
         active = self.active(now)
-        if any(ev.lines_for() and self._greeted.get(ev.id) == today for ev in active):
+        if any(
+            (ev.lines_for() or ev.stage_lines) and self._greeted.get(ev.id) == today
+            for ev in active
+        ):
             return None
-        due = [ev for ev in active if ev.lines_for()]
+        due = [ev for ev in active if ev.lines_for() or ev.stage_lines]
         if not due:
             return None
         ev = min(due, key=_span_days)  # 档期一样长的时候，min 留下的是排在前面那个
@@ -676,9 +708,15 @@ class FestivalEngine:
         self._greeting_turn[ev.id] = self._greeting_turn.get(ev.id, 0) + 1  # 说过的那句不再说第一遍
         return ev
 
-    def greeting_line(self, festival: Festival, lang: str = "zh") -> str:
-        """这个节日的见面话该说第几句：按轮换的下标取，要的语言没配回退中文，
-        句数对不上就取模。没轮换过的从第一句说起。"""
+    def greeting_line(
+        self, festival: Festival, lang: str = "zh", *, bond_level: Optional[int] = None
+    ) -> str:
+        """这个节日的见面话。配了按羁绊级挑的（520 的表白）就按级取那一句，
+        不轮换——处到哪一步说几分，一年是同一个说法；没配的照旧：表里写了几句
+        就轮着说，一年往前走一句。要的语言没配回退中文。"""
+        staged = festival.stage_line(bond_level, lang)
+        if staged:
+            return staged
         lines = festival.lines_for(lang)
         if not lines:
             return ""
@@ -840,8 +878,9 @@ class FestivalEngine:
     CHATTER_GAP_SEC = 30.0  # 节日闲话两句之间至少隔这么久
     CHATTER_KEPT = 40  # 闲话说到第几句，只留最近这么多天的
 
-    def take_chatter(self, now: float, lang: str = "zh") -> Optional[Tuple[str, bool]]:
-        """节日闲话的下一句，和「这是最后一句、说完要打盹」。今天都说完了、没有闲话，返回 None。
+    def take_chatter(self, now: float, lang: str = "zh") -> Optional[Tuple[str, str]]:
+        """节日闲话的下一句，和说完接什么：``""`` 没有尾巴、``"doze"`` 打个盹、
+        ``"breath"`` 做一分钟深呼吸。今天都说完了、没有闲话，返回 None。
 
         一天只说一遍，按顺序，一句一句来，两句之间至少隔 ``CHATTER_GAP_SEC``。说到第几句
         记在存档里：中途退出，回来接着往下说，不从头再来。什么时候取由 sim 决定
@@ -861,7 +900,10 @@ class FestivalEngine:
             while len(self._chattered) > self.CHATTER_KEPT:
                 self._chattered.pop(next(iter(self._chattered)))
             self._chatter_at = now
-            return words[said], said + 1 == len(words) and ev.doze
+            tail = ""
+            if said + 1 == len(words):
+                tail = "doze" if ev.doze else ("breath" if ev.breath else "")
+            return words[said], tail
         return None
 
     # ------------------------------------------------------------ 愚人节的小玩笑

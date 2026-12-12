@@ -216,3 +216,23 @@ def mothers_day_card(now: float, lang: str = "zh", *, pet_name: str = "") -> Not
         sign=str(pet_name or "").strip(),
         draft=draft,
     )
+
+
+def wellbeing_card(now: float, lang: str = "zh", *, pet_name: str = "") -> NoteCard:
+    """525「我爱我」的心意卡：替你写下一件今天可以做的小事。
+
+    不劝、不许诺，也不提你哪里辛苦——只是提醒：爱自己是一件一件具体的小事，
+    倒杯水、开个窗都算。做不做、什么时候做，你自己说了算。
+    """
+    en = _en(lang)
+    return NoteCard(
+        title="May 25" if en else "五月二十五",
+        to="",
+        lines=(
+            "One small thing, just for you today" if en else "今天为自己做一件小事",
+            "Some water, an open window, a short walk" if en else "倒杯水，开个窗，走一走",
+            "All of them count" if en else "都算数",
+        ),
+        closing="No rush. Whenever you like" if en else "不急，想到了再做",
+        sign=str(pet_name or "").strip(),
+    )

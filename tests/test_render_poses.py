@@ -37,7 +37,7 @@ from deskling.render.sprites import SCALE, render_frame
 
 NEW = ("read", "nod", "hug", "yawn", "sweep")
 # 接在 NEW 后面的一批。断言在 tests/test_render_new_poses.py
-LATEST = ("listen", "ear_wiggle", "fetch", "eat", "shake", "lie", "guard")
+LATEST = ("listen", "ear_wiggle", "fetch", "eat", "shake", "lie", "guard", "breathe")
 
 # 姿态表里的基础键。新加的可选键（gaze / head_dy / head_rot / gape / reach /
 # prop / prop_rot）老姿势一个都不带。
