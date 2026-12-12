@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Extend · Deskling</title>
+<meta name="description" content="Give Deskling your own lines, voice, characters, and stories — pure data, no coding required.">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="Docs">
+      <a href="getting-started.html">Start</a>
+      <a href="config.html">Configure</a>
+      <a href="extend.html" aria-current="page">Extend</a>
+      <a href="design.html">Design</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+    <span class="lang"><a href="../zh/extend.html" hreflang="zh-CN" rel="alternate">中文</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>Extend</h1>
+  <p class="lead">Make it yours. The three easiest things need no code at all.</p>
+
+  <h2 id="easy">The easiest three</h2>
+  <ul>
+    <li><strong>Write your own lines.</strong> Create <code>lines/&lt;character-id&gt;.txt</code> in the
+    home directory, one line per saying; it takes effect about half a minute after saving.
+    Tags like <code>[late-night]</code> limit when a line may be said.</li>
+    <li><strong>Swap its voice.</strong> Drop recordings into <code>sounds/</code> in the home directory,
+    named per character; even the purring can be replaced.</li>
+    <li><strong>Tune its rhythm.</strong> Drag a few numbers in settings: nap lengths, how long away
+    means asleep, how often it chirps to itself.</li>
+  </ul>
+
+  <h2 id="packs">Packs: pure data</h2>
+  <p>A pack is one JSON file plus a few audio clips. Drop it into <code>packs/</code> in the home
+  directory, switch it on in settings, and it takes effect. A pack can restyle a character — colors,
+  lines, voice — or build a brand-new character from a template: the fox «Rong Rong» that ships with
+  the app was made this way. No code involved; a pack never changes behavior logic, and switching it
+  off restores everything.</p>
+  <p>Two official line packs (exam season and childcare) ship as packs too — see
+  <a href="https://github.com/kalvan2026/deskling/blob/main/docs/PACKS.md">the pack guide</a>.</p>
+
+  <h2 id="character">Make a new character</h2>
+  <p>Follow <a href="https://github.com/kalvan2026/deskling/blob/main/docs/MAKE_CHARACTER.md">make a
+  character</a> one picture at a time and you end up with «Little Stone» from the examples.
+  Every frame of every character is drawn by code, and the tutorial shows each step as it goes.</p>
+
+  <h2 id="story">Write a story</h2>
+  <p>A story is also a JSON file: a few scenes, a character who knocks on the screen, choices for you,
+  a keepsake from it. When it plays depends only on how close you two are; interrupt it and it steps
+  aside. The tutorial: <a href="https://github.com/kalvan2026/deskling/blob/main/docs/MAKE_STORY.md">write
+  a story</a>.</p>
+
+  <h2 id="code">If you do write code</h2>
+  <p>Adding a new pose, a purr synthesis recipe, subscribing to its events (you came back, the pomodoro
+  rang) — all described in the <a href="https://github.com/kalvan2026/deskling/blob/main/docs/EXTENSION.md">extension
+  spec</a>, with a Python example character under <code>examples/</code>. The festival table and the
+  food table are JSON files too; drop in your own and it follows.</p>
+
+  <h2 id="share">Made something?</h2>
+  <p>Sharing rules and licenses live in
+  <a href="https://github.com/kalvan2026/deskling/blob/main/docs/COMMUNITY.md">community</a>:
+  submitting means agreeing to publication under the project license, and good work has a place in
+  the official index.</p>
+
+  <p class="back"><a href="../index.html">← Back home</a> · All extension points in
+  <a href="https://github.com/kalvan2026/deskling/blob/main/docs/EXTENSION.md">EXTENSION.md</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · Shared under the MIT license · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="privacy.html">Privacy</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

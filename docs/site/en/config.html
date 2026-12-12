@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Configure · Deskling</title>
+<meta name="description" content="Deskling's settings window, the options people touch most, where the config file lives, backups and sync.">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="Docs">
+      <a href="getting-started.html">Start</a>
+      <a href="config.html" aria-current="page">Configure</a>
+      <a href="extend.html">Extend</a>
+      <a href="design.html">Design</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+    <span class="lang"><a href="../zh/config.html" hreflang="zh-CN" rel="alternate">中文</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>Configure</h1>
+  <p class="lead">Every option is editable in the settings window; editing the config file by hand works too.</p>
+
+  <h2 id="window">The settings window</h2>
+  <p>Right-click it → Settings. Ten pages in the sidebar: general, AI chat, daily rhythm, behavior,
+  sound, pomodoro, health reminders, hotkeys, integrations, advanced. Can't find an option? The
+  <strong>search box</strong> at the top of the sidebar will. There is no save button: each change
+  is written as you make it, and everything else is kept as-is.</p>
+
+  <h2 id="common">The options people touch most</h2>
+  <table>
+    <tr><th>To change</th><th>Where</th><th>Notes</th></tr>
+    <tr><td>Interface language</td><td>General</td><td>Chinese, English, or follow the system. Takes effect at once</td></tr>
+    <tr><td>Text size</td><td>General</td><td>Small, medium, large; bubbles, menus, and every window follow</td></tr>
+    <tr><td>Quiet hours</td><td>Focus</td><td>A fixed window of silence; it may cross midnight</td></tr>
+    <tr><td>Pomodoro</td><td>Pomodoro</td><td>Focus and break lengths; it keeps watch and says take a break — no penalties</td></tr>
+    <tr><td>Holiday extras</td><td>Companionship</td><td>The master switch for holiday accessories, props, and greetings; accessories you picked yourself are not affected</td></tr>
+    <tr><td>Its voice</td><td>Sound, AI chat</td><td>Volume and quiet periods; add an API key for chat, or skip it entirely</td></tr>
+    <tr><td>Daily rhythm</td><td>Rhythm</td><td>Nap lengths, how long away means asleep, how often it chirps to itself</td></tr>
+    <tr><td>Launch at login</td><td>General</td><td>Stored in the system's own login items, so the two never disagree</td></tr>
+  </table>
+
+  <h2 id="file">The config file</h2>
+  <p>Config, save, cache, and logs all live in one home directory:</p>
+  <table>
+    <tr><th>System</th><th>Location</th></tr>
+    <tr><td>macOS</td><td><code>~/Library/Application Support/deskling</code></td></tr>
+    <tr><td>Windows</td><td><code>%APPDATA%\deskling</code></td></tr>
+    <tr><td>Linux</td><td><code>~/.config/deskling</code></td></tr>
+  </table>
+  <p>The <code>DESKLING_HOME</code> environment variable points it elsewhere; the portable build keeps
+  its home in <code>data/</code> next to the executable. A bad value, invalid JSON, or an unknown key
+  never stops the program from starting — it falls back to the default and notes the problem in the
+  diagnostics report.</p>
+
+  <h2 id="backup">Backup, migration, sync</h2>
+  <ul>
+    <li><strong>Back up to file</strong>: save plus settings, password-protected, one file.
+    The API key stays out — enter it fresh on the new machine.</li>
+    <li><strong>Cloud-drive folder sync</strong>: mirrors the save into a folder you pick
+    (iCloud, Dropbox, or any other); two computers, one pet. After every save it writes a copy over,
+    and at startup it compares: the newer save wins, the older one is kept. The app itself never
+    touches the network — moving files is your drive client's job. Off by default.</li>
+    <li><strong>Before a major upgrade</strong> a plain-text backup is kept in the home directory automatically, up to three.</li>
+  </ul>
+
+  <p class="back"><a href="../index.html">← Back home</a> · Every option documented in
+  <a href="https://github.com/kalvan2026/deskling/blob/main/docs/CONFIGURATION.md">CONFIGURATION.md</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · Shared under the MIT license · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="privacy.html">Privacy</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

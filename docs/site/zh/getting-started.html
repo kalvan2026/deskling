@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>上手 · Deskling</title>
+<meta name="description" content="下载安装 Deskling，和它见第一面，日常怎么相处，换电脑怎么把它带走。">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="文档">
+      <a href="getting-started.html" aria-current="page">上手</a>
+      <a href="config.html">配置</a>
+      <a href="extend.html">扩展</a>
+      <a href="design.html">设计</a>
+      <a href="privacy.html">隐私</a>
+    </nav>
+    <span class="lang"><a href="../en/getting-started.html" hreflang="en" rel="alternate">English</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>上手</h1>
+  <p class="lead">装上它，见第一面，然后就是日子。</p>
+
+  <h2 id="install">装上它</h2>
+  <p>去 <a href="https://github.com/kalvan2026/deskling/releases/latest">Releases</a> 下载对应系统的安装包：</p>
+  <table>
+    <tr><th>系统</th><th>文件</th><th>怎么装</th></tr>
+    <tr><td>macOS 13+（Apple Silicon）</td><td><code>.dmg</code></td><td>打开，拖进「应用程序」</td></tr>
+    <tr><td>Windows 10 / 11</td><td><code>-setup.exe</code></td><td>安装程序，装到当前用户目录，不要管理员密码</td></tr>
+    <tr><td>Windows 10 / 11</td><td><code>-portable.zip</code></td><td>便携版：解压就能跑，配置和存档跟着文件夹走，整个拷进 U 盘都带得上</td></tr>
+  </table>
+  <div class="tip">macOS 第一次打开会提示「Apple 无法验证」：安装包没有经过公证，这是 Gatekeeper 的正常提示，不是报毒。
+  在「系统设置 → 隐私与安全性」最下面找到 Deskling 点「打开」就行；Windows 的 SmartScreen 提示同理，点「更多信息 → 仍要运行」。</div>
+
+  <h2 id="first-meet">第一次见面</h2>
+  <p>它从屏幕右边走进来。头一回打开是一场小小的领养：挑一只、起个名、点一下它刚来时的性子，
+  一分钟办完。每一页都能「先这样」，跳过了也什么不少。起了名，它开口就这么叫自己，
+  以后右键「改名字…」随时能改。</p>
+  <p>现在有猫猫、鸭鸭、企鹅和小狐狸四位，各有两种形态。前三只的造型由代码绘制，
+  小狐狸是用资源包的模板捏出来的；<strong>没有任何图片素材</strong>。</p>
+
+  <h2 id="daily">日常相处</h2>
+  <table>
+    <tr><th>你做什么</th><th>它怎样</th></tr>
+    <tr><td>点一下</td><td>冒爱心，说一句话。睡着时能把它摸醒</td></tr>
+    <tr><td>按住不松</td><td>打呼噜，越摸越响</td></tr>
+    <tr><td>拖起来</td><td>蹬腿抗议，松手摔下去嗷一嗓子</td></tr>
+    <tr><td>右键</td><td>相伴阶段、换角色、改名字、给它打扮、喂它吃点东西、陪伴卡、回看故事、设置</td></tr>
+    <tr><td>离开一阵再回来</td><td>按你离开了多久，它点头、说一句你不在时它做了什么，或者给你一个拥抱</td></tr>
+    <tr><td>五分钟不碰电脑</td><td>自己睡下等你</td></tr>
+    <tr><td>连续工作一阵</td><td>安静下来到屏幕角上看书，不打扰你</td></tr>
+    <tr><td>不管它</td><td>一直散步，偶尔发呆、伸懒腰、打个盹</td></tr>
+  </table>
+  <p>它自己攒陪伴、攒心情、长脾气：话多它就黏你，常摸常玩它就活泼。不理它也不会掉——
+  最好的结果和最坏的结果一样，它在睡觉。</p>
+
+  <h2 id="chat">跟它聊天（可选）</h2>
+  <p>右键「设置…」→「AI 对话」，填一个大模型的 Key，点「测试连接」确认能通再保存。
+  预设了智谱、DeepSeek、Moonshot、通义千问、OpenAI 几家，任何 OpenAI 兼容接口都行；
+  选本地跑的 Ollama 或 LM Studio 不用 Key，对话不出你的电脑。<strong>不配的话其它功能照常。</strong></p>
+  <p>跟它说「我叫……」「我喜欢……」「明天要……」，它会记在本地，隔两天偶尔提一句。
+  这些记忆你能在隐私中心看到、删掉。</p>
+
+  <h2 id="move">换电脑、重装</h2>
+  <p>三条路，都在设置的「高级」页：</p>
+  <ul>
+    <li><strong>备份到文件</strong>：存档加配置打成一份带密码的文件，到新机器上「从备份导入」。</li>
+    <li><strong>网盘文件夹同步</strong>：选一个网盘的同步文件夹，两台电脑上就是同一只。冲突时谁的新用谁，旧的留底。默认关闭。</li>
+    <li><strong>导出配置</strong>：只想带走调好的设置，不带它的记忆。</li>
+  </ul>
+
+  <h2 id="update">它会长出新本事</h2>
+  <p>隔一阵子它就多会一点：新动作、新台词、新角色、新剧情。托盘菜单里会提示有新版本
+  （要先在设置里打开「自动检查新版本」，默认关着），也可以随时去
+  <a href="https://github.com/kalvan2026/deskling/releases/latest">Releases</a> 看。</p>
+
+  <p class="back"><a href="../index.html">← 回首页</a> · 完整文档在 <a href="https://github.com/kalvan2026/deskling/blob/main/README.md">GitHub 的 README</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · 以 MIT 许可分享 · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="../zh/privacy.html">隐私说明</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

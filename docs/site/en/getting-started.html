@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Start · Deskling</title>
+<meta name="description" content="Install Deskling, meet it for the first time, live with it day to day, and take it with you to a new computer.">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="Docs">
+      <a href="getting-started.html" aria-current="page">Start</a>
+      <a href="config.html">Configure</a>
+      <a href="extend.html">Extend</a>
+      <a href="design.html">Design</a>
+      <a href="privacy.html">Privacy</a>
+    </nav>
+    <span class="lang"><a href="../zh/getting-started.html" hreflang="zh-CN" rel="alternate">中文</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>Start</h1>
+  <p class="lead">Install it, meet it, and then it's just everyday life.</p>
+
+  <h2 id="install">Install</h2>
+  <p>Grab the installer for your system from
+  <a href="https://github.com/kalvan2026/deskling/releases/latest">Releases</a>:</p>
+  <table>
+    <tr><th>System</th><th>File</th><th>How</th></tr>
+    <tr><td>macOS 13+ (Apple Silicon)</td><td><code>.dmg</code></td><td>Open it and drag the app into Applications</td></tr>
+    <tr><td>Windows 10 / 11</td><td><code>-setup.exe</code></td><td>An installer for the current user only — no admin password</td></tr>
+    <tr><td>Windows 10 / 11</td><td><code>-portable.zip</code></td><td>Portable: unzip and run; its data lives in the same folder, so the whole folder travels on a USB stick</td></tr>
+  </table>
+  <div class="tip">On macOS the first launch may say «Apple cannot verify this app». The builds are not
+  notarized — it is Gatekeeper's normal prompt, not malware. Find Deskling under System Settings →
+  Privacy &amp; Security and click Open. On Windows, SmartScreen works the same way: More info → Run anyway.</div>
+
+  <h2 id="first-meet">First meeting</h2>
+  <p>It walks in from the right edge of your screen. The first launch is a small adoption ritual:
+  pick one, name it, note the temperament it arrived with — a minute, and every step can be skipped.
+  Whatever you name it, that is how it introduces itself from then on; you can rename it any time
+  from the context menu.</p>
+  <p>There are four characters — a cat, a duckling, a penguin, and a fox — each in two variants.
+  Every frame is drawn by code; there is not a single image asset in the project.</p>
+
+  <h2 id="daily">Everyday life</h2>
+  <table>
+    <tr><th>You do this</th><th>It does this</th></tr>
+    <tr><td>Click it</td><td>Hearts pop out with a little line. A pat wakes it from a nap</td></tr>
+    <tr><td>Press and hold</td><td>It purrs, louder the longer you hold</td></tr>
+    <tr><td>Drag it up</td><td>It kicks in protest and yelps when it lands</td></tr>
+    <tr><td>Right-click</td><td>Companion stage, switching characters, renaming, dressing up, feeding, keepsake cards, replaying stories, settings</td></tr>
+    <tr><td>Come back after a while</td><td>It nods, tells you what it did while you were gone, or hugs you — depending on how long it was</td></tr>
+    <tr><td>Go idle for five minutes</td><td>It tucks itself in and waits for you</td></tr>
+    <tr><td>Work for a long stretch</td><td>It quiets down and reads in the corner</td></tr>
+    <tr><td>Ignore it</td><td>It keeps strolling, daydreaming, dozing</td></tr>
+  </table>
+  <p>It accumulates company, moods, and a little temperament of its own. Ignore it and nothing is lost —
+  the best outcome equals the worst one: it's asleep.</p>
+
+  <h2 id="chat">Talking with it (optional)</h2>
+  <p>Right-click → Settings → AI chat, fill in a model API key, test the connection, save.
+  Presets exist for Zhipu, DeepSeek, Moonshot, Qwen, and OpenAI, and any OpenAI-compatible endpoint
+  works; local Ollama or LM Studio needs no key at all and the conversation never leaves your computer.
+  <strong>Without AI configured, everything else works as usual.</strong></p>
+  <p>Tell it «my name is…», «I like…», «tomorrow I need to…» and it keeps that locally,
+  mentioning it every so often. You can see and delete these memories in the privacy center.</p>
+
+  <h2 id="move">New computer, reinstall</h2>
+  <p>Three routes, all on the Advanced page of settings:</p>
+  <ul>
+    <li><strong>Back up to file</strong>: save plus settings in one password-protected file, restore on the new machine.</li>
+    <li><strong>Cloud-drive folder sync</strong>: point it at a synced folder (iCloud, Dropbox, or any other) and both computers share the same pet. On conflict the newer save wins and the older one is kept aside. Off by default.</li>
+    <li><strong>Export settings</strong>: take your tuned settings without its memories.</li>
+  </ul>
+
+  <h2 id="update">It keeps learning new tricks</h2>
+  <p>New animations, new lines, new characters and stories arrive a little at a time. The tray menu
+  mentions new releases (if you turned on update checks — off by default), or just watch
+  <a href="https://github.com/kalvan2026/deskling/releases/latest">Releases</a>.</p>
+
+  <p class="back"><a href="../index.html">← Back home</a> · The full readme lives on <a href="https://github.com/kalvan2026/deskling/blob/main/README_EN.md">GitHub</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · Shared under the MIT license · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="privacy.html">Privacy</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

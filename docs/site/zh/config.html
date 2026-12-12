@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>配置 · Deskling</title>
+<meta name="description" content="Deskling 的设置窗口、常用配置项、配置文件在哪，备份与迁移。">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="文档">
+      <a href="getting-started.html">上手</a>
+      <a href="config.html" aria-current="page">配置</a>
+      <a href="extend.html">扩展</a>
+      <a href="design.html">设计</a>
+      <a href="privacy.html">隐私</a>
+    </nav>
+    <span class="lang"><a href="../en/config.html" hreflang="en" rel="alternate">English</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>配置</h1>
+  <p class="lead">设置窗口里能改全部配置项；手改配置文件也行。</p>
+
+  <h2 id="window">设置窗口</h2>
+  <p>右键它 →「设置…」。侧栏有十页：常规、AI 对话、作息、行为、声音、番茄钟、健康提醒、
+  快捷键、集成、高级。找不到在哪一页，用侧栏顶上的<strong>搜索框</strong>。
+  没有保存按钮：每改一项就落一项，别的原样保留。</p>
+
+  <h2 id="common">最常动的几项</h2>
+  <table>
+    <tr><th>想改什么</th><th>在哪</th><th>说明</th></tr>
+    <tr><td>界面语言</td><td>常规</td><td>中文、英文，或跟随系统。立刻生效</td></tr>
+    <tr><td>字号</td><td>常规</td><td>小、中、大三档，气泡、菜单、各个小窗都跟着变</td></tr>
+    <tr><td>免打扰时段</td><td>专注</td><td>固定时段保持安静，可以跨午夜</td></tr>
+    <tr><td>番茄钟</td><td>番茄钟</td><td>专注和休息各多久；它守着你，到点说一句，没有惩罚</td></tr>
+    <tr><td>节日彩蛋</td><td>陪伴</td><td>节日配饰、小物、节日话的总开关；自己挑的配饰不受它影响</td></tr>
+    <tr><td>它的话</td><td>声音、AI 对话</td><td>音量、静音时段；填 Key 开对话，不开其它照常</td></tr>
+    <tr><td>作息</td><td>作息</td><td>打盹多久、你离开多久它睡、多久自己叫一声</td></tr>
+    <tr><td>开机自启</td><td>常规</td><td>写在系统自己的登录项里，两边永远对得上</td></tr>
+  </table>
+
+  <h2 id="file">配置文件</h2>
+  <p>配置、存档、缓存、日志都在一个主目录里：</p>
+  <table>
+    <tr><th>系统</th><th>位置</th></tr>
+    <tr><td>macOS</td><td><code>~/Library/Application Support/deskling</code></td></tr>
+    <tr><td>Windows</td><td><code>%APPDATA%\deskling</code></td></tr>
+    <tr><td>Linux</td><td><code>~/.config/deskling</code></td></tr>
+  </table>
+  <p>环境变量 <code>DESKLING_HOME</code> 可以指到别处；便携版的主目录就是程序旁边的
+  <code>data/</code>。写错值、不合法的 JSON、不认识的键都不会让程序起不来，一律回退默认值，
+  问题记进日志和「诊断信息」。</p>
+
+  <h2 id="backup">备份、迁移和同步</h2>
+  <ul>
+    <li><strong>备份到文件</strong>：存档加配置、带密码，一份文件带走；API Key 不在里面，到新机器重新填。</li>
+    <li><strong>网盘文件夹同步</strong>：把存档镜像到你选的文件夹（iCloud、Dropbox、坚果云都行），
+    两台电脑上是同一只。每次存档写一份过去，下次启动对账，谁的新用谁，旧的留在主目录。
+    程序自己不联网，搬文件是网盘客户端的事。默认关闭。</li>
+    <li><strong>升级大版本前</strong>自动留一份明文备份在主目录，最多三份。</li>
+  </ul>
+
+  <p class="back"><a href="../index.html">← 回首页</a> · 全部配置项见 <a href="https://github.com/kalvan2026/deskling/blob/main/docs/CONFIGURATION.md">配置说明</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · 以 MIT 许可分享 · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="privacy.html">隐私说明</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

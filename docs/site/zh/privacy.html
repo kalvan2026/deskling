@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>隐私 · Deskling</title>
+<meta name="description" content="Deskling 知道什么、不知道什么，什么留在这台电脑上，什么时候联网。">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="文档">
+      <a href="getting-started.html">上手</a>
+      <a href="config.html">配置</a>
+      <a href="extend.html">扩展</a>
+      <a href="design.html">设计</a>
+      <a href="privacy.html" aria-current="page">隐私</a>
+    </nav>
+    <span class="lang"><a href="../en/privacy.html" hreflang="en" rel="alternate">English</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>隐私</h1>
+  <p class="lead">一只住在桌面上的程序，这件事应该说清楚。</p>
+
+  <h2 id="know">它知道什么</h2>
+  <ul>
+    <li>你多久没碰键鼠了（系统报告的一个秒数，判断你离开没有）。</li>
+    <li>屏幕是不是锁着、显示器是不是睡着（每几秒问一次的一个「是/否」）。</li>
+    <li>现在几点。作息、免打扰、节日都靠它。</li>
+    <li>鼠标此刻在哪——发呆时看一眼、迎接你时看一眼，<strong>用完就扔，不记录</strong>。</li>
+    <li>你怎么跟它互动：点击、长按、拖拽、喂了什么、说了什么。</li>
+    <li>你给它起的名字，和你自己告诉它的事。</li>
+  </ul>
+
+  <h2 id="dont-know">它不知道什么</h2>
+  <ul>
+    <li>你按了哪些键、打了什么字。</li>
+    <li>鼠标移动的轨迹。</li>
+    <li>屏幕上有什么、你开着哪些窗口、窗口叫什么。</li>
+    <li>剪贴板里的内容。</li>
+    <li>你的名字、位置、账号——它不去系统里查这些。</li>
+  </ul>
+  <p>它不装全局钩子，不监听键盘和鼠标事件；对「你在不在」的全部了解就是那个空闲秒数。
+  它猜不出你是在工作还是在打游戏。全局快捷键（默认关）只认你在设置里亲手写下的那几个组合键。</p>
+  <p><strong>它记住你说过的话，是这么记的</strong>：程序拿几条写死的句式去套
+  （「我叫……」「我喜欢……」「明天要……」），套上了就把这一小截记在本地存档里，
+  最多几十条；套不上什么都不留。背后没有模型在分析你的对话。这些记忆在设置里能看到、能删。</p>
+
+  <h2 id="local">什么留在这台电脑上</h2>
+  <p>所有东西都在应用主目录里：配置、存档、对话记录、日志、缓存。对话历史按角色分开，
+  每个角色只留最近一百条。设置里的「隐私中心」把它本地存着的关于你的东西一类一类列出来——
+  在哪、多大、几条，想删哪类删哪类，也能先导出一份留底。</p>
+  <p>想删就退出程序，把整个主目录删掉。</p>
+
+  <h2 id="network">什么时候联网</h2>
+  <ul>
+    <li><strong>默认不联网。</strong>不配 AI、不开更新检查的话，它一次网都不上。</li>
+    <li><strong>AI 对话</strong>（可选）：只有你填了 Key，对话内容才发给你指定的服务商。
+    选本地跑的 Ollama、LM Studio，对话不出你的电脑。</li>
+    <li><strong>自动检查新版本</strong>（默认关）：打开后一天最多问一次版本号，请求里不带任何本机信息。</li>
+    <li><strong>网盘文件夹同步</strong>（默认关）：程序只把存档写进你选的文件夹，它自己不联网；
+      文件去另一台电脑走的是你网盘服务商的客户端。</li>
+    <li>集成的权限一行一个，只有你打开的那条会跑。</li>
+  </ul>
+
+  <p class="back"><a href="../index.html">← 回首页</a> · 隐私说明全文见 <a href="https://github.com/kalvan2026/deskling/blob/main/docs/PRIVACY.md">PRIVACY.md</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · 以 MIT 许可分享 · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="privacy.html">隐私说明</a></p>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Deskling</title>
+<meta name="description" content="What Deskling knows, what it never touches, what stays on this computer, and when it uses the network.">
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="logo" href="../index.html"><span class="paw">❤</span> Deskling</a>
+    <nav aria-label="Docs">
+      <a href="getting-started.html">Start</a>
+      <a href="config.html">Configure</a>
+      <a href="extend.html">Extend</a>
+      <a href="design.html">Design</a>
+      <a href="privacy.html" aria-current="page">Privacy</a>
+    </nav>
+    <span class="lang"><a href="../zh/privacy.html" hreflang="zh-CN" rel="alternate">中文</a></span>
+    <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+  </div>
+</header>
+
+<main class="doc">
+  <h1>Privacy</h1>
+  <p class="lead">A program living on your desktop — that deserves a straight explanation.</p>
+
+  <h2 id="know">What it knows</h2>
+  <ul>
+    <li>How long since you last touched the keyboard or mouse (one number from the system, to tell whether you're away).</li>
+    <li>Whether the screen is locked or the display asleep (a yes/no asked every few seconds).</li>
+    <li>The current time — its rhythm, quiet hours, and holidays all depend on it.</li>
+    <li>Where the mouse is right now — a glance while daydreaming, another when greeting you.
+    <strong>Used and discarded, never recorded.</strong></li>
+    <li>How you interact with it: clicks, holds, drags, what you fed it, what you said.</li>
+    <li>The name you gave it, and things you told it yourself.</li>
+  </ul>
+
+  <h2 id="dont-know">What it never touches</h2>
+  <ul>
+    <li>Which keys you press, what you type.</li>
+    <li>Your mouse movement trail.</li>
+    <li>What's on your screen, which windows you have open, what they're called.</li>
+    <li>Your clipboard.</li>
+    <li>Your name, location, accounts — it never looks them up in the system.</li>
+  </ul>
+  <p>It installs no global hooks and listens to no keyboard or mouse events; everything it knows about
+  whether you're here is that one idle-seconds number. It cannot tell work from gaming. Global hotkeys
+  (off by default) recognize only the combinations you typed into settings yourself.</p>
+  <p><strong>How it remembers what you say</strong>: the program matches a few fixed patterns
+  («my name is…», «I like…», «tomorrow I need to…»); a match stores that snippet locally — a few dozen
+  entries at most — and a non-match stores nothing. No model is analyzing your conversation.
+  You can see and delete these memories in settings.</p>
+
+  <h2 id="local">What stays on this computer</h2>
+  <p>Everything lives in the app's home directory: config, save, chat history, logs, cache.
+  Chat history is kept per character, the last hundred messages each. The privacy center in settings
+  lists everything it keeps about you — where, how big, how many — so you can delete any category,
+  or export one first.</p>
+  <p>To delete everything: quit the app and remove the home directory.</p>
+
+  <h2 id="network">When it uses the network</h2>
+  <ul>
+    <li><strong>By default, never.</strong> No AI configured and no update checks — it doesn't touch the network at all.</li>
+    <li><strong>AI chat</strong> (optional): only with your API key do messages go to the provider you chose.
+    Local Ollama or LM Studio keeps the conversation on your machine.</li>
+    <li><strong>Update checks</strong> (off by default): at most once a day, asking for the latest version number only — no machine information leaves.</li>
+    <li><strong>Cloud-drive folder sync</strong> (off by default): the app writes the save into a folder
+    you picked and never touches the network itself; reaching the other computer is your drive client's job.</li>
+    <li>Integrations are listed one by one; only the ones you switched on ever run.</li>
+  </ul>
+
+  <p class="back"><a href="../index.html">← Back home</a> · The full privacy notes in
+  <a href="https://github.com/kalvan2026/deskling/blob/main/docs/PRIVACY.md">PRIVACY.md</a></p>
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <p>Deskling · Shared under the MIT license · <a href="https://github.com/kalvan2026/deskling">GitHub</a>
+    · <a href="privacy.html">Privacy</a></p>
+  </div>
+</footer>
+
+</body>
+</html>
