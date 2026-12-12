@@ -86,6 +86,7 @@ KNOWN_KEYS = {
     "sound": {"volume", "voice"},
     "pomodoro": {"work_min", "break_min"},
     "home": {"enabled", "hidden", "screen", "corner"},
+    "sync": {"enabled", "folder"},
 }
 # 0.1 之前的配置是平铺的，这些键现在归到 ai 段。
 LEGACY_FLAT_KEYS = {
@@ -321,6 +322,18 @@ class HomeConfig:
     corner: str = "right"
 
 
+@dataclass
+class SyncConfig:
+    """把存档镜像到用户选的一个文件夹（iCloud、Dropbox、坚果云的同步文件夹都行），
+    两台电脑上是同一只。网盘客户端负责上传下载，程序自己不联网；默认关闭。
+
+    folder 是那个文件夹的路径（空串 = 还没选过）。冲突时较新的赢，旧的在主目录留备份
+    （见 state/sync.py）。"""
+
+    enabled: bool = False
+    folder: str = ""
+
+
 @dataclass(frozen=True)
 class PluginsConfig:
     """集成（plugins/）的开关：只有列在 enabled 里的才会起来，默认一个都没有——
@@ -350,6 +363,7 @@ class AppConfig:
     pomodoro: PomodoroConfig = field(default_factory=PomodoroConfig)
     hotkeys: HotkeysConfig = field(default_factory=HotkeysConfig)
     home: HomeConfig = field(default_factory=HomeConfig)
+    sync: SyncConfig = field(default_factory=SyncConfig)
     source: str = "<defaults>"  # 配置文件路径；没找到文件时是 <defaults>
     warnings: tuple = ()  # 加载时发现的问题
 
@@ -438,6 +452,10 @@ def settings_values(cfg: AppConfig) -> dict:
         "pomodoro": {
             "work_min": cfg.pomodoro.work_min,
             "break_min": cfg.pomodoro.break_min,
+        },
+        "sync": {
+            "enabled": cfg.sync.enabled,
+            "folder": cfg.sync.folder,
         },
     }
 
@@ -543,6 +561,14 @@ def _home_config(raw: Mapping) -> HomeConfig:
         hidden=_bool(sec.get("hidden"), False),
         screen=screen,
         corner=corner if corner in HOME_CORNERS else "right",
+    )
+
+
+def _sync_config(raw: Mapping) -> SyncConfig:
+    sec = _section(raw, "sync")
+    return SyncConfig(
+        enabled=_bool(sec.get("enabled"), False),
+        folder=str(sec.get("folder") or "").strip(),
     )
 
 
@@ -759,6 +785,7 @@ def config_from_dict(
         pomodoro=_pomodoro_config(raw),
         hotkeys=_hotkeys_config(raw),
         home=_home_config(raw),
+        sync=_sync_config(raw),
         source=source,
         warnings=warnings,
     )

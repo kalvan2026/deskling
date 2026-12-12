@@ -2723,6 +2723,8 @@ SAMPLE = {
     ("home", "hidden"): _one("home", "hidden", True),
     ("home", "screen"): _one("home", "screen", "外接的那块"),
     ("home", "corner"): _one("home", "corner", "left"),
+    ("sync", "enabled"): _one("sync", "enabled", True),
+    ("sync", "folder"): _one("sync", "folder", "/sample-drive"),
 }
 
 # 每一项在窗口里怎么动：开关、数字框、单行文本框按名字找控件，其余的各有各的做法
@@ -2826,6 +2828,12 @@ def _change(dialog, key, want, qtbot):
     elif key == ("ai", "extra_body"):
         dialog.extra_body.setText(json.dumps(want))
         dialog.extra_body.editingFinished.emit()
+    elif key == ("sync", "enabled"):
+        dialog.sync_switch.setChecked(want)
+    elif key == ("sync", "folder"):  # 文件夹在对话框里挑；测试里直接放进「选好的」那一格
+        dialog._sync_folder = want
+        dialog._show_sync_folder()
+        dialog._queue_save()  # 真实路径里 _pick_sync_folder 会排一次保存
     elif key == ("packs", "enabled"):
         for pack_id in want:
             dialog._pack_switches[pack_id].setChecked(True)
@@ -2884,6 +2892,9 @@ def test_the_sample_list_is_the_whole_config():
         ("behavior", "quiet_hours_end"),
         ("behavior", "bedtime_weekday"),
         ("behavior", "bedtime_weekend"),
+        # 同步的开关是开关，文件夹靠对话框挑（见 ui/settings.py 的 _pick_sync_folder）
+        ("sync", "enabled"),
+        ("sync", "folder"),
     }
     assert (
         set(SWITCHES)

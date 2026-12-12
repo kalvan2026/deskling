@@ -1744,3 +1744,42 @@ def test_the_open_adoption_and_rename_windows_follow_a_new_text_size_and_languag
         assert rename.windowTitle() == "Rename it"
     finally:
         fonts.set_text_size("m")  # 字号是全局的：别留给下一个测试
+
+
+# ---------------------------------------------------------------- 网盘同步的接线
+def _drive_save(drive, minute: int, marker: str) -> str:
+    """在网盘那边放一份存档（结构跟真的一样，名字可分辨）和记号，返回盖的章。"""
+    stamp = time.strftime(
+        "%Y-%m-%dT%H:%M:%S", time.localtime(time.mktime((2027, 5, 1, 14, minute, 0, 0, 0, -1)))
+    )
+    (drive / "deskling").mkdir(parents=True)
+    (drive / "deskling" / "pet.json").write_text(
+        json.dumps({"schema_version": 2, "updated_at": stamp, "pet": {"name": marker}}),
+        encoding="utf-8",
+    )
+    (drive / "deskling" / "sync.json").write_text(
+        json.dumps({"updated_at": stamp}), encoding="utf-8"
+    )
+    return stamp
+
+
+def test_the_newer_save_from_the_drive_is_read_on_boot(make_app, home, tmp_path):
+    """换电脑开机：网盘里那份新，启动对完账读到的就是它——还是那一只。"""
+    drive = tmp_path / "drive"
+    _drive_save(drive, 30, "对面")
+    pet, clk = make_app(cfg={"sync": {"enabled": True, "folder": str(drive)}})
+    assert pet.state.name == "对面"
+    assert saved_state(home)["pet"]["name"] == "对面", "落盘的也是这一只"
+
+
+def test_every_save_is_mirrored_into_the_drive(make_app, home, tmp_path):
+    """开了同步：每存一次档，网盘里就是同一份——下次开机两边一致，什么都不用挪。"""
+    drive = tmp_path / "drive"
+    pet, clk = make_app(cfg={"sync": {"enabled": True, "folder": str(drive)}})
+    assert not (drive / "deskling").exists(), "还没存过档，网盘那边不该有东西"
+    pet._persist()
+    copied = drive / "deskling" / "pet.json"
+    assert copied.is_file()
+    assert saved_state(home) == json.loads(copied.read_text(encoding="utf-8")), (
+        "网盘里那份和本地一模一样"
+    )

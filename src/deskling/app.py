@@ -347,6 +347,15 @@ class PetApp:
         pending = backup_tools.take_pending_import(home)
         if pending is not None and not store.restore(pending):
             log.warning("排队的导入没落到存档上，还用原来的存档")
+        # 网盘文件夹同步：设置里开了、选了文件夹，开机先跟那边对一遍（谁新用谁），
+        # 读到的就是对的那只。办不成只记日志，不挡启动。
+        from deskling.state.sync import StateSync
+
+        self.sync = StateSync(home)
+        self.sync.configure(config.sync.enabled, config.sync.folder)
+        action = self.sync.reconcile()
+        if action:
+            log.info("存档同步：%s", action)
         self.state = state = store.load()
         if character:
             state.character = character
@@ -1202,7 +1211,8 @@ class PetApp:
         self.state.respond = self.sim.policy.to_dict()  # 今天说过的话（重启后也不重复）
         self.state.memory = self.sim.memory.to_dict()
         self.state.festivals = self.festivals.to_dict()
-        self.store.save(self.state)
+        if self.store.save(self.state) and self.sync.active():
+            self.sync.export()  # 存下来了才镜像过去：同步文件夹里始终是上次存好的那份
 
     # ------------------------------------------------------------ 菜单、托盘、设置共用的回调
     def _hooks(self) -> Dict[str, Callable]:
@@ -1778,6 +1788,9 @@ class PetApp:
         self.daily_lines.config = config
         self.window.apply_appearance(high_contrast=config.ui.high_contrast)  # 字号、高对比
         self.pet_home.apply(config.home)  # 小窝：有没有、放哪儿、收没收起来
+        self.sync.configure(
+            config.sync.enabled, config.sync.folder
+        )  # 同步的开关和文件夹拨一下就生效
         for widget in self._side_windows():  # 开着的陪伴卡、收藏册、心意卡、隐私中心、衣柜也跟着换
             fonts.refresh_text(widget, size_was)
         if self._palette is not None:  # 命令面板开着的话也跟着换一遍字号

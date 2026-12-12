@@ -2967,6 +2967,34 @@ class SettingsDialog(QDialog):
             pair_row.addWidget(self.restore_btn)
             self._sect(box, "sect_backup")
             self._rows(box, self._row_block("set_backup", pair, "set_backup_hint"))
+        # 网盘文件夹同步：存档镜像到网盘的同步文件夹，两台电脑上是同一只（state/sync.py）。
+        # 说明和选好的文件夹共用一行小字，页才不会撑出滚动条
+        self._sync_folder = str(config.sync.folder)
+        self.sync_switch = _Switch(config.sync.enabled)
+        self.sync_switch.toggled.connect(lambda _on: self._queue_save())
+        self.sync_pick = QPushButton()
+        self.sync_pick.clicked.connect(self._pick_sync_folder)
+        self._put(self.sync_pick.setText, "sync_pick")
+        sync_pair = QWidget()
+        sync_row = QHBoxLayout(sync_pair)
+        sync_row.setContentsMargins(0, 0, 0, 0)
+        sync_row.setSpacing(8)
+        sync_row.addWidget(self.sync_switch)
+        sync_row.addWidget(self.sync_pick)
+        sync_row.addStretch(1)
+        self._sect(box, "sect_sync")
+        sync_line = self._row("set_sync", sync_pair, keys=(("sync", "enabled"), ("sync", "folder")))
+        sync_cell = QWidget()
+        sync_box = QVBoxLayout(sync_cell)
+        sync_box.setContentsMargins(0, 0, 0, 0)
+        sync_box.setSpacing(2)
+        sync_box.addWidget(sync_line)
+        self._sync_note = self._note("")
+        self._sync_note.setObjectName("syncFolderNote")
+        set_scaled_style(self._sync_note, NOTE_CSS)
+        self._put(self._show_sync_folder, "set_sync_hint")
+        sync_box.addWidget(self._sync_note)
+        self._rows(box, sync_cell)
         self._sect(box, "sect_ai_advanced")
         self._rows(
             box,
@@ -3099,6 +3127,24 @@ class SettingsDialog(QDialog):
             self._flash_saved(i18n.tr("backup_done", name=path.name))
         else:
             self._fail_status(i18n.tr(reason))
+
+    def _show_sync_folder(self, hint: Optional[str] = None) -> None:
+        """同步那一行底下的说明：说明文案在前，选好的文件夹跟在后头一行。"""
+        text = hint if hint is not None else i18n.tr("set_sync_hint")
+        if self._sync_folder:
+            self._sync_note.setText(f"{text}\n{self._sync_folder}")
+        else:
+            self._sync_note.setText(text)
+
+    def _pick_sync_folder(self) -> None:
+        """选同步文件夹：对话框里挑一个，挑完立刻记下、显示出来。"""
+        start = self._sync_folder or str(Path.home())
+        chosen = QFileDialog.getExistingDirectory(self, i18n.tr("sync_dialog_title"), start)
+        if not chosen:
+            return
+        self._sync_folder = chosen
+        self._show_sync_folder()
+        self._queue_save()
 
     def _ask_backup_path(self) -> Optional[Path]:
         """备份到哪儿：文件对话框自己起名，没写扩展名的补上 ``.desklingbak``。"""
@@ -3634,6 +3680,7 @@ class SettingsDialog(QDialog):
         raw["pomodoro"].update(
             work_min=self.pomodoro_work.value(), break_min=self.pomodoro_break.value()
         )
+        raw["sync"].update(enabled=self.sync_switch.isChecked(), folder=self._sync_folder)
         return config_from_dict(raw, env={})
 
     # ------------------------------------------------------------ 测试连接
