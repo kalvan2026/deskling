@@ -25,7 +25,8 @@
       "daily": {"02-06": {"zh": "…", "en": "…"}},   // 每天一句（拜年）
       "wish": {"zh": "新年快乐", "en": "…"}, "wish_window": "00:00-06:00",  // 跨年那一刻
       "fools": [ … ],                     // 小玩笑（愚人节）：装三秒乱码、原地翻个面
-      "laugh": {"zh": "…", "en": "…"}     // 玩笑开完它笑的那一句
+      "laugh": {"zh": "…", "en": "…"},    // 玩笑开完它笑的那一句
+      "kid": true                         // 这一天它变回小时候的样子（儿童节），天一过就换回来
     }
 
 只用来给剧情定档期、什么效果都没有的条目也可以写（不写 lines / accessory / effect）：
@@ -260,6 +261,7 @@ class Festival:
     fools: Tuple[Fool, ...] = ()  # 小玩笑（愚人节），按开出的先后
     laugh: Tuple[str, str] = ()  # 玩笑开完它笑的那一句 (zh, en)
     idle: Tuple[str, ...] = ()  # 这几天发呆时多出来的小动作（劳动节躺平）
+    kid: bool = False  # 这一天它变回小时候的样子（儿童节；天一过就换回来）
 
     def chatter_for(self, lang: str = "zh") -> Tuple[str, ...]:
         """这个节日的闲话，按说的先后。要的语言没配就说中文的。"""
@@ -516,6 +518,7 @@ def _parse_festival(item: object) -> Optional[Festival]:
         fools=_fools(item.get("fools")),
         laugh=laugh,
         idle=_strings(item.get("idle")),
+        kid=bool(item.get("kid")),
     )
 
 

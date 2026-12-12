@@ -815,6 +815,45 @@
       "breath": true,
       "card": true,
       "_note": "深呼吸的节拍是方形呼吸法（box breathing）：吸气四拍、屏息四拍、呼气四拍、停四拍，放松练习里常用的节拍，做四轮约一分钟。只是陪你呼吸，没有任何治疗式的承诺。"
+    },
+    {
+      "id": "children_day",
+      "name": "儿童节",
+      "name_en": "Children's Day",
+      "start": "06-01",
+      "end": "06-01",
+      "kid": true,
+      "reaction": "hearts",
+      "idle": ["blow"],
+      "lines": {
+        "zh": [
+          "今天变回小时候",
+          "小小的，但角落没变",
+          "圆一圈，眼睛没变大呀"
+        ],
+        "en": [
+          "Back to my little days",
+          "Small me, same corner",
+          "Rounder, but the eyes were already big"
+        ]
+      },
+      "chatter": {
+        "zh": [
+          "小时候的角落也是这个",
+          "吹个泡泡给你看",
+          "泡泡飞得比我高",
+          "你小时候也过这一天",
+          "长大一点也没关系，慢慢来"
+        ],
+        "en": [
+          "Even little me had this corner",
+          "Watch me blow a bubble",
+          "It floats higher than me",
+          "You were little on this day too",
+          "Growing up can wait"
+        ]
+      },
+      "_note": "kid 写真的这一天：它变成幼年版（资源包模板捏的那只小的），天一过换回来。幼年版只是替补一天，不进角色菜单，养不成小孩。"
     }
   ]
 }

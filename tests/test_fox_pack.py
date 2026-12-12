@@ -129,8 +129,8 @@ def test_the_fox_is_shipped_as_a_pack_not_as_code(home):
     assert packs.apply(home, []) == ()
     assert get("fox").id == "fox"
     assert packs.loaded() == ()
-    # 内置包按 id 字典序：狐狸在前，共创大赛的纪念包在后
-    assert [info.id for info in packs.builtin()] == ["fox", "laurel"]
+    # 内置包按 id 字典序：狐狸在前，儿童节的幼年版居中，共创大赛的纪念包在后
+    assert [info.id for info in packs.builtin()] == ["fox", "kids", "laurel"]
 
     manifest = fox_file("pack.json")
     assert (manifest["id"], manifest["name"], manifest["license"]) == ("fox", "小狐狸", "MIT")
@@ -150,13 +150,23 @@ def test_the_fox_is_registered_with_a_brother_and_a_sister():
     assert ch.variant("m").palette["body_top"] != ch.variant("f").palette["body_top"]
     assert ch.variant("m").palette["ear_in"] != ch.variant("f").palette["ear_in"]
     assert ch.check() == []
-    assert [c.id for c in registered()] == ["cat", "duck", "penguin", "fox"]
+    assert [c.id for c in registered()] == [
+        "cat",
+        "duck",
+        "penguin",
+        "fox",
+        "kid_cat",
+        "kid_duck",
+        "kid_fox",
+        "kid_penguin",
+    ]
     # 来历写在 persona 里：第二个从桌外出来见习的，要写见习手记
     assert "桌外" in ch.persona and "见习" in ch.persona and "手记" in ch.persona
     assert "第二个" in ch.persona and "冰冰" in ch.persona
-    # 名字和口头禅是它自己的，不和前三只撞
+    # 名字和口头禅是它自己的，不和前三只撞。幼年版不算：它们的名字、口头禅
+    # 本来就该跟着原型（小茸茸还是嗷呜），另有 tests/test_kids.py 守着
     for other in registered():
-        if other.id != "fox":
+        if other.id != "fox" and not other.kid_of:
             assert other.name != ch.name and other.catchphrase != ch.catchphrase
             assert ch.catchphrase not in other.lines.greeting
 
@@ -552,7 +562,10 @@ def test_menu_names_the_fox_in_english_too(qapp):
 def test_check_report_names_the_fox(home):
     text = app.describe(home, config_from_dict({}, env={}))
     line = next(row for row in text.splitlines() if row.startswith("角色:"))
-    assert line == "角色: cat(m/f)，duck(m/f)，penguin(m/f)，fox(m/f)"
+    assert line == (
+        "角色: cat(m/f)，duck(m/f)，penguin(m/f)，fox(m/f)，"
+        "kid_cat(m/f)，kid_duck(m/f)，kid_fox(m/f)，kid_penguin(m/f)"
+    )
     assert (
         "资源包: 没有（有的话放进主目录的 packs 文件夹，再到设置里启用）" in text
     )  # 内置的不算用户启用的包

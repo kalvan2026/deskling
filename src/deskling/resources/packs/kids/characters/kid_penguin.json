@@ -1,0 +1,315 @@
+{
+  "_说明": "企鹅冰冰的小时候：圆一圈，眼睛大一号，毛是绒绒的灰。kid_of 写明它是谁的小时候，儿童节当天替补上场。",
+  "name": "小冰冰",
+  "names": {
+    "en": "Little Bing"
+  },
+  "emoji": "🐧",
+  "kid_of": "penguin",
+  "catchphrase": "嘎唧",
+  "persona": "企鹅冰冰的小时候。绒绒毛还没换成黑白礼服，整只灰扑扑的圆；走路摇摇晃晃，肚子贴地滑行比走快，爱看任何会滚动的东西。",
+  "template": {
+    "body": {
+      "rx": 37,
+      "ry": 31,
+      "cy": 72
+    },
+    "eyes": {
+      "dx": 10.5,
+      "dy": -1,
+      "rx": 6.6,
+      "ry": 8.6
+    },
+    "mouth": "dot",
+    "blush": {
+      "show": true,
+      "dx": 18,
+      "dy": 10
+    },
+    "belly": true,
+    "feet": true,
+    "colors": {
+      "out": [
+        58,
+        50,
+        66
+      ],
+      "body_top": [
+        116,
+        108,
+        132
+      ],
+      "body_bot": [
+        94,
+        86,
+        112
+      ],
+      "blush": [
+        255,
+        150,
+        170
+      ],
+      "eye": [
+        47,
+        44,
+        66
+      ],
+      "belly": [
+        255,
+        248,
+        236
+      ],
+      "foot": [
+        250,
+        156,
+        66
+      ],
+      "nose": [
+        255,
+        168,
+        86
+      ]
+    }
+  },
+  "variants": [
+    {
+      "id": "m",
+      "name": "小冰冰",
+      "names": {
+        "en": "Little Bing"
+      },
+      "palette": {},
+      "decor": [
+        "collar"
+      ]
+    },
+    {
+      "id": "f",
+      "name": "小冰妹妹",
+      "names": {
+        "en": "Little Bing sister"
+      },
+      "palette": {
+        "out": [
+          90,
+          82,
+          102
+        ],
+        "body_top": [
+          166,
+          162,
+          180
+        ],
+        "body_bot": [
+          142,
+          138,
+          160
+        ],
+        "blush": [
+          255,
+          138,
+          158
+        ],
+        "eye": [
+          47,
+          44,
+          66
+        ],
+        "belly": [
+          255,
+          248,
+          236
+        ],
+        "foot": [
+          250,
+          156,
+          66
+        ],
+        "nose": [
+          255,
+          168,
+          86
+        ]
+      },
+      "decor": [
+        "bow",
+        "lashes"
+      ]
+    }
+  ],
+  "lines": {
+    "zh": {
+      "greeting": "噗！今天毛是绒的",
+      "idle": [
+        "噗~",
+        "绒毛还没换礼服",
+        "肚皮滑行比走快",
+        "摇摇摆摆，走直线难",
+        "圆珠笔滚走了，追！",
+        "小翅膀还没长开",
+        "站在原地就是一座小山",
+        "肚子贴地，凉丝丝的",
+        "梦见鱼从天上掉",
+        "一步两摇，三步一停",
+        "冰面可滑了，正好",
+        "绒毛蓬蓬的，摸摸",
+        "围巾还没我的翅膀宽",
+        "雪球和我一般圆",
+        "坐下就是一个圆墩",
+        "看看窗外，雪停没停",
+        "爪印是三个小点点",
+        "打了个滚，又停回来",
+        "今天的云也圆滚滚",
+        "噗，我藏了一颗小石子"
+      ],
+      "land": [
+        "噗！",
+        "肚皮先着地",
+        "晃一下，站好"
+      ],
+      "sleep": [
+        "站着睡一小觉",
+        "嘴埋进绒毛里",
+        "梦见冰山"
+      ],
+      "wake": [
+        "噗，醒了",
+        "抖抖绒毛",
+        "再滑一圈"
+      ],
+      "owner_back": [
+        "噗！回来啦",
+        "我滚过来接你",
+        "今天也滑了好多趟"
+      ],
+      "come": [
+        "摇着来了",
+        "噗，滑过来",
+        "快过小短腿"
+      ],
+      "morph": [
+        "变回小企鹅",
+        "噗，绒绒的",
+        "今天当小孩"
+      ],
+      "morph_variant": [
+        "换了个样子",
+        "这样圆吗"
+      ],
+      "bye": [
+        "你忙，我去滑冰",
+        "噗，看好小角落"
+      ],
+      "timed": {
+        "night": [
+          "星星也圆滚滚",
+          "困了，噗"
+        ]
+      },
+      "mood": {
+        "happy": [
+          "噗噗噗！",
+          "滑行三圈"
+        ],
+        "calm": [
+          "站着看雪",
+          "安安静静圆着"
+        ]
+      },
+      "personality": {
+        "curious": [
+          "圆的都会滚吗"
+        ],
+        "shy": [
+          "肚皮贴地躲着"
+        ]
+      },
+      "feed": {
+        "hint": [
+          "想吃一小口鱼",
+          "噗，闻闻"
+        ],
+        "like": [
+          "好吃到打滑",
+          "噗噗！还要"
+        ],
+        "full": [
+          "肚子更圆了",
+          "吃不下了，噗"
+        ]
+      }
+    },
+    "en": {
+      "greeting": "Fluff day today",
+      "idle": [
+        "Fluff, not a tuxedo yet",
+        "Belly-slide beats walking",
+        "Waddle in a straight line: hard",
+        "The pen rolled! Chase",
+        "Little wings, not open yet",
+        "Standing: a small hill",
+        "Belly on floor, cool",
+        "Dreamed fish fell from the sky",
+        "Ice is slippery. Perfect",
+        "Fluff is poofy, pet it",
+        "A snowball, as round as me",
+        "Sitting: a round stump",
+        "Paw prints: three dots",
+        "Rolled once, rolled back",
+        "I hid a pebble"
+      ],
+      "land": [
+        "Puff!",
+        "Belly first",
+        "Wobble, stand"
+      ],
+      "sleep": [
+        "A standing nap",
+        "Beak in fluff",
+        "Iceberg dreams"
+      ],
+      "wake": [
+        "Puff, awake",
+        "Shake the fluff",
+        "One more slide"
+      ],
+      "owner_back": [
+        "Puff! You're back",
+        "I rolled over to meet you",
+        "So many slides today"
+      ],
+      "come": [
+        "Waddling over",
+        "Puff, sliding",
+        "Faster than short legs"
+      ],
+      "morph": [
+        "Little penguin again",
+        "Puff, fluffy",
+        "A kid day"
+      ],
+      "morph_variant": [
+        "New look",
+        "Round enough"
+      ],
+      "bye": [
+        "You work, I'll slide",
+        "Puff, guarding the corner"
+      ],
+      "feed": {
+        "hint": [
+          "A small bite of fish",
+          "Puff, sniff"
+        ],
+        "like": [
+          "Slippery-good",
+          "Puff! More"
+        ],
+        "full": [
+          "Even rounder",
+          "No more, puff"
+        ]
+      }
+    }
+  }
+}

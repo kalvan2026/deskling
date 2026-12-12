@@ -53,6 +53,7 @@ FRAMES = {
     "lie": 4,
     "guard": 4,
     "breathe": 16,
+    "blow": 8,
 }
 SECONDS = {
     "listen": 1.6,
@@ -63,6 +64,7 @@ SECONDS = {
     "lie": 0.28,
     "guard": 0.28,
     "breathe": 16.0,
+    "blow": 0.56,
 }
 # 躺着做的（侧身躺下歇着，劳动节）。「都是站着做的」那条通用约束对它不适用
 LYING = ("lie",)

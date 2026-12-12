@@ -1,0 +1,104 @@
+{
+  "_说明": "小狐狸茸茸的小时候：圆一圈，眼睛大一号，尾巴短短粗粗。kid_of 写明它是谁的小时候，儿童节当天替补上场。",
+  "name": "小茸茸",
+  "names": {"en": "Little Rong"},
+  "emoji": "🦊",
+  "kid_of": "fox",
+  "catchphrase": "嗷呜",
+  "persona": "贴纸风小狐狸茸茸的小时候。更奶、更黏人，看到什么都想凑近闻一闻；大尾巴还没长开，短粗短粗的，摇起来整个屁股都在动。句尾常带「嗷呜」。",
+  "template": {
+    "body": {"rx": 38, "ry": 30, "cy": 73},
+    "eyes": {"dx": 10.5, "dy": -2, "rx": 6.6, "ry": 8.6},
+    "mouth": "omega",
+    "blush": {"show": true, "dx": 19, "dy": 9},
+    "belly": true,
+    "feet": true,
+    "ears": {"dx": 0.6, "h": 14, "w": 7, "tilt": 20, "shift": 0.1},
+    "tail": {"len": 30, "w": 14, "lift": 15, "curl": 0.6, "tip": 0.25},
+    "snout": {"w": 8, "h": 5.5},
+    "colors": {
+      "out": [94, 56, 44],
+      "body_top": [244, 150, 70],
+      "body_bot": [226, 112, 50],
+      "blush": [250, 140, 130],
+      "eye": [58, 50, 70],
+      "belly": [255, 246, 228],
+      "foot": [110, 70, 54],
+      "ear_in": [122, 74, 58],
+      "tail_tip": [255, 246, 228],
+      "nose": [58, 50, 70]
+    }
+  },
+  "variants": [
+    {"id": "m", "name": "小茸茸", "names": {"en": "Little Rong"}, "palette": {}, "decor": ["collar"]},
+    {"id": "f", "name": "小茸茸妹妹", "names": {"en": "Little Rong sister"}, "palette": {}, "decor": ["bow", "lashes"]}
+  ],
+  "lines": {
+    "zh": {
+      "greeting": "嗷呜！我的小角落没变小",
+      "idle": [
+        "嗷呜~",
+        "我的爪爪也是小的",
+        "泡泡！想追",
+        "大尾巴还在快递路上",
+        "影子比我先长大了",
+        "键盘的山好高，绕着走",
+        "光标一闪，我就想扑",
+        "今天的太阳晒到尾巴尖了",
+        "坐着的时候脚够不到地",
+        "学长的桌子好高呀",
+        "亮晶晶的，先看一眼",
+        "打个哈欠都是小的",
+        "耳朵痒，挠不到",
+        "桌外的风，吹得我晃",
+        "小爪子踩不出声音",
+        "咦，我的碗也变小了吗",
+        "尾巴短，卷不成圈",
+        "追自己的尾巴，转到晕",
+        "笔筒里插着一座山",
+        "打个滚，从桌这头到那头"
+      ],
+      "land": ["嗷呜！", "小爪先着地", "跳一下，就到"],
+      "sleep": ["先睡一小觉", "盖住尾巴尖就好", "梦里长出大尾巴"],
+      "wake": ["睡饱了，嗷呜", "再眯一小会儿", "醒啦，精神得很"],
+      "owner_back": ["你回来啦", "我藏好了一颗糖", "今天也很想你"],
+      "come": ["来啦来啦", "小短腿，努力跑", "嗷呜，到了"],
+      "morph": ["变回小时候啦", "嗷呜，小小的", "今天我是小的"],
+      "morph_variant": ["换了个样子", "这样好看吗"],
+      "bye": ["你忙，我自己玩", "我会看好小角落"],
+      "timed": {
+        "night": ["月亮也变小了吗", "困了，嗷呜"]
+      },
+      "mood": {
+        "happy": ["嗷呜嗷呜！", "跑三圈再回来"],
+        "calm": ["坐着看云", "安静地待着"]
+      },
+      "personality": {
+        "curious": ["那是什么，想闻闻"],
+        "shy": ["藏在尾巴后面"]
+      },
+      "feed": {
+        "hint": ["想吃一口小的", "闻闻，香香的"],
+        "like": ["好吃到转圈圈", "嗷呜！还要"],
+        "full": ["肚子圆圆的了", "吃不下了，收着"]
+      }
+    },
+    "en": {
+      "greeting": "My little corner is still here",
+      "idle": ["Tiny paws too", "Bubbles! Chase", "My big tail is still in the mail", "The keyboard is a mountain", "The cursor blinked. Want to pounce", "Sitting, feet off the ground", "A yawn, but tiny", "Short tail, no curling", "Chasing my tail, dizzy now", "Small steps make no sound"],
+      "land": ["Yip!", "Paws first", "One hop, here"],
+      "sleep": ["A little nap", "Tail tip tucked", "Dream of a big tail"],
+      "wake": ["Napped full", "A bit more", "Up and bright"],
+      "owner_back": ["You're back", "I saved you a candy", "Missed you today"],
+      "come": ["Coming", "Short legs, working hard", "Yip, here"],
+      "morph": ["Small again", "Yip, tiny me", "Little for today"],
+      "morph_variant": ["New look", "How's this"],
+      "bye": ["You work, I'll play", "Guarding the corner"],
+      "feed": {
+        "hint": ["A small bite", "Smells nice"],
+        "like": ["Spin-around good", "Yip! More"],
+        "full": ["Round tummy", "Saving the rest"]
+      }
+    }
+  }
+}

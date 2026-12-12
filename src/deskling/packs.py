@@ -517,6 +517,7 @@ def _load_character(info: PackInfo, path: Path, applied: _Applied) -> List[str]:
         catchphrase=str(data.get("catchphrase") or "…").strip() or "…",
         persona=str(data.get("persona") or "").strip(),
         hat_anchor=render_template.hat_anchor(t),
+        kid_of=str(data.get("kid_of") or "").strip(),
     )
     problems = character.check()
     if problems:

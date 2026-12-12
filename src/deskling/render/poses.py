@@ -58,6 +58,7 @@ NEW_STATES = (
     "lie",
     "guard",
     "breathe",
+    "blow",
 )
 
 STATES = OLD_STATES + NEW_STATES
@@ -393,6 +394,21 @@ def build_poses(state):
             else:  # 停：原样歇着
                 br = 1.0
             o["br"] = round(br, 4)
+            poses.append(o)
+    elif state == "blow":
+        # 吹泡泡：鼓起腮帮子、嘴撅成一个小圆、把泡泡送出去，再眯眼笑一下。
+        # 八帧一轮：0-1 吸一小口气，2 撅嘴，3-4 吹出去（泡泡就是这时候出来的，
+        # 窗口那层看帧号冒泡泡），5-6 得意地眯眼，7 收回原样。
+        br_peak = (1.0, 1.03, 1.045, 1.02, 1.0, 1.0, 1.0, 1.0)
+        mouths = ("n", "n", "o", "o", "o", "smile", "smile", "n")
+        eyes = ("open", "open", "open", "open", "open", "closed", "closed", "open")
+        for i in range(8):
+            o = _blank(i / 8)
+            o["br"] = br_peak[i]
+            o["mouth"] = mouths[i]
+            o["eye"] = eyes[i]
+            o["dy"] = round(math.sin(i / 8 * tau) * 0.8, 2)
+            o["tail"] = round(math.sin(i / 8 * tau + 0.6) * 6, 1)
             poses.append(o)
     return poses
 

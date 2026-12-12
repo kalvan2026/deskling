@@ -100,6 +100,9 @@ class Character:
     # 头心的位置（画面坐标）。点头、仰头时头绕着它转，戴在头上的配饰（圣诞帽）
     # 要跟着一起动，就得知道它在哪儿。不填的，配饰只跟着头上下挪。
     head_pivot: Optional[Tuple[float, float]] = None
+    # 这是谁的小时候（原型角色的 id）。空串是平常的角色。幼年版只在儿童节当天
+    # 替补上场（behavior/sim.py 的 settle_kid），不进右键菜单，不能长期当角色。
+    kid_of: str = ""
 
     def display_name(self, lang: str) -> str:
         """按语言取角色显示名；没这种语言就回退默认名。"""

@@ -1,0 +1,109 @@
+{
+  "_说明": "猫猫的小时候：圆一圈，眼睛大一号。kid_of 写明它是谁的小时候，儿童节当天替补上场。",
+  "name": "小猫猫",
+  "names": {"en": "Little cat"},
+  "emoji": "🐱",
+  "kid_of": "cat",
+  "catchphrase": "喵",
+  "persona": "橘猫猫和奶油猫猫的小时候。奶声奶气，走路还不稳，追什么都想扑；最喜欢晒着太阳打小盹，尾巴短短的还不会卷。",
+  "template": {
+    "body": {"rx": 38, "ry": 30, "cy": 73},
+    "eyes": {"dx": 10.5, "dy": -2, "rx": 6.6, "ry": 8.6},
+    "mouth": "omega",
+    "blush": {"show": true, "dx": 19, "dy": 9},
+    "belly": true,
+    "feet": true,
+    "ears": {"dx": 0.6, "h": 15, "w": 8, "tilt": 18, "shift": 0.1},
+    "tail": {"len": 26, "w": 11, "lift": 12, "curl": 0.5, "tip": 0.2},
+    "colors": {
+      "out": [94, 62, 46],
+      "body_top": [255, 202, 138],
+      "body_bot": [247, 155, 78],
+      "blush": [255, 150, 170],
+      "eye": [47, 44, 66],
+      "belly": [255, 246, 232],
+      "foot": [223, 140, 72],
+      "ear_in": [255, 138, 164],
+      "nose": [255, 138, 164]
+    }
+  },
+  "variants": [
+    {
+      "id": "m", "name": "小猫猫", "names": {"en": "Little cat"},
+      "palette": {}, "decor": ["collar"]
+    },
+    {
+      "id": "f", "name": "小奶油", "names": {"en": "Little cream"},
+      "palette": {
+        "out": [133, 94, 82], "body_top": [255, 240, 222], "body_bot": [252, 214, 186],
+        "blush": [255, 138, 158], "eye": [58, 50, 70], "belly": [255, 251, 246],
+        "foot": [243, 206, 182], "ear_in": [255, 158, 178], "nose": [255, 158, 178]
+      },
+      "decor": ["bow", "lashes"]
+    }
+  ],
+  "lines": {
+    "zh": {
+      "greeting": "喵！今天我是小猫猫",
+      "idle": [
+        "喵~",
+        "爪爪还没长大力气",
+        "想扑那个光标",
+        "晒到太阳的地方都是我的",
+        "尾巴追不上，转圈圈",
+        "耳朵还没立稳，歪歪的",
+        "打个滚，就到桌边了",
+        "胡须量过了，缝隙钻不过",
+        "小奶猫的喵比较轻",
+        "枕头那么大的纸箱，睡得下",
+        "伸个懒腰，才够到桌沿",
+        "你的笔会动！想按住",
+        "眯一小会儿，就一小会儿",
+        "小名还没想好，先叫小猫",
+        "咦，影子也变小了",
+        "追尾巴，追到了",
+        "毛是软的，爪是小的",
+        "喝水的碗沿够得着",
+        "桌上的杯子别动，先看着",
+        "小猫的午觉长一点"
+      ],
+      "land": ["喵！", "轻轻落地", "跳一下，就到"],
+      "sleep": ["睡成一小团", "尾巴盖住鼻子", "做个小小的梦"],
+      "wake": ["醒啦，喵", "再趴一会儿", "耳朵支起来了"],
+      "owner_back": ["喵！回来啦", "我睡了一小觉", "想你了，喵"],
+      "come": ["小碎步，来了", "喵，等等我", "跑起来啦"],
+      "morph": ["变小猫啦", "喵，小小的", "今天当小猫"],
+      "morph_variant": ["换了个样子", "这样可爱吗"],
+      "bye": ["你忙，我自己玩", "看好小角落，喵"],
+      "timed": {
+        "night": ["月亮也软软的", "困了，喵"]
+      },
+      "mood": {
+        "happy": ["喵喵喵！", "绕圈跑三圈"],
+        "calm": ["趴着晒太阳", "安安静静"]
+      },
+      "personality": {
+        "curious": ["那个会动吗"],
+        "shy": ["先躲一小下"]
+      },
+      "feed": {
+        "hint": ["想吃一小口", "香香的，闻闻"],
+        "like": ["好吃到眯眼", "喵！还想吃"],
+        "full": ["肚子圆鼓鼓", "吃不下啦，喵"]
+      }
+    },
+    "en": {
+      "greeting": "Meow! Little cat today",
+      "idle": ["Paws not strong yet", "Want to pounce on the cursor", "Sunny spots are mine", "Chasing my tail, round and round", "Ears still wobbly", "A tiny meow", "The box is my bed", "A stretch just reaches the desk", "Your pen moves! Want to pin it", "The shadow got small too", "Caught my tail", "Whiskers measured: no squeezing through", "Little cats nap longer"],
+      "land": ["Meow!", "Soft landing", "One hop, here"],
+      "sleep": ["Curled up small", "Tail over my nose", "A little dream"],
+      "wake": ["Up, meow", "A bit longer", "Ears up"],
+      "owner_back": ["Meow! You're back", "I had a nap", "Missed you"],
+      "come": ["Tiny steps", "Meow, wait up", "Running"],
+      "morph": ["Kitten again", "Meow, tiny", "Little cat today"],
+      "morph_variant": ["New look", "Cute like this"],
+      "bye": ["You work, I'll play", "Guarding the corner"],
+      "feed": {"hint": ["A small bite", "Smells nice"], "like": ["Eye-squint good", "Meow! More"], "full": ["Round tummy", "No more, meow"]}
+    }
+  }
+}

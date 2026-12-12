@@ -128,6 +128,9 @@ class Upkeep:
             and self._signals.context.state == STATE_FOCUSING
         )
         # 节日：第一次过节的纪念、到点的拜年和跨年那一句、一天一次的小动效
+        # 儿童节的变回小时候 / 天过之后的换回来：每轮都先对一次表（幂等，不用记账）
+        if self._festivals is not None:
+            self.sim.settle_kid(any(ev.kid for ev in self._festivals.active(now)), now)
         if self._festivals is not None and self._festivals.active(now):
             self.sim.note_milestone("first_festival", now)
             # 陪它过过的节记下来：有的配饰过了哪个节才到手（behavior/unlocks.py）

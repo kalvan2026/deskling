@@ -32,6 +32,7 @@ from deskling.ai.chat import Conversation
 from deskling.audio.player import SoundPlayer
 from deskling.behavior.bond import CHASE_MIN_BOND
 from deskling.behavior.idle_actions import IdleActionScheduler
+from deskling.behavior.particles import Bubble
 from deskling.behavior.sim import Bounds, PetSim, clamp_to_bounds, pick_screen_rect
 from deskling.core import i18n
 from deskling.core.events import EventBus
@@ -351,6 +352,10 @@ class PetWindow(QWidget):
         self._dream_last = float("-inf")  # 上一个梦什么时候散的（没梦可做时，是上一次问过的时候）
         self._dream_ended = float("-inf")  # 上一次梦散掉的时刻：Zzz 从这一刻起重新浮上来
         self._sleep_since: Optional[float] = None  # 这一觉从何时睡下（醒着是 None）
+
+        # ---- 吹泡泡（儿童节的小动作「blow」）：窗口这一层自持的一串泡泡 ----
+        self._bubbles: List[Bubble] = []
+        self._blow_at = 0.0  # 上一个泡泡是什么时候冒出来的
 
         # ---- 读屏软件：这是谁、它此刻在说什么 ----
         self._a11y_name = ""
@@ -820,6 +825,21 @@ class PetWindow(QWidget):
             self.npc.set_sway(not quiet)
 
         self._update_dream(now)
+        self._update_bubbles(now)
+
+    def _update_bubbles(self, now: float) -> None:
+        """吹泡泡（儿童节的小动作「blow」）的泡泡：动作在吹的时候隔一会儿从嘴边
+        冒一个，其余时候只管把已有的推着走、散掉。泡泡是画面上的事，不进行为。"""
+        if self._idle_action == "blow" and now - self._blow_at >= 0.55:
+            self._blow_at = now  # 一口气吹两三个，别像连珠炮
+            self._bubbles.append(Bubble(PAD + SW // 2, self._feet_y() - 36))
+        for b in self._bubbles:
+            b.tick(self._tick_dt())
+        self._bubbles = [b for b in self._bubbles if b.alpha() > 0]
+
+    def _tick_dt(self) -> float:
+        """这一拍的时长（秒），照动画计时器的间隔算。"""
+        return max(0.01, self.anim_timer.interval() / 1000.0)
 
     def _update_dream(self, now: float) -> None:
         """每一拍看一眼梦泡：到点了的散掉；睡实了、头顶没在说话，就问一句这会儿梦什么。
@@ -1069,6 +1089,24 @@ class PetWindow(QWidget):
             p.setBrush(QColor(*HEART_FILL[:3], int(220 * alpha)))
             p.drawPath(heart_path(h.x, h.y, h.size))
         if sim.hearts:
+            p.restore()
+
+        # 吹出来的泡泡（儿童节的小动作）：一层透明泡——淡淡的描边，左上一粒高光
+        if self._bubbles:
+            p.save()
+            p.translate(0.0, self._bubble_extra)
+            for b in self._bubbles:
+                alpha = b.alpha()
+                p.setPen(QPen(QColor(148, 190, 230, int(190 * alpha)), 1.1))
+                p.setBrush(QColor(235, 246, 255, int(52 * alpha)))
+                p.drawEllipse(QPointF(b.x, b.y), b.size, b.size)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(255, 255, 255, int(200 * alpha)))
+                p.drawEllipse(
+                    QPointF(b.x - b.size * 0.35, b.y - b.size * 0.38),
+                    b.size * 0.24,
+                    b.size * 0.24,
+                )
             p.restore()
 
         # 雪天呼出的白汽：一小团半透明的暖白雾，跟爱心一样记的是窗口坐标

@@ -1,0 +1,103 @@
+{
+  "_说明": "鸭鸭的小时候：圆一圈，眼睛大一号，还是一只小黄鸭。kid_of 写明它是谁的小时候，儿童节当天替补上场。",
+  "name": "小鸭鸭",
+  "names": {"en": "Little duck"},
+  "emoji": "🐤",
+  "kid_of": "duck",
+  "catchphrase": "嘎",
+  "persona": "小黄鸭鸭鸭的小时候。走一步晃三晃，鞋还没穿稳就想下水；嘴里整天嘎嘎的，看到圆圆的东西都想坐上去。",
+  "template": {
+    "body": {"rx": 38, "ry": 29, "cy": 73},
+    "eyes": {"dx": 10.5, "dy": -2, "rx": 6.6, "ry": 8.6},
+    "mouth": "dot",
+    "blush": {"show": true, "dx": 19, "dy": 9},
+    "belly": true,
+    "feet": true,
+    "colors": {
+      "out": [156, 118, 42],
+      "body_top": [255, 224, 110],
+      "body_bot": [248, 198, 76],
+      "blush": [255, 160, 150],
+      "eye": [47, 44, 66],
+      "belly": [255, 246, 228],
+      "foot": [250, 160, 60],
+      "nose": [255, 150, 62]
+    }
+  },
+  "variants": [
+    {"id": "m", "name": "小鸭鸭", "names": {"en": "Little duck"}, "palette": {}, "decor": ["collar"]},
+    {
+      "id": "f", "name": "小鸭妹妹", "names": {"en": "Little duck sister"},
+      "palette": {
+        "out": [156, 118, 42], "body_top": [255, 230, 126], "body_bot": [250, 206, 92],
+        "blush": [255, 160, 150], "eye": [47, 44, 66], "belly": [255, 246, 228],
+        "foot": [250, 160, 60], "nose": [255, 150, 62]
+      },
+      "decor": ["bow", "lashes"]
+    }
+  ],
+  "lines": {
+    "zh": {
+      "greeting": "嘎！摇摇摆摆来啦",
+      "idle": [
+        "嘎~",
+        "走路一晃一晃的",
+        "圆圆的，都想坐上去",
+        "还没长成大白鹅那么大",
+        "水花要先试温度",
+        "脚掌是橙色的小扇子",
+        "游一圈，就转三下",
+        "嘎嘎嘎，翻译过来是真好",
+        "橡皮鸭是我的同行",
+        "一步一晃，三步一歇",
+        "小翅膀扑腾，飞不高",
+        "泡泡破了，嘎一声",
+        "尾巴翘翘的，别理它",
+        "桌边看一下下就好",
+        "雨点落下来，嘎？",
+        "今天晃了好多路",
+        "圆杯子，圆碗，都好",
+        "梦里在游游泳",
+        "扇扇脚掌，晾晾干",
+        "嘎！太阳晒到背了"
+      ],
+      "land": ["嘎！", "摇摇摆摆落地", "晃一下，站稳"],
+      "sleep": ["把头埋翅膀里", "坐着睡，晃着睡", "梦里有小水坑"],
+      "wake": ["嘎，睡好了", "抖抖毛", "再晃一圈"],
+      "owner_back": ["嘎！回来啦", "我存了一个泡泡", "跟你摇摇摆摆"],
+      "come": ["摇摇晃晃来了", "嘎，快步走", "稳住，稳住"],
+      "morph": ["变小黄鸭啦", "嘎，圆圆的", "晃晃悠悠的一天"],
+      "morph_variant": ["换了个样子", "这样行吗"],
+      "bye": ["你忙，我遛弯去", "嘎，回头见"],
+      "timed": {
+        "night": ["月亮圆得想坐", "困了，嘎"]
+      },
+      "mood": {
+        "happy": ["嘎嘎嘎！", "原地晃三圈"],
+        "calm": ["浮着，不游", "安静地漂着"]
+      },
+      "personality": {
+        "curious": ["圆圆的，坐坐看"],
+        "shy": ["先躲到桌子下"]
+      },
+      "feed": {
+        "hint": ["想吃一小粒", "嘎，闻闻"],
+        "like": ["好吃到晃圈", "嘎嘎！再来"],
+        "full": ["肚子圆圆", "吃不下啦，嘎"]
+      }
+    },
+    "en": {
+      "greeting": "Waddle waddle, here",
+      "idle": ["Waddle waddle", "Want to sit on round things", "Not goose-sized yet", "Orange paddle feet", "Swim once, spin thrice", "Rubber duck is my colleague", "One step, one wobble", "Little wings, low flights", "The bubble popped, quack", "A puddle in my dream", "Paddling my feet dry", "Quack! Sun on my back"],
+      "land": ["Quack!", "Wobble landing", "Steady now"],
+      "sleep": ["Head in my wing", "Sleep sitting, sway", "Puddle dreams"],
+      "wake": ["Quack, slept well", "Shake the feathers", "One more waddle"],
+      "owner_back": ["Quack! You're back", "I saved a bubble", "Waddling to you"],
+      "come": ["Waddling over", "Quack, hurry", "Steady, steady"],
+      "morph": ["Little duck again", "Quack, round", "A waddle day"],
+      "morph_variant": ["New look", "This okay"],
+      "bye": ["You work, I'll wander", "Quack, see you"],
+      "feed": {"hint": ["A small grain", "Quack, sniff"], "like": ["Waddle-dance good", "Quack! More"], "full": ["Round tummy", "No more, quack"]}
+    }
+  }
+}

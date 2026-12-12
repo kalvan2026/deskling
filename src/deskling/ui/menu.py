@@ -223,7 +223,10 @@ class PetMenuBuilder:
         lang = i18n.language()
         role_menu = menu.addMenu(icons.emoji_icon("🐾"), i18n.tr("menu_roles"))
         group = QActionGroup(role_menu)
+        # 幼年版不进菜单：它只在儿童节替一天，不能被挑来长期当角色
         for ch in registered():
+            if ch.kid_of:
+                continue
             act = QAction(ch.display_name(lang), role_menu, checkable=True)
             act.setIcon(icons.emoji_icon(ch.emoji))
             act.setChecked(ch.id == character.id)

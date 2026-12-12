@@ -78,3 +78,28 @@ class Breath:
 
     def alpha(self):
         return max(0.0, 1.0 - self.life / 1.5)
+
+
+class Bubble:
+    """吹出来的泡泡：从嘴边冒出来，晃晃悠悠往上飘，边飘边鼓，到头薄成一层就没了。"""
+
+    __slots__ = ("x", "y", "vx", "vy", "life", "size")
+
+    def __init__(self, x, y, rng=random):
+        self.x, self.y = x, y
+        self.vx = rng.uniform(-5.0, 5.0)
+        self.vy = rng.uniform(-24.0, -14.0)
+        self.life = 0.0
+        self.size = rng.uniform(2.2, 3.6)
+
+    def tick(self, dt):
+        self.life += dt
+        self.x += self.vx * dt + math.sin(self.life * 5.0) * 0.45
+        self.y += self.vy * dt
+        self.size += 5.0 * dt  # 泡泡边飘边鼓
+
+    def alpha(self):
+        """前一段实打实的；最后薄薄一层，像破之前那一下。"""
+        if self.life < 1.05:
+            return 1.0
+        return max(0.0, 1.0 - (self.life - 1.05) / 0.3)

@@ -69,6 +69,7 @@ from deskling.behavior.story import POSE_STEPS, Beat, StoryPlayer, days_since
 from deskling.behavior.unlocks import Wardrobe, is_unlocked, newly_granted
 from deskling.characters import accessories as registry
 from deskling.characters import get as get_character
+from deskling.characters import registered
 from deskling.characters.base import Character, Lines, localized_lines
 from deskling.core import i18n
 from deskling.core.config import AppConfig
@@ -3311,6 +3312,31 @@ class PetSim:
         if self._bus is not None:
             self._bus.emit("pet.variant_changed", now, variant=variant_id)
         return True
+
+    def settle_kid(self, little: bool, now: Optional[float] = None) -> bool:
+        """儿童节的变回小时候 / 天过之后的换回来（``upkeep`` 每一轮对一次表）。
+
+        ``little=True`` 且现在不是幼年版：变成当前角色的小时候（幼年版在登记表里
+        写着 ``kid_of`` 是谁）。今天你手动变身成别的角色，下一轮也会跟着变成那只的
+        小时候——反正今天大家都是小孩。
+        ``little=False`` 且现在是幼年版：变回 ``kid_of`` 指的那只。存档落在幼年版上
+        （昨天退程序时还是儿童节）也一样，一开机对表就换回来。
+        变不了（没有对应的幼年版 / 原型不在了）就保持原样。返回动没动。
+        """
+        current = self._character
+        if little:
+            if current.kid_of:
+                return False  # 已经是幼年版
+            little_id = next((c.id for c in registered() if c.kid_of == current.id), "")
+            if not little_id:
+                return False  # 这只角色没有幼年版
+            return self.set_character(little_id, now)
+        if not current.kid_of:
+            return False
+        origin = get_character(current.kid_of)
+        if origin.id == current.id:  # 原型不在了会落到默认角色；id 一样就别来回换
+            return False
+        return self.set_character(origin.id, now)
 
     def set_muted(self, muted: bool, now: Optional[float] = None) -> bool:
         """静音 / 取消静音。取消时叫一声让你听听。"""
