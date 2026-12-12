@@ -38,15 +38,17 @@ from deskling.render.primitives import no_pen, pen  # noqa: E402
 OUT_DIR = ROOT / "packaging" / "icons"
 BASE = "deskling"
 
-# 配色（与 DESIGN.md 一致）：暖奶油底 + 橘色描边
-BG_TOP = (255, 243, 226)
-BG_BOTTOM = (251, 214, 176)
+# 配色（与 DESIGN.md 一致）：暖奶油底 + 橘色描边。底色要够暖，
+# 太淡的话缩到 Dock 的小尺寸里会读成灰白，跟旁边的图标比发虚。
+BG_TOP = (255, 233, 195)
+BG_BOTTOM = (249, 190, 134)
 HEART = (255, 122, 156)
 HEART_EDGE = (214, 84, 120)
 SQUIRCLE_RADIUS = 0.23  # 圆角占边长的比例，接近 macOS 的图标轮廓
-# 底板四周留白：macOS 会自动裁掉应用图标的透明边，这里多留一点，
-# Dock 和访达里才会跟旁边的图标一样大。
-ICON_INSET = 0.14
+# 底板四周留白：Dock 是把整张画布缩着摆的，透明边越多图标显得越小。
+# 按 Apple 图标网格留白（1024 画布、底板 824，边距约 9.8%），
+# Dock 和访达里才跟旁边的图标一样大。
+ICON_INSET = 0.098
 
 
 def inset_bounds(size: int) -> tuple[float, float, float, float]:
@@ -79,7 +81,25 @@ def heart_shape(x, y, width):
 
 def draw_icon(p: QPainter, size: int) -> None:
     """在 size×size 的画布上画图标：鸭鸭的头居中偏下，一颗爱心在右上角。"""
-    # 底：圆角方块 + 竖直渐变（四周留白，免得在 Dock 里显得比别的图标大）
+    # 阴影：先渲染一张底板形状的剪影，按不同偏移和透明度叠几次，近似软阴影。
+    # 系统图标的阴影都刻在图里（Chrome 就是这样），没有这层平底板会显得发飘。
+    shape = QPixmap(size, size)
+    shape.fill(Qt.transparent)
+    sp = QPainter(shape)
+    sp.setRenderHint(QPainter.Antialiasing, True)
+    body = QPainterPath()
+    radius = size * SQUIRCLE_RADIUS
+    body.addRoundedRect(QRectF(*inset_bounds(size)), radius, radius)
+    no_pen(sp)
+    sp.setBrush(QColor(120, 80, 40))
+    sp.drawPath(body)
+    sp.end()
+    for offset, opacity in ((0.010, 0.10), (0.016, 0.07), (0.024, 0.04)):
+        p.setOpacity(opacity)
+        p.drawPixmap(0, int(size * offset), shape)
+    p.setOpacity(1.0)
+
+    # 底：圆角方块 + 竖直渐变（四周留白按 Apple 图标网格）
     bg = QPainterPath()
     radius = size * SQUIRCLE_RADIUS
     bg.addRoundedRect(QRectF(*inset_bounds(size)), radius, radius)
@@ -93,10 +113,10 @@ def draw_icon(p: QPainter, size: int) -> None:
     x, y, inner, _ = inset_bounds(size)
     # 鸭头：造型画布上头的半径是 23，按原始比例放大，嘴和眼睛的位置才和游戏里一致。
     # 头 + 嘴 + 蝴蝶弓的包围盒大约是 x[-23, 38]、y[-31, 23]，中心在 (7.5, -4)，
-    # 整个包围盒放大到底板的约三分之二，挪到中心偏下的位置。
-    unit = inner * 0.66 / 61.0
+    # 整个包围盒放大到底板的约七成，挪到中心偏下的位置。
+    unit = inner * 0.70 / 61.0
     p.save()
-    p.translate(x + inner * 0.48 - 7.5 * unit, y + inner * 0.56 + 4 * unit)
+    p.translate(x + inner * 0.47 - 7.5 * unit, y + inner * 0.58 + 4 * unit)
     p.scale(unit, unit)
     duck._head(p, duck.DUCK_PAL_F, (0, 0), 23, POSES["idle"][0], "f")
     p.restore()
