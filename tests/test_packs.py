@@ -189,6 +189,21 @@ def test_scan_rejects_newer_schema(home):
     assert any("schema_version" in i for i in infos[0].issues)
 
 
+def test_schema_one_is_frozen(home):
+    """给做包人的承诺锁在这儿：schema 1 是唯一认的版本，也是永远不会过时的版本——
+    连 ``schema_version`` 都不写的包当作 1、零毛病装载；更大的版本号整包跳过。
+    哪天这条红了，就是真的在考虑 schema 2 了：那天起新版要两个版本都会读。"""
+    assert packs.SUPPORTED_SCHEMA == 1
+    root = write_pack(home, "plain")
+    data = json.loads((root / "pack.json").read_text(encoding="utf-8"))
+    del data["schema_version"]  # 这个键本来就是可选的：缺省就是 1
+    (root / "pack.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    infos = packs.scan(home)
+    assert [info.id for info in infos] == ["plain"]
+    assert infos[0].issues == ()
+    assert packs.apply(home, ["plain"]) == ()
+
+
 # ---------------------------------------------------------------- 模板角色
 def test_template_character_registers_and_renders(home, qapp):
     write_pack(home, "blob_friend", files={"characters/blob.json": TEMPLATE_BLOB})

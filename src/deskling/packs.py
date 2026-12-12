@@ -42,7 +42,10 @@ from deskling.render import template as render_template
 log = logging.getLogger(__name__)
 
 PACKS_DIR = "packs"
-SUPPORTED_SCHEMA = 1  # 只认 1；更大的版本号整包跳过（为以后的官方包市场预留）
+# 资源包 schema 1 已冻结：往后只加可选字段，不改不删，schema 1 的包在后续版本永远能装。
+# 破坏性变更只能升到 2，并保留 1 的读取（按包各判各的，见 _load 里的版本检查）。
+# 只加字段不动这个常量；真要升版本那天把它改成 2，同时放宽检查、两个版本都收。
+SUPPORTED_SCHEMA = 1
 PACK_ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
 VARIANT_ID_RE = re.compile(r"^[a-z0-9]{1,16}$")
 # 戴在脖子那一带的配饰：模板角色的戴法（围巾的带子围在哪儿、领结的结落在哪儿）由加载器
