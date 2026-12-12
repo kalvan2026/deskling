@@ -39,6 +39,8 @@ from typing import Callable, Dict, List, Mapping, Optional, Protocol, Sequence, 
 from deskling.behavior.achievements import BY_ID as ACHIEVEMENT_BY_ID
 from deskling.behavior.achievements import Got as AchievementGot
 from deskling.behavior.achievements import due as achievements_due
+from deskling.behavior.anniversary import due as anniversary_due
+from deskling.behavior.anniversary import greeting as anniversary_greeting_line
 from deskling.behavior.bond import BondTracker, pace_days
 from deskling.behavior.collection import Collection
 from deskling.behavior.festivals import Fool, Riddle, garbled
@@ -308,6 +310,7 @@ class PetSim:
     REPORT_PROBE_SEC = 60.0  # 每周的小报：隔这么久看一次这周出没出
     PERSONALITY_TICK_SEC = 60.0  # 多久看一次「性格今天结算了没有」
     ACHIEVEMENT_TICK_SEC = 30.0  # 多久看一眼有没有新的小徽章（到手的话一次说一条）
+    ANNIV_PROBE_SEC = 20.0  # 月纪念日：隔这么久看一眼今天办了没有（运行中跨到那天用的）
     FETCH_PROBE_SEC = 12.0  # 它发着呆的时候，隔这么久看一次「要不要叼个东西回来」
     FETCH_CHANCE = 0.05  # 每次看的时候有这么大的概率（活泼的它更大）
     FETCH_FIRST_BOOST = 3.0  # 头一件来得早一些：让你早点知道它会叼东西
@@ -428,6 +431,7 @@ class PetSim:
         self._achievement_queue: List[Tuple[str, str]] = []  # 到手了、还没来得及说的徽章
         self._achievement_probe = self._last  # 上一回看成就是什么时候
         self.adopted_at: Optional[str] = None  # 领养时间（存档里的字符串），剧情按它算日子
+        self._anniv_probe = self._last  # 上一回看月纪念日办了没有
         self.progress_dirty = False  # 羁绊 / 心情 / 统计 / 剧情进度变了，该存盘了
         self.reduced_motion = bool(reduced_motion)
         self._last_mood_line: Optional[str] = None
@@ -1079,6 +1083,38 @@ class PetSim:
             self._touch_progress()
         return changed
 
+    def anniversary_greeting(self, now: Optional[float] = None) -> str:
+        """今天是月纪念日（``behavior/anniversary.py``：领养日起每个月的同一天）的话，
+        走进来第一句换成的那句。问了就算办过了，记号落进存档，同一天重启不再问出
+        第二遍；不是纪念日返回空串，见面话照旧。爱心现在就冒：等它走进来，正好落在
+        它跟前。"""
+        now = self._t(now)
+        if not self.adopted_at:
+            return ""
+        months = anniversary_due(self.adopted_at, now, self.stats.celebrated_months)
+        if not months:
+            return ""
+        self._mark_anniversary(months)
+        self._burst_hearts()
+        return anniversary_greeting_line(months, self._lang)
+
+    def _mark_anniversary(self, months: int) -> None:
+        """这个月的仪式办过了：记进陪伴统计（办到第几个月），只增不减。"""
+        if months > self.stats.celebrated_months:
+            self.stats.celebrated_months = months
+            self._touch_progress()
+
+    def _burst_hearts(self, count: int = 4) -> None:
+        """冒几颗爱心。月纪念日的仪式用这个；剧情里的 ``hearts`` 动作是另一处。"""
+        for _ in range(count):
+            self.hearts.append(
+                Heart(
+                    BODY_SPOT[0] + self._rng.uniform(-16, 16),
+                    BODY_SPOT[1] + self._rng.uniform(-4, 4),
+                    self._rng,
+                )
+            )
+
     def _settle_wardrobe(self) -> bool:
         """条件已经满了的配饰记成「有过」。之后相处记录被清掉，它们也不退回去。"""
         eng = self.festivals
@@ -1087,6 +1123,7 @@ class PetSim:
             level=self.bond.level.level,
             firsts=self.bond.firsts,
             visited=eng.visited if eng is not None else (),
+            seen=self.story.seen if self.story is not None else (),
             granted=self.wardrobe.granted,
         )
         changed = False
@@ -1103,6 +1140,7 @@ class PetSim:
             level=self.bond.level.level,
             firsts=self.bond.firsts,
             visited=eng.visited if eng is not None else (),
+            seen=self.story.seen if self.story is not None else (),
         )
         return tuple(
             item.id
@@ -1235,6 +1273,34 @@ class PetSim:
         self._report_tick(now, idle_now)
         self._personality_tick(now)
         self._achievement_tick(now)
+        self._anniversary_tick(now)
+
+    def _anniversary_tick(self, now: float) -> None:
+        """月纪念日：运行中跨到那天用的。见面话那条路在 ``app.py``
+        （``PetSim.anniversary_greeting``），两条路共用一份记号，谁先办了另一条就
+        闭嘴。仪式很小：说一句「今天满几个月了」，冒几颗爱心，不占说话的额度。
+        说的时候要它闲着、没在演剧情；这一刻免打扰或专注，先不办，过一会儿再看——
+        到了睡觉的点也没说上，这个月就不算了，下个月照常（错过不补）。"""
+        if now - self._anniv_probe < self.ANNIV_PROBE_SEC:
+            return
+        self._anniv_probe = now
+        if not self.adopted_at:
+            return
+        months = anniversary_due(self.adopted_at, now, self.stats.celebrated_months)
+        if not months:
+            return
+        if (
+            self._overlay is not None
+            or self.state not in ("idle", "walk")
+            or self._in_scene
+            or self._riddle is not None
+            or not self.policy.allows(KIND_EVENT, now).allow
+        ):
+            return
+        if not self._say(anniversary_greeting_line(months, self._lang), KIND_EVENT, now):
+            return
+        self._mark_anniversary(months)
+        self._burst_hearts()
 
     def _personality_tick(self, now: float) -> None:
         """隔一会儿看一眼性格要不要结算：一天一次，跨过零点以后的第一回。"""
@@ -2836,6 +2902,9 @@ class PetSim:
         if self.story is not None and self.story.changed:
             self.story.changed = False
             self._touch_progress()
+        if not shelved:
+            # 看完了：有的配饰等着的就是这一段（「一百天」带回来的徽章）。顺手看一眼
+            self._settle_wardrobe()
         if self._bus is not None and beat is not None:
             self._bus.emit(
                 "pet.story_ended", now, beat=beat.id, replay=bool(replay), skipped=bool(skipped)

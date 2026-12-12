@@ -195,6 +195,18 @@ def _cape() -> Pieces:
     )
 
 
+def _badge() -> Pieces:
+    """一枚圆徽章：金边的圆、奶白的芯、当中一颗小星，底下一小截缎带。
+    落点在章心，缎带先画，让章压住上头那一截。"""
+    return (
+        Piece("poly", points=((-2.6, 4.2), (-0.4, 4.6), (-4.4, 9.8), (-6.6, 8.8)), fill="red"),
+        Piece("poly", points=((2.6, 4.2), (0.4, 4.6), (4.4, 9.8), (6.6, 8.8)), fill="red_dark"),
+        Piece("ellipse", r=(6.2, 6.2), fill="gold", stroke="gold_dark", width=1.4),
+        Piece("ellipse", r=(4.5, 4.5), fill="cream"),
+        Piece("poly", points=star_points((0.0, -0.3), 3.0, 1.4), fill="yellow"),
+    )
+
+
 def _item(
     accessory_id: str,
     slot: str,
@@ -405,6 +417,21 @@ def items() -> Tuple[Accessory, ...]:
             {"default": _cape()},
             {},
             pinned=True,
+        ),
+        # ---- 一起数过的日子 ----
+        _item(
+            "hundred_badge",
+            SLOT_NECK,
+            12,
+            FOLLOW_NECK,
+            "常驻徽章",
+            "Resident badge",
+            "🏵️",
+            Unlock(story="ch6_badge"),
+            {"default": _badge()},
+            # 三只都别在胸口：领结落点再往下一点，不挡项圈和铃铛
+            {"cat": (87.5, 76.0), "duck": (80.0, 61.5), "penguin": (93.5, 63.5)},
+            offset=(-11.0, 18.0),
         ),
     )
 

@@ -513,6 +513,8 @@
   "wardrobe_hint_midnight": "Yours after a midnight together",
   "wardrobe_hint_holiday": "Yours after a holiday together",
   "wardrobe_hint_festival": "Yours after {festival}",
+  "wardrobe_hint_hundred": "Yours after a hundred days together",
+  "wardrobe_hint_story": "Yours after a story it tells",
   "wardrobe_hint_any": "Yours as you keep it company",
   "tab_advanced": "Advanced",
   "sect_config_file": "Config file",

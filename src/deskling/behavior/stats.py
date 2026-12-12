@@ -81,6 +81,7 @@ class CompanionStats:
     days: Dict[str, DayStat] = field(default_factory=dict)
     shown_new_year: Tuple[str, ...] = ()
     shown_weeks: Tuple[str, ...] = ()  # 出过小报的那几周（周一的日期），旧的先丢
+    celebrated_months: int = 0  # 月纪念日办到第几个月（领养日起数，只增不减）
 
     def _today(self, now: float) -> DayStat:
         key = day_key(now)
@@ -169,6 +170,7 @@ class CompanionStats:
             "days": {k: v.to_dict() for k, v in sorted(self.days.items())},
             "shown_new_year": list(self.shown_new_year),
             "shown_weeks": list(self.shown_weeks),
+            "celebrated_months": int(self.celebrated_months),
         }
 
     @classmethod
@@ -194,7 +196,10 @@ class CompanionStats:
             if isinstance(raw_weeks, (list, tuple))
             else ()
         )
-        return cls(days=days, shown_new_year=shown, shown_weeks=weeks)
+        months = data.get("celebrated_months")
+        if not isinstance(months, int) or isinstance(months, bool) or months < 0:
+            months = 0
+        return cls(days=days, shown_new_year=shown, shown_weeks=weeks, celebrated_months=months)
 
 
 def is_night_time(now: float) -> bool:

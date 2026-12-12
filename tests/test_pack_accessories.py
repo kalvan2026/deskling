@@ -804,7 +804,7 @@ def test_an_unlock_written_wrong_means_no_condition(home):
         item("hat", unlock={"level": 2, "first": "first_chat"})
     )
     assert made.unlock.always
-    assert issues == ("unlock 解锁条件只能写一样：等级、第一次、节日，已当不设条件",)
+    assert issues == ("unlock 解锁条件只能写一样：等级、第一次、节日、剧情，已当不设条件",)
 
 
 # ---------------------------------------------------------------- 装上、卸掉

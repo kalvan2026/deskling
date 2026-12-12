@@ -14,7 +14,7 @@
 | 加一条灯谜 | 主目录的 `festivals.json`，见「节日」一节 |
 | 加一种吃的 | 主目录的 `foods.json`，见「投喂、收藏和心意卡」一节 |
 | 收藏的小东西、心意卡上写什么 | 写死在代码里（`behavior/collection.py`、`behavior/cards.py`），见同一节 |
-| 加一种配饰（能戴在身上的） | `characters/accessories.py` 登记一条。拿图元拼的不用写画法（内置的十件在 `characters/wardrobe_items.py`），要手写画法的放 `render/accessories.py`；资源包里写成 `accessories/<id>.json`。见「配饰：主人挑的」 |
+| 加一种配饰（能戴在身上的） | `characters/accessories.py` 登记一条。拿图元拼的不用写画法（内置的十一件在 `characters/wardrobe_items.py`），要手写画法的放 `render/accessories.py`；资源包里写成 `accessories/<id>.json`。见「配饰：主人挑的」 |
 | 加一种节日小物或环境效果 | `render/decor.py` + `behavior/festivals.py` 里的名单 |
 | 让一个配角登场 | 剧情文件里的 `npc_enter` / `npc_exit` 步骤，画面在 `ui/npc_window.py` |
 | 调它什么时候说话、专注、番茄钟 | `behavior/respond.py` 等几个模块，见「数值都在哪」一节 |
@@ -201,7 +201,7 @@ register(
 节日表里 `idle` 写了名字的日子），过了这段时间就抽不到了，不用改代码。
 
 小蝴蝶、飘雪这些「环境小物」，和圣诞帽、红围巾、小灯笼这三件的画法，都在
-`render/accessories.py`；平时能挑的那十件不写画法，是图元清单（`characters/wardrobe_items.py`），
+`render/accessories.py`；平时能挑的那十一件不写画法，是图元清单（`characters/wardrobe_items.py`），
 由 `render/pieces.py` 照着画。配饰戴在哪儿、怎么加一种，见「配饰：主人挑的」。屏幕右上角的灯笼和
 左上角的福字贴不跟着角色走，是 `ui/decor_window.py` 另开的两个小窗口，画法在 `render/decor.py`。
 
@@ -433,13 +433,14 @@ packs/<包id>/
 只把鸭子的改小，别的照旧。这里写坏了的（`scale` 写成了负数、图元一个都不剩）也照通用的算，
 红字里写着是哪个角色。
 
-**怎么才到手（`unlock`）。** 三样只写一样，写了就有「只有往上走」的保证：到手了不会退回去。
+**怎么才到手（`unlock`）。** 四样只写一样，写了就有「只有往上走」的保证：到手了不会退回去。
 
 | 写法 | 什么时候能挑 |
 |---|---|
 | `{"level": 3}` | 和它处到第 3 级（1 到 6）。衣柜里那格写着「处到『熟络』就有了」 |
 | `{"first": "first_chat"}` | 头一回做成一件事。能写的是 `first_pat` 第一次被摸、`first_chat` 第一次聊天、`first_morph` 第一次换角色、`first_midnight` 第一次过午夜、`first_festival` 第一次过节 |
 | `{"festival": "valentine"}` | 陪它过过这个节。写节日表里的 id，主目录 `festivals.json` 里自己加的节也算 |
+| `{"story": "ch6_badge"}` | 看过剧情的这一段。写片段的 id（`resources/stories/` 里的），内置的剧情和你自己放的章节文件都算 |
 
 **跟不跟着头动（`follow`）。**
 
@@ -1100,7 +1101,7 @@ python scripts/story_check.py preview 片段id [路径 ...]   # 不开程序，�
 **加一种配饰**有两条路，角色和窗口都不用改。不用写代码的第三条路是资源包
 （「声明一件配饰」），写法就是第一条的数据版。
 
-1. **拿图元拼**（内置的十件平时能挑的都是这么做的，在 `characters/wardrobe_items.py`）：
+1. **拿图元拼**（内置的十一件平时能挑的都是这么做的，在 `characters/wardrobe_items.py`）：
    一件是几条 `Piece` 加一条 `register()`。登记表里写清楚戴在哪个位置（`slot`）、层级
    （`z`，大的画在上面）、跟不跟着头动（`follow`）、中英文名字、怎么才到手（`unlock`），
    还有每个角色怎么戴（`fits` 按角色 id 写 `Fit`，`default` 给没登记的角色）。
@@ -1194,16 +1195,16 @@ python scripts/story_check.py preview 片段id [路径 ...]   # 不开程序，�
 回调出了错只记日志、在窗口底下说一句。
 
 **怎么才到手。** 每一件配饰写着一个条件（登记表的 `unlock`，不写就是一直都有）：
-和它处到某一级、头一回做成一件事、陪它过过某个节。规矩只有往上走的一边：有了就不会
+和它处到某一级、头一回做成一件事、陪它过过某个节、看过某一段剧情。规矩只有往上走的一边：有了就不会
 再没有，不看连续天数，没有倒计时，到手了也不单独冒一句「你解锁了什么」。判定在
-`behavior/unlocks.py`：`satisfied` 只看此刻的羁绊和节日记录，`is_unlocked` 还算上记着的。
+`behavior/unlocks.py`：`satisfied` 只看此刻的羁绊、节日记录和看过的剧情，`is_unlocked` 还算上记着的。
 
 - `PetSim.wear(slot, accessory_id)` / `PetSim.take_off(slot)` 记下主人想让它戴什么，读出来
   是 `PetSim.outfit`（`{位置: 配饰 id}` 的拷贝）。它们只记这一本账，不碰状态机和随机流；
   `wear` 挑不动（不认识、不是戴在这个位置的、节日专属的、还没到手的、本来就戴着）返回
   `False`，什么都不变；`take_off` 永远摘得了。换了发 `pet.outfit_changed`。
   此刻挑得了的看 `PetSim.owned_accessories()`。
-- 条件刚满的那一下（升了级、记下一个「第一次」、过了一个节）由 `PetSim._settle_wardrobe`
+- 条件刚满的那一下（升了级、记下一个「第一次」、过了一个节、看完了一段剧情）由 `PetSim._settle_wardrobe`
   把这件记成「有过」。之后相处记录在隐私中心里被清掉，已经到手的也不退回去。
 - 此刻身上实际戴着的，是节日要它戴的（`FestivalEngine.accessories(now)`）加上主人挑的：
   `characters/accessories.py` 的 `dress(festival, outfit)` 算好了，同一个位置节日优先。

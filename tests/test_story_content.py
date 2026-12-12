@@ -165,8 +165,9 @@ def test_every_builtin_story_passes_strict_validation():
         "ch4.json",
         "ch4_daily.json",
         "ch5.json",
+        "ch6.json",
         "spring.json",
-    ]  # 按文件名排序读入：小日常和第 5 章的文件名让它们排在该排的位置上
+    ]  # 按文件名排序读入：小日常和第 5、6 章的文件名让它们排在该排的位置上
     for path in files:
         data = json.loads(path.read_text(encoding="utf-8"))
         assert story_check.validate_story(data, strict=True) == [], path.name

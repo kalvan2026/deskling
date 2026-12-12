@@ -1,9 +1,9 @@
 """配饰怎么到手。
 
 平时能挑的每一件都写着一个条件（``characters/accessories.py`` 的 ``Unlock``）：一直都有、
-熟到某一级、头一回做成一件事、陪它过过某个节。规矩只有一条：**只有往上走的一边**。
-有了就不会再没有，不看连续天数，没有倒计时，到手了也不单独冒一句「你解锁了什么」——
-想知道怎么来，打开衣柜，还没到手的那一格底下写着一句。
+熟到某一级、头一回做成一件事、陪它过过某个节、看过某一段剧情。规矩只有一条：
+**只有往上走的一边**。有了就不会再没有，不看连续天数，没有倒计时，到手了也不单独
+冒一句「你解锁了什么」——想知道怎么来，打开衣柜，还没到手的那一格底下写着一句。
 
 ``Wardrobe`` 是跟着存档走的那一小段。条件满没满，平时看此刻的羁绊和节日记录就够了；
 它只记下「有过、可此刻推不出来」的那几件：相处记录在隐私中心里清掉之后，已经到手的
@@ -48,9 +48,16 @@ class Wardrobe:
         return cls(granted=tuple(kept))
 
 
-def satisfied(unlock: Unlock, *, level: int, firsts: Iterable[str], visited: Iterable[str]) -> bool:
+def satisfied(
+    unlock: Unlock,
+    *,
+    level: int,
+    firsts: Iterable[str],
+    visited: Iterable[str],
+    seen: Iterable[str] = (),
+) -> bool:
     """一个条件此刻满没满。``level`` 是现在的羁绊等级，``firsts`` 是做成过的「第一次」，
-    ``visited`` 是陪它过过的节日。"""
+    ``visited`` 是陪它过过的节日，``seen`` 是看过的剧情片段。"""
     if unlock.always:
         return True
     if unlock.level:
@@ -59,11 +66,13 @@ def satisfied(unlock: Unlock, *, level: int, firsts: Iterable[str], visited: Ite
         return unlock.first in tuple(firsts or ())
     if unlock.festival:
         return unlock.festival in tuple(visited or ())
+    if unlock.story:
+        return unlock.story in tuple(seen or ())
     return False
 
 
-def _met(item: Accessory, level: int, firsts, visited) -> bool:
-    return satisfied(item.unlock, level=level, firsts=firsts, visited=visited)
+def _met(item: Accessory, level: int, firsts, visited, seen) -> bool:
+    return satisfied(item.unlock, level=level, firsts=firsts, visited=visited, seen=seen)
 
 
 def is_unlocked(
@@ -72,10 +81,11 @@ def is_unlocked(
     level: int,
     firsts: Iterable[str],
     visited: Iterable[str],
+    seen: Iterable[str] = (),
     granted: Iterable[str] = (),
 ) -> bool:
     """这件此刻挑不挑得了：条件已经满了，或者记着它有过。"""
-    return item.id in tuple(granted or ()) or _met(item, level, firsts, visited)
+    return item.id in tuple(granted or ()) or _met(item, level, firsts, visited, seen)
 
 
 def newly_granted(
@@ -84,6 +94,7 @@ def newly_granted(
     level: int,
     firsts: Iterable[str],
     visited: Iterable[str],
+    seen: Iterable[str] = (),
     granted: Iterable[str] = (),
 ) -> Tuple[str, ...]:
     """这几件里条件刚满、还没记下的：该记进 ``Wardrobe`` 的那一些（一直都有的不算）。"""
@@ -91,5 +102,7 @@ def newly_granted(
     return tuple(
         item.id
         for item in items
-        if not item.unlock.always and item.id not in known and _met(item, level, firsts, visited)
+        if not item.unlock.always
+        and item.id not in known
+        and _met(item, level, firsts, visited, seen)
     )

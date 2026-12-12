@@ -77,7 +77,7 @@ WORDS = {
 BUILTIN = {
     "head": ("santa_hat", "star_clip", "flower", "crown", "beret", "straw_hat"),
     "face": ("glasses", "sunglasses"),
-    "neck": ("red_scarf", "bow_tie"),
+    "neck": ("red_scarf", "bow_tie", "hundred_badge"),
     "back": ("backpack", "cape"),
 }
 SLOTS = list(BUILTIN)
@@ -94,6 +94,7 @@ FRESH = {
     "sunglasses": "陪它过个节就有了",
     "red_scarf": "",
     "bow_tie": "换一次角色就有了",
+    "hundred_badge": "一起数满一百天就有了",
     "backpack": "处到「熟络」就有了",
     "cape": "处到「家人」就有了",
 }
@@ -777,7 +778,7 @@ def test_a_look_that_is_not_a_pair_keeps_the_last_one(rig, caplog):
     rig.look = ("no-such-character", None)
     dialog.refresh()
     assert dialog._look_now == ("no-such-character", "")  # noqa: SLF001
-    assert len(dialog.tiles()) == 12, "角色不认识：预览图退回默认角色，窗口照常"
+    assert len(dialog.tiles()) == 13, "角色不认识：预览图退回默认角色，窗口照常"
 
 
 def test_an_error_outshouts_the_hint(rig):

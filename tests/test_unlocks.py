@@ -14,6 +14,7 @@ from conftest import Clock
 from deskling.behavior.bond import FIRSTS, LEVELS, level_numbered
 from deskling.behavior.festivals import Festival, FestivalEngine
 from deskling.behavior.sim import PetSim
+from deskling.behavior.story import StoryPlayer, load_stories
 from deskling.behavior.unlocks import Wardrobe, is_unlocked, newly_granted, satisfied
 from deskling.characters import accessories as registry
 from deskling.characters.accessories import SLOT_HEAD, Accessory, Fit, Piece, Unlock
@@ -35,6 +36,7 @@ HOW = {
     "beret": Unlock(level=4),
     "straw_hat": Unlock(level=5),
     "cape": Unlock(level=6),
+    "hundred_badge": Unlock(story="ch6_badge"),
 }
 FRESH = ("santa_hat", "red_scarf")  # 刚领养就有的两件
 FULL = tuple(HOW)  # 处到家人才算全
@@ -43,6 +45,27 @@ FULL = tuple(HOW)  # 处到家人才算全
 def the_day(month, day):
     """某个固定年份里这一天中午的时间戳（节日表按月-日算）。"""
     return time.mktime((1970, month, day, 12, 0, 0, 0, 0, -1))
+
+
+def _builtin_beats():
+    """内置剧情里全部片段的 id（unlock.story 写的要在这里面）。"""
+    import json
+    import pathlib
+
+    root = (
+        pathlib.Path(__file__).resolve().parent.parent
+        / "src"
+        / "deskling"
+        / "resources"
+        / "stories"
+    )
+    out = set()
+    for path in sorted(root.glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for beat in data.get("beats", []) if isinstance(data, dict) else []:
+            if isinstance(beat, dict) and beat.get("id"):
+                out.add(str(beat["id"]))
+    return out
 
 
 @pytest.fixture
@@ -100,7 +123,9 @@ def test_once_unlocked_it_stays_unlocked():
 
 def test_newly_granted_names_only_the_new_ones():
     items = registry.wardrobe()
-    everything = dict(level=6, firsts=FIRSTS, visited=("valentine", "lantern_festival"))
+    everything = dict(
+        level=6, firsts=FIRSTS, visited=("valentine", "lantern_festival"), seen=("ch6_badge",)
+    )
     assert newly_granted(items, granted=(), **everything) == tuple(
         name for name in HOW if name not in FRESH
     )
@@ -142,12 +167,16 @@ def test_the_builtins_unlock_the_way_they_were_designed():
     table = FestivalEngine()
     for item in registry.wardrobe():
         how = item.unlock
-        assert sum(1 for value in (how.level, how.first, how.festival) if value) <= 1, item.id
+        assert sum(1 for value in (how.level, how.first, how.festival, how.story) if value) <= 1, (
+            item.id
+        )
         assert how.level != 1, f"{item.id}：写 1 级就是一直都有，不如不写"
         if how.first:
             assert how.first in FIRSTS, item.id
         if how.festival:
             assert table.find(how.festival) is not None, f"{item.id}：节日表里没有 {how.festival}"
+        if how.story:
+            assert how.story in _builtin_beats(), f"{item.id}：内置剧情里没有 {how.story}"
     assert all(registry.find(name).unlock.always for name in FRESH)
     # 摸头不挂任何一件：头一回摸到它就给东西，太急了
     assert not any(item.unlock.first == "first_pat" for item in registry.wardrobe())
@@ -314,7 +343,9 @@ def test_a_festival_is_noted_while_it_is_on(home, clean_env):
 
 
 def test_clearing_the_history_keeps_what_it_had(make):
-    sim, _, clock = make()
+    player = StoryPlayer(load_stories(lang="zh"))
+    player.seen.append("ch6_badge")  # 「一百天」看完了，徽章到过手
+    sim, _, clock = make(story=player)
     grow(sim, clock, 6)
     sim.note_chat(clock.now)
     sim.set_character("duck", now=clock.now)

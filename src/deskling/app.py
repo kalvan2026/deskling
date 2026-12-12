@@ -1890,7 +1890,9 @@ class PetApp:
     def _walk_in(self, now: Optional[float] = None) -> None:
         """走到屏幕上。过节的话，见面第一句换成节日的那句——它一天只说一次，
         所以说过了就记着落盘，同一天重启不再说第二遍。表里写了几句就轮着说：
-        今年第一句，明年第二句，说过的不再从头来。"""
+        今年第一句，明年第二句，说过的不再从头来。没有节、但今天是月纪念日
+        （领养日起每个月的同一天，``behavior/anniversary.py``），就换成那句；
+        节日优先，纪念日不跟节日挤。"""
         now = time.time() if now is None else now
         fest = self.festivals.take_greeting(now)
         if fest is not None:
@@ -1902,6 +1904,8 @@ class PetApp:
             if fest is not None
             else None
         )
+        if greeting is None:
+            greeting = self.sim.anniversary_greeting(now) or None
         self.sim.begin_entrance(self._start_bounds, now=now, greeting=greeting)
 
     def run(self, smoke_ms: Optional[int] = None) -> int:

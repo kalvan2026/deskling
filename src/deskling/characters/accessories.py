@@ -97,21 +97,24 @@ CROWN: Dict[str, Tuple[float, float, float]] = {
 # ---------------------------------------------------------------- 怎么才算是「有了」
 @dataclass(frozen=True)
 class Unlock:
-    """一件配饰怎么来。三样只写一样；一样都不写就是一直都有。
+    """一件配饰怎么来。四样只写一样；一样都不写就是一直都有。
 
     ``level``：羁绊到了这一级就有；``first``：头一回做成一件事就有（``bond.FIRSTS``
-    里的一个，比如第一次摸头）；``festival``：陪它过过这个节日就有。判定的函数在
-    ``behavior/unlocks.py``。只有往上走的一边：有了就不会再没有，也没有倒计时。
+    里的一个，比如第一次摸头）；``festival``：陪它过过这个节日就有；``story``：
+    看过剧情的这一段就有（``resources/stories/`` 里片段的 id，比如「一百天」章末
+    带回来的那枚徽章）。判定的函数在 ``behavior/unlocks.py``。只有往上走的一边：
+    有了就不会再没有，也没有倒计时。
     """
 
     level: int = 0
     first: str = ""
     festival: str = ""
+    story: str = ""
 
     @property
     def always(self) -> bool:
         """不设条件：谁都能挑。"""
-        return not (self.level or self.first or self.festival)
+        return not (self.level or self.first or self.festival or self.story)
 
 
 # ---------------------------------------------------------------- 图元
@@ -405,15 +408,28 @@ def _unlock_problems(unlock: object) -> Tuple[str, ...]:
         out.append("unlock.first 得是字符串")
     if not isinstance(unlock.festival, str):
         out.append("unlock.festival 得是字符串")
+    if not isinstance(unlock.story, str):
+        out.append("unlock.story 得是字符串")
     if (
-        sum(1 for value in (unlock.level, unlock.first.strip(), unlock.festival.strip()) if value)
+        sum(
+            1
+            for value in (
+                unlock.level,
+                unlock.first.strip(),
+                unlock.festival.strip(),
+                unlock.story.strip(),
+            )
+            if value
+        )
         > 1
     ):
-        out.append("解锁条件只能写一样：等级、第一次、节日")
+        out.append("解锁条件只能写一样：等级、第一次、节日、剧情")
     if unlock.first and not builtins.all(c.isalnum() or c == "_" for c in unlock.first):
         out.append("unlock.first 只能是小写字母、数字和下划线")
     if unlock.festival and not builtins.all(c.isalnum() or c == "_" for c in unlock.festival):
         out.append("unlock.festival 只能是小写字母、数字和下划线")
+    if unlock.story and not builtins.all(c.isalnum() or c == "_" for c in unlock.story):
+        out.append("unlock.story 只能是小写字母、数字和下划线")
     return tuple(out)
 
 
@@ -696,7 +712,8 @@ def _unlock_from_dict(raw: object, issues: List[str]) -> Unlock:
         level = 0
     first = str(data.get("first") or "").strip()
     festival = str(data.get("festival") or "").strip()
-    unlock = Unlock(level=level, first=first, festival=festival)
+    story = str(data.get("story") or "").strip()
+    unlock = Unlock(level=level, first=first, festival=festival, story=story)
     problems = _unlock_problems(unlock)
     if problems:
         issues.extend(f"unlock {problem}，已当不设条件" for problem in problems)

@@ -183,6 +183,11 @@ _FIRST_WORDS = {
     "first_festival": "wardrobe_hint_holiday",
 }
 
+# 「剧情」怎么来。写成条件的那个片段 id → 词条；没写词条的用一句通用的
+_STORY_WORDS = {
+    "ch6_badge": "wardrobe_hint_hundred",
+}
+
 
 def hint(
     item: registry.Accessory, festival_name: FestivalName = None, lang: Optional[str] = None
@@ -206,6 +211,10 @@ def hint(
         if not name or name == unlock.festival:  # 节日表里没有这个节：不说一个认不出的名字
             return i18n.tr("wardrobe_hint_holiday")
         return i18n.tr("wardrobe_hint_festival", festival=name)
+    if unlock.story:
+        key = _STORY_WORDS.get(unlock.story, "wardrobe_hint_story")
+        text = i18n.tr(key)
+        return text if text != key else i18n.tr("wardrobe_hint_story")
     return ""
 
 

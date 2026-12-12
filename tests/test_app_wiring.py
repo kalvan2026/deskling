@@ -456,6 +456,26 @@ def test_the_festival_hello_is_saved_so_a_restart_does_not_repeat_it(make_app, h
     assert saved_state(home)["festivals"]["greeted"], "存档里记着「今天说过了」"
 
 
+def test_on_a_month_anniversary_the_hello_names_the_month(make_app, home):
+    """月纪念日（领养日起每个月的同一天）：见面第一句换成那句，办过了记进存档。"""
+    pet, clk = make_app(now=MARCH)
+    pet.sim.adopted_at = "2027-02-01T08:00:00"
+    pet._walk_in(clk())
+    assert pet.sim.stats.celebrated_months == 1, "问了就算办过了"
+    assert pet.sim.anniversary_greeting(clk()) == "", "同一天再问没有第二遍"
+    pet._persist()
+    assert saved_state(home)["stats"]["celebrated_months"] == 1
+
+
+def test_a_festival_day_takes_priority_over_a_month_anniversary(make_app):
+    """节日优先：既是节日又是月纪念日，见面话是节日那句，纪念日不挤这一天。"""
+    pet, clk = make_app(now=EVE)
+    pet.sim.adopted_at = "2027-01-05T08:00:00"  # 2 月 5 日满一个月，也是除夕
+    pet._walk_in(clk())
+    assert pet.festivals.take_greeting(clk()) is None, "节日的话被见面那句用掉了"
+    assert pet.sim.stats.celebrated_months == 0, "纪念日没被问起：节日优先"
+
+
 def test_switching_the_language_swaps_the_story_text_and_keeps_your_progress(make_app):
     pet, clk = make_app()
     story = pet.sim.story

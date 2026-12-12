@@ -44,7 +44,16 @@ from deskling.render.sheet import OUTFIT_CHECKS, SCARF_CHECKS, sheet_cells
 from deskling.render.sprites import SCALE, SpriteBank, render_frame
 
 # 每个姿势几帧，各大概几秒（70 毫秒一帧）
-FRAMES = {"listen": 23, "ear_wiggle": 6, "fetch": 34, "eat": 32, "shake": 16, "lie": 4, "guard": 4}
+FRAMES = {
+    "listen": 23,
+    "ear_wiggle": 6,
+    "fetch": 34,
+    "eat": 32,
+    "shake": 16,
+    "lie": 4,
+    "guard": 4,
+    "breathe": 16,
+}
 SECONDS = {
     "listen": 1.6,
     "ear_wiggle": 0.45,
@@ -53,6 +62,7 @@ SECONDS = {
     "shake": 1.1,
     "lie": 0.28,
     "guard": 0.28,
+    "breathe": 16.0,
 }
 # 躺着做的（侧身躺下歇着，劳动节）。「都是站着做的」那条通用约束对它不适用
 LYING = ("lie",)
@@ -210,7 +220,8 @@ def _extremes(state):
 def test_each_pose_has_the_frames_and_the_length_it_was_designed_with(state):
     frames = POSES[state]
     assert len(frames) == FRAMES[state]
-    assert abs(len(frames) * ANIM_MS - SECONDS[state] * 1000.0) <= 250.0
+    frame_ms = 1000.0 if state == "breathe" else ANIM_MS  # 深呼吸一帧一秒，别的都是 70 毫秒一帧
+    assert abs(len(frames) * frame_ms - SECONDS[state] * 1000.0) <= 250.0
     for i, f in enumerate(frames):
         assert BASE_KEYS <= set(f) <= BASE_KEYS | OPTIONAL_KEYS, (state, i, sorted(f))
         if state in LYING:

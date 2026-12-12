@@ -50,6 +50,7 @@ THE_TEN = (
     ("beret", SLOT_HEAD, 20, FOLLOW_HEAD, "贝雷帽", "Beret", "🧢"),
     ("straw_hat", SLOT_HEAD, 20, FOLLOW_HEAD, "小草帽", "Straw hat", "👒"),
     ("cape", SLOT_BACK, 4, FOLLOW_BODY, "小披风", "Little cape", "🦸"),
+    ("hundred_badge", SLOT_NECK, 12, FOLLOW_NECK, "常驻徽章", "Resident badge", "🏵️"),
 )
 NAMES = tuple(row[0] for row in THE_TEN)
 DUCK_HATS = ("beret", "straw_hat", "crown")

@@ -481,7 +481,7 @@ def test_list_reads_out_when_each_beat_plays(tmp_path, capsys):
     out = capsys.readouterr().out
     start = out.index("m  小石头（3 段）")
     assert out[:start].splitlines()[:4] == [
-        "8 章，21 个片段。",
+        "9 章，23 个片段。",
         "",
         "哪一段都一样：它睡着、被拎着、专注里、免打扰时段的时候不放；",
         "正放着一段的时候不开新的。下面只列每一段自己另外要满足的条件。",

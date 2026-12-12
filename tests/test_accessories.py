@@ -278,7 +278,7 @@ def test_the_builtin_accessories_are_what_they_were_before():
     assert [[item.id for item in group] for group in registry.by_slot().values()] == [
         ["santa_hat", "star_clip", "flower", "crown", "beret", "straw_hat"],
         ["glasses", "sunglasses"],
-        ["red_scarf", "bow_tie"],
+        ["red_scarf", "bow_tie", "hundred_badge"],
         ["backpack", "cape"],
     ]
     beret = registry.find("beret")

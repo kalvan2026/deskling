@@ -513,6 +513,8 @@
   "wardrobe_hint_midnight": "一起跨过午夜就有了",
   "wardrobe_hint_holiday": "陪它过个节就有了",
   "wardrobe_hint_festival": "过了{festival}就有了",
+  "wardrobe_hint_hundred": "一起数满一百天就有了",
+  "wardrobe_hint_story": "看完它讲的那段故事就有了",
   "wardrobe_hint_any": "和它多待一阵就有了",
   "tab_advanced": "高级",
   "sect_config_file": "配置文件",

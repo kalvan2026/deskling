@@ -1,0 +1,60 @@
+{
+  "_说明": "第 6 章「一百天」。接在第 5 章末尾「数满一百天，就要交了」后面（trigger.after_beat），并且按领养日算：满一百天（after_days: 100）两个条件都成立才排。领养满一百天早于这个版本的人，升级后第一次排片的时刻（rest/startup/return）就放；还没到一百天的人两样都够不着，什么也看不到。看过的不重放（seen 记着，只触发一次）。两段讲的是同一件事的两步：手记写满了，整本交给你；隔一天（gap_days），它照着手记做了一枚「常驻」徽章——一枚别在它胸口，一枚给你（give，进收藏册）。同款徽章也是衣柜里能戴的那一件，到手的条件（behavior/unlocks.py 的 story 条件）看的就是第二段看没看过。不挂档期（avoid_festival 让节日的话先说）。每句台词不超过 14 个字。",
+  "id": "ch6",
+  "title": {"zh": "一百天", "en": "One Hundred Days"},
+  "items": {
+    "hundred_notes": {"emoji": "📓", "zh": "一百天的手记", "en": "Hundred-days notes"},
+    "hundred_badge": {"emoji": "🏵️", "zh": "常驻徽章", "en": "Resident badge"}
+  },
+  "beats": [
+    {
+      "id": "ch6_notes",
+      "title": {"zh": "手记交卷", "en": "Handing in the notes"},
+      "recap": {"zh": "手记写满了，整本给你", "en": "The notes are full. They're yours"},
+      "trigger": {
+        "after_days": 100,
+        "after_beat": ["ch5_watch"],
+        "moments": ["rest", "startup", "return"],
+        "avoid_festival": true
+      },
+      "scene": [
+        {"do": "read", "hold": 4.0, "say": {"zh": "手记今天写满了", "en": "The notes are full today"}},
+        {"do": "idle", "say": {"zh": "一百天，一天一页", "en": "A hundred days, one page each"}},
+        {"do": "look_left", "say": {"zh": "记的都是小事", "en": "Just small things"}},
+        {"do": "idle", "say": {"zh": "你回来、你摸我", "en": "You coming back. A pat"}},
+        {
+          "do": "hearts",
+          "hold": 4.0,
+          "say": {"zh": "整本都给你", "en": "The whole book is yours"},
+          "give": "hundred_notes"
+        },
+        {"do": "idle", "say": {"zh": "放着慢慢看", "en": "Take your time with it"}}
+      ]
+    },
+    {
+      "id": "ch6_badge",
+      "title": {"zh": "常驻的徽章", "en": "The resident badge"},
+      "recap": {"zh": "它带回一枚常驻徽章", "en": "It brought back a resident badge"},
+      "trigger": {
+        "after_beat": ["ch6_notes"],
+        "gap_days": 1,
+        "moments": ["rest", "startup", "return"],
+        "avoid_festival": true
+      },
+      "scene": [
+        {"do": "read", "hold": 4.0, "say": {"zh": "手记还在吧", "en": "You still have the notes"}},
+        {"do": "idle", "say": {"zh": "我照着它做了样东西", "en": "I made something after it"}},
+        {"do": "idle", "say": {"zh": "一枚小徽章", "en": "A little badge"}},
+        {"do": "look_right", "say": {"zh": "一枚别在我胸口", "en": "One is pinned on my chest"}},
+        {
+          "do": "hearts",
+          "hold": 4.0,
+          "say": {"zh": "这枚是你的", "en": "This one is yours"},
+          "give": "hundred_badge"
+        },
+        {"do": "idle", "say": {"zh": "常驻的意思是", "en": "\"Resident\" means this"}},
+        {"do": "idle", "hold": 4.0, "say": {"zh": "这里一直是家", "en": "This has always been home"}}
+      ]
+    }
+  ]
+}
